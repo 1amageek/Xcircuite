@@ -32,8 +32,11 @@ security enabled and admits the dedicated DesignDatabaseRuntime storage role; ca
 authorization remains the separate typed grant/subject-scope policy checked by
 DesignDatabaseRuntime. Partial-open and session-shutdown cleanup failures retain the
 exact provider-profile identity and underlying close reason through Runtime errors and
-database-bound CLI diagnostics. Exact dependency-graph
-resolution, effective-grant evidence, and ledger binding remain P0 work.
+database-bound CLI diagnostics. Exact dependency-graph resolution,
+effective-grant evidence, candidate execution, common verification, approval,
+reference CAS, release, retention, and generic acceptance lineage are implemented
+and behaviorally verified. Production qualification remains a separate external
+tool/PDK/oracle gate.
 
 Terminal run evidence is immutable. Human-review and planning work performed
 after completion is retained as action-owned artifacts: content is prepared
@@ -97,8 +100,19 @@ workspace session owns those providers and mounted handles; shutdown closes prov
 in reverse profile-open order, and Runtime drains their handles and exact snapshots
 before closing each container. Required-mount partial-open failures use the same reverse
 cleanup and report failed profile cleanup as typed error data. Page/operation draining,
-cleanup persistence in the run ledger, and provider qualification remain required before
-the complete target lifetime contract is satisfied.
+cleanup persistence in the run ledger execute through retained behavioral evidence.
+Production provider qualification remains an external environment gate and does not
+weaken the shared lifetime contract.
+
+## DisplayDriver verification architecture
+
+DisplayDriver development composes the existing canonical logic, circuit, layout,
+physical, parasitic, timing, and DFT facets instead of adding a monolithic database
+facet or Agent facade. Product-specific code owns only specification semantics,
+deterministic mixed-signal verification, and immutable Xcircuite registrations.
+The verification-only responsibility boundary, model envelope, acceptance corpora,
+and implementation sequence are defined in
+[`docs/display-driver-architecture.md`](docs/display-driver-architecture.md).
 
 Xcircuite constructs the Runtime registration bundle exactly once from immutable schema
 integration contributions; callers cannot inject a completed bundle into
