@@ -227,11 +227,14 @@ extension XcircuiteFlowRuntimeTests {
             runID: "run-1",
             workspaceID: try await workspaceID(projectRoot: root)
         )
-        #expect(bundle.artifacts.first(where: {
+        let toolchainReviewArtifact = bundle.artifacts.first {
             $0.purpose == .toolchainProfile
-                && $0.reference.artifactID == "flow-toolchain-profile"
-                && $0.reference.path == ".xcircuite/runs/run-1/toolchain-profile.json"
-        }) != nil)
+        }
+        #expect(toolchainReviewArtifact?.binding.logicalID == "flow-toolchain-profile")
+        #expect(
+            toolchainReviewArtifact?.binding.path
+                == ".xcircuite/runs/run-1/toolchain-profile.json"
+        )
     }
 
     @Test func runtimeSpecRoundTripsToolchainProfile() async throws {

@@ -78,7 +78,7 @@ public struct PDKRuleDeckInspectionFlowStageExecutor: FlowStageExecutor {
             let pdk = try PDKManifestReferenceBuilder().makeReference(for: manifestURL)
             let request = PDKRuleDeckInspectionRequest(
                 runID: context.runID,
-                inputs: [pdk.manifest.locator],
+                inputs: [pdk.manifestLocator],
                 pdk: pdk,
                 assetID: assetID,
                 projectRootPath: try context.xcircuiteProjectRoot().path(percentEncoded: false)

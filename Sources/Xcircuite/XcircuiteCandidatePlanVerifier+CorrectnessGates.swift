@@ -1,24 +1,17 @@
 import Foundation
 import CircuiteFoundation
-import DRCEngine
-import LayoutCore
-import LayoutIO
-import LVSEngine
-import PEXEngine
 import DesignFlowKernel
 
 extension XcircuiteCandidatePlanVerifier {
     func makeCorrectnessGateResults(
-        plan: XcircuiteCandidatePlan,
+        plan: XcircuitePlanningCandidateDraft,
         candidatePlanArtifact: ArtifactReference,
-        verificationMode: String,
         planningProblem: XcircuiteCircuitPlanningProblem?,
         planningProblemValidationArtifact: ArtifactReference?,
         actionDomainSnapshotArtifact: ArtifactReference?,
         stepResults: [XcircuitePlanVerificationStepResult],
         gateResults: [XcircuitePlanVerificationGateResult],
         goalCoverage: [XcircuiteSymbolicPlannerGoalCoverage],
-        artifactReferences: [ArtifactReference],
         diagnostics: [XcircuitePlanVerificationDiagnostic],
         accepted: Bool,
         nextActions: [String]
@@ -38,11 +31,7 @@ extension XcircuiteCandidatePlanVerifier {
                 goalCoverage: goalCoverage,
                 diagnostics: diagnostics
             ),
-            postExecutionSignoffCorrectnessGate(
-                verificationMode: verificationMode,
-                gateResults: gateResults,
-                artifactReferences: artifactReferences
-            ),
+            databaseBoundVerificationCorrectnessGate(),
             feedbackClosureCorrectnessGate(
                 plan: plan,
                 stepResults: stepResults,
@@ -102,6 +91,7 @@ extension XcircuiteCandidatePlanVerifier {
         let bindingCodes: Set<String> = [
             "unsupported-action-domain",
             "unsupported-operation",
+            "operation-not-registered-mutation",
             "operation-not-implemented",
             "action-domain-maturity-mismatch",
             "unbound-operation-input-refs",
@@ -168,112 +158,24 @@ extension XcircuiteCandidatePlanVerifier {
         )
     }
 
-    func postExecutionSignoffCorrectnessGate(
-        verificationMode: String,
-        gateResults: [XcircuitePlanVerificationGateResult],
-        artifactReferences: [ArtifactReference]
-    ) -> XcircuitePlanningCorrectnessGateResult {
-        guard verificationMode == "post-execution" else {
-            let diagnostic = correctnessGateDiagnostic(
-                severity: "warning",
-                code: "post-execution-verification-required",
-                message: "Candidate plan has not been verified against executed artifacts yet."
-            )
-            return XcircuitePlanningCorrectnessGateResult(
-                gateID: "post-execution-signoff",
-                status: "pending",
-                summary: "Post-execution signoff gates still need to run.",
-                diagnostics: [diagnostic],
-                nextActions: ["execute-candidate-plan", "verify-candidate-plan:post-execution"]
-            )
-        }
-        let requiredResults = gateResults.filter(\.required)
-        if requiredResults.isEmpty {
-            let diagnostic = correctnessGateDiagnostic(
-                severity: "warning",
-                code: "post-execution-signoff-gates-missing",
-                message: "Post-execution verification did not include required signoff gates."
-            )
-            return XcircuitePlanningCorrectnessGateResult(
-                gateID: "post-execution-signoff",
-                status: "not-evaluated",
-                summary: "No required post-execution signoff gates were declared.",
-                diagnostics: [diagnostic],
-                nextActions: ["add-verification-gates"]
-            )
-        }
-        let status: String
-        let missingEvidenceDiagnostics = missingPostExecutionSignoffEvidenceDiagnostics(
-            requiredResults: requiredResults,
-            artifactReferences: artifactReferences
+    func databaseBoundVerificationCorrectnessGate()
+        -> XcircuitePlanningCorrectnessGateResult {
+        let diagnostic = correctnessGateDiagnostic(
+            severity: "warning",
+            code: "database-bound-verification-required",
+            message: "Symbolic preflight cannot satisfy candidate verification requirements."
         )
-        if requiredResults.contains(where: { $0.status == "failed" }) || !missingEvidenceDiagnostics.isEmpty {
-            status = "failed"
-        } else if requiredResults.contains(where: { $0.status == "blocked" }) {
-            status = "blocked"
-        } else if requiredResults.contains(where: { $0.status == "pending" }) {
-            status = "pending"
-        } else {
-            status = "passed"
-        }
         return XcircuitePlanningCorrectnessGateResult(
-            gateID: "post-execution-signoff",
-            status: status,
-            summary: "Required post-execution gate status is \(status).",
-            evidenceArtifactIDs: signoffEvidenceArtifactIDs(from: artifactReferences),
-            diagnostics: requiredResults.flatMap(\.diagnostics) + missingEvidenceDiagnostics,
-            nextActions: unique(
-                requiredResults.flatMap { nextActions(for: $0) }
-                    + missingEvidenceDiagnostics.flatMap { nextActions(for: $0) }
-            )
+            gateID: "database-bound-verification",
+            status: "pending",
+            summary: "A schema-v2 candidate must be verified through XcircuiteVerificationDispatcher.",
+            diagnostics: [diagnostic],
+            nextActions: ["build-database-bound-candidate", "dispatch-candidate-verification"]
         )
-    }
-
-    func missingPostExecutionSignoffEvidenceDiagnostics(
-        requiredResults: [XcircuitePlanVerificationGateResult],
-        artifactReferences: [ArtifactReference]
-    ) -> [XcircuitePlanVerificationDiagnostic] {
-        let artifactIDs = Set(artifactReferences.map(\.id.rawValue))
-        return requiredResults.compactMap { result in
-            guard result.status == "passed" else {
-                return nil
-            }
-            let prefixes = requiredSignoffArtifactPrefixes(for: result.gateID)
-            guard !prefixes.isEmpty else {
-                return nil
-            }
-            guard artifactIDs.contains(where: { artifactID in
-                prefixes.contains(where: { artifactID.hasPrefix($0) })
-            }) else {
-                let expectedPrefixes = prefixes.joined(separator: ",")
-                return XcircuitePlanVerificationDiagnostic(
-                    severity: "error",
-                    code: "post-execution-signoff-evidence-missing",
-                    message: "Required post-execution gate \(result.gateID) passed without matching evidence artifacts. expectedArtifactPrefixes=\(expectedPrefixes)",
-                    gateID: result.gateID
-                )
-            }
-            return nil
-        }
-    }
-
-    func requiredSignoffArtifactPrefixes(for gateID: String) -> [String] {
-        switch gateID {
-        case "native-drc":
-            return ["planning-native-drc"]
-        case "native-lvs":
-            return ["planning-native-lvs"]
-        case "pex-summary-gate":
-            return ["planning-pex"]
-        case "simulation-metric-gate":
-            return ["planning-simulation"]
-        default:
-            return []
-        }
     }
 
     func feedbackClosureCorrectnessGate(
-        plan: XcircuiteCandidatePlan,
+        plan: XcircuitePlanningCandidateDraft,
         stepResults: [XcircuitePlanVerificationStepResult],
         gateResults: [XcircuitePlanVerificationGateResult],
         goalCoverage: [XcircuiteSymbolicPlannerGoalCoverage],
@@ -333,26 +235,11 @@ extension XcircuiteCandidatePlanVerifier {
     }
 
     func artifactIDs(_ references: [ArtifactReference]) -> [String] {
-        uniqueStrings(references.map(\.id.rawValue))
-    }
-
-    func signoffEvidenceArtifactIDs(from artifactReferences: [ArtifactReference]) -> [String] {
-        let prefixes = [
-            "planning-native-drc",
-            "planning-native-lvs",
-            "planning-pex",
-            "planning-simulation",
-            "planning-plan-execution",
-        ]
-        return uniqueStrings(
-            artifactReferences.map(\.id.rawValue).filter { artifactID in
-                prefixes.contains(where: { artifactID.hasPrefix($0) })
-            }
-        )
+        uniqueStrings(references.map { $0.id.description })
     }
 
     func makeNextActions(
-        plan: XcircuiteCandidatePlan,
+        plan: XcircuitePlanningCandidateDraft,
         stepResults: [XcircuitePlanVerificationStepResult],
         gateResults: [XcircuitePlanVerificationGateResult],
         riskReviews: [XcircuitePlanRiskReview] = [],
@@ -383,6 +270,8 @@ extension XcircuiteCandidatePlanVerifier {
         for diagnostic: XcircuitePlanVerificationDiagnostic
     ) -> [String] {
         switch diagnostic.code {
+        case "operation-not-registered-mutation":
+            return ["select-registered-mutation-operation"]
         case "operation-not-implemented":
             return [diagnostic.message.replacingOccurrences(
                 of: "operation-not-implemented:",
@@ -417,11 +306,6 @@ extension XcircuiteCandidatePlanVerifier {
                 return ["revise-plan-to-cover-goals"]
             }
             return ["revise-plan-to-cover-goals:\(parts[1])"]
-        case "post-execution-signoff-evidence-missing":
-            guard let gateID = diagnostic.gateID else {
-                return ["rerun-post-execution-verification"]
-            }
-            return ["rerun-verification-gate:\(gateID)"]
         default:
             return []
         }

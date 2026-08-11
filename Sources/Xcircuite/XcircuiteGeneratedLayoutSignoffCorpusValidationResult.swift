@@ -8,8 +8,8 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidationResult: Codable, Se
     public var status: Status
     public var summary: Summary
     public var failures: [Failure]
-    public var policyArtifact: ArtifactReference?
-    public var validationArtifact: ArtifactReference?
+    public var policyArtifact: FlowArtifactBinding?
+    public var validationArtifact: FlowArtifactBinding?
 
     public init(
         schemaVersion: Int = 1,
@@ -18,8 +18,8 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidationResult: Codable, Se
         status: Status,
         summary: Summary,
         failures: [Failure],
-        policyArtifact: ArtifactReference? = nil,
-        validationArtifact: ArtifactReference? = nil
+        policyArtifact: FlowArtifactBinding? = nil,
+        validationArtifact: FlowArtifactBinding? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.suiteID = suiteID

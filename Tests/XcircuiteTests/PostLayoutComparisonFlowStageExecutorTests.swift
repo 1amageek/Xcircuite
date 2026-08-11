@@ -3,7 +3,7 @@ import DesignFlowKernel
 import Foundation
 import Testing
 import ToolQualification
-import Xcircuite
+@testable import Xcircuite
 
 @Suite("Post-layout comparison flow stage executor", .timeLimit(.minutes(1)))
 struct PostLayoutComparisonFlowStageExecutorTests {
@@ -58,8 +58,8 @@ struct PostLayoutComparisonFlowStageExecutorTests {
             executors: [
                 PostLayoutComparisonFlowStageExecutor(
                     stageID: "030-compare",
-                    preLayoutWaveformURL: preWaveform,
-                    postLayoutWaveformURL: postWaveform,
+                    preLayoutWaveformInput: .artifact(preWaveform),
+                    postLayoutWaveformInput: .artifact(postWaveform),
                     options: PostLayoutComparisonOptions(
                         maxAbsoluteDelta: 0.05,
                         requiredPostVariables: ["V(out_pex)"],
@@ -87,11 +87,14 @@ struct PostLayoutComparisonFlowStageExecutorTests {
         #expect(reportArtifact.artifactID == "post-layout-comparison")
         #expect(reportArtifact.digest.hexadecimalValue.isEmpty == false)
         #expect(reportArtifact.byteCount > 0)
-        #expect(reportArtifact.path.contains(".xcircuite/runs/run-comparison/stages/030-compare/raw"))
-        let reportURL = root.appending(path: reportArtifact.path)
+        let reportPath = try reportArtifact.requireLocalRelativePath()
+        #expect(reportPath.stringValue.contains(".xcircuite/runs/run-comparison/stages/030-compare/raw"))
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let reportIntegrity = await store.verifyArtifact(reportArtifact)
+        #expect(reportIntegrity.isVerified, "Report integrity issues: \(reportIntegrity.issues)")
         let report = try JSONDecoder().decode(
             PostLayoutComparisonReport.self,
-            from: Data(contentsOf: reportURL)
+            from: try await store.loadArtifactContent(for: reportArtifact)
         )
         #expect(report.schemaVersion == PostLayoutComparisonReport.currentSchemaVersion)
         #expect(report.gateStatus == "passed")
@@ -102,14 +105,22 @@ struct PostLayoutComparisonFlowStageExecutorTests {
             $0.kind == .waveform && $0.format == .csv
         })
         #expect(reportArtifact.producer == report.provenance.producer)
-        #expect(report.provenance.inputs.allSatisfy {
-            LocalArtifactVerifier().verify($0, relativeTo: root).isVerified
+        let inputBindings = [preWaveform, postWaveform]
+        #expect(Set(report.provenance.inputs) == Set(inputBindings.map(\.reference)))
+        for inputBinding in inputBindings {
+            let integrity = await store.verifyArtifact(inputBinding)
+            #expect(
+                integrity.isVerified,
+                "Input integrity issues for \(inputBinding.logicalID): \(integrity.issues)"
+            )
+        }
+        let ledger = try await store.loadRunLedger(runID: "run-comparison")
+        let retainedReport = try #require(ledger.artifacts.first {
+            $0.logicalID == reportArtifact.logicalID
         })
-        let ledger = try await XcircuiteWorkspaceStore(projectRoot: root)
-            .loadRunLedger(runID: "run-comparison")
-        #expect(ledger.artifacts.first {
-            $0.locator == reportArtifact.locator
-        } == reportArtifact)
+        #expect(retainedReport.reference == reportArtifact.reference)
+        #expect(retainedReport.availability == reportArtifact.availability)
+        #expect(retainedReport == reportArtifact)
         #expect(report.requiredPostVariables.contains { $0.variableName == "V(out_pex)" && $0.present })
         #expect(report.oscillationMetrics.first?.postLayout?.transitionCount == 4)
     }
@@ -148,8 +159,8 @@ struct PostLayoutComparisonFlowStageExecutorTests {
             executors: [
                 PostLayoutComparisonFlowStageExecutor(
                     stageID: "030-compare",
-                    preLayoutWaveformURL: preWaveform,
-                    postLayoutWaveformURL: postWaveform,
+                    preLayoutWaveformInput: .artifact(preWaveform),
+                    postLayoutWaveformInput: .artifact(postWaveform),
                     options: PostLayoutComparisonOptions(requiredPostVariables: ["V(out_pex)"])
                 ),
             ]
@@ -160,11 +171,14 @@ struct PostLayoutComparisonFlowStageExecutorTests {
         #expect(stage.gates.first?.status == .failed)
         #expect(stage.gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
         #expect(stage.diagnostics.contains { $0.code == "POST_LAYOUT_COMPARISON_GATE_VIOLATION" })
-        #expect(stage.artifacts.contains {
+        let reportArtifact = try #require(stage.artifacts.first {
             $0.artifactID == "post-layout-comparison"
-                && $0.digest.hexadecimalValue.isEmpty == false
-                && $0.byteCount > 0
         })
+        #expect(reportArtifact.digest.hexadecimalValue.isEmpty == false)
+        #expect(reportArtifact.byteCount > 0)
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let integrity = await store.verifyArtifact(reportArtifact)
+        #expect(integrity.isVerified, "Failed-gate report integrity issues: \(integrity.issues)")
     }
 
     @Test func serviceFailsGateForPartialPostLayoutSweepCoverageByDefault() async throws {
@@ -492,10 +506,21 @@ struct PostLayoutComparisonFlowStageExecutorTests {
         return try FlowWorkspaceID(rawValue: manifest.identity.projectID)
     }
 
-    private func writeText(_ text: String, name: String, root: URL) throws -> URL {
+    private func writeText(
+        _ text: String,
+        name: String,
+        root: URL
+    ) throws -> FlowArtifactBinding {
         let url = root.appending(path: name)
         try text.write(to: url, atomically: true, encoding: .utf8)
-        return url
+        return try StageArtifactReferenceBuilder().reference(
+            for: url,
+            projectRoot: root,
+            artifactID: url.deletingPathExtension().lastPathComponent,
+            role: .input,
+            kind: .waveform,
+            format: .csv
+        )
     }
 
     private func makeTemporaryRoot(_ name: String) throws -> URL {

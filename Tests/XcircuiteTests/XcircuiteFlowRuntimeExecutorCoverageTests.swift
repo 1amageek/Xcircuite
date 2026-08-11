@@ -1,5 +1,6 @@
 import CircuiteFoundation
 import DFTCore
+import DesignFlowKernel
 import ElectricalSignoffCore
 import Foundation
 import LayoutIO
@@ -82,7 +83,7 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
     private func makeExecutorSpecs(
         projectRoot: URL
     ) throws -> [XcircuiteFlowStageExecutorSpec] {
-        let artifacts = try makeRequestArtifacts()
+        let artifacts = try makeRequestArtifacts(projectRoot: projectRoot)
         try writeFactoryRequests(artifacts: artifacts, projectRoot: projectRoot)
         let pdkDigest = String(repeating: "0", count: 64)
         let timingDesign = XcircuiteFlowInputReference.path("design/timing.json")
@@ -285,7 +286,7 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
         ]
     }
 
-    private func makeRequestArtifacts() throws -> RequestArtifacts {
+    private func makeRequestArtifacts(projectRoot: URL) throws -> RequestArtifacts {
         let producer = try ProducerIdentity(
             kind: .engine,
             identifier: "runtime-coverage-fixture",
@@ -296,31 +297,36 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
                 path: "fixtures/design.json",
                 kind: .rtl,
                 format: .json,
-                producer: producer
+                producer: producer,
+                projectRoot: projectRoot
             ),
             constraints: try artifact(
                 path: "fixtures/constraints.json",
                 kind: .constraints,
                 format: .json,
-                producer: producer
+                producer: producer,
+                projectRoot: projectRoot
             ),
             layout: try artifact(
                 path: "fixtures/layout.json",
                 kind: .layout,
                 format: .json,
-                producer: producer
+                producer: producer,
+                projectRoot: projectRoot
             ),
             pdk: try artifact(
                 path: "fixtures/pdk.json",
                 kind: .technology,
                 format: .json,
-                producer: producer
+                producer: producer,
+                projectRoot: projectRoot
             ),
             repairPlan: try artifact(
                 path: "fixtures/repair-plan.json",
                 kind: .report,
                 format: .json,
-                producer: producer
+                producer: producer,
+                projectRoot: projectRoot
             )
         )
     }
@@ -330,24 +336,34 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
         projectRoot: URL
     ) throws {
         let design = LogicDesignReference(
-            artifact: artifacts.design,
+            artifact: artifacts.design.reference,
             topDesignName: "TOP",
-            designDigest: artifacts.design.digest.hexadecimalValue
+            designDigest: artifacts.design.reference.digest.hexadecimalValue
         )
+        let physicalConstraints = try PhysicalDesignArtifactBinding(flowBinding: artifacts.constraints)
+        let physicalLayout = try PhysicalDesignArtifactBinding(flowBinding: artifacts.layout)
+        let physicalPDK = try PhysicalDesignArtifactBinding(flowBinding: artifacts.pdk)
         let physicalDesign = PhysicalDesignReference(
-            layoutArtifact: artifacts.layout,
+            layoutArtifact: physicalLayout,
             topCell: "TOP",
-            layoutDigest: artifacts.layout.digest.hexadecimalValue
+            layoutDigest: artifacts.layout.reference.digest.hexadecimalValue
         )
         let pdk = PDKReference(
-            manifest: artifacts.pdk,
+            manifest: artifacts.pdk.reference,
+            manifestLocator: try artifacts.pdk.localLocator(),
             processID: "process",
             version: "1",
-            digest: artifacts.pdk.digest.hexadecimalValue
+            digest: artifacts.pdk.reference.digest.hexadecimalValue
         )
         let electricalRequest = ElectricalSignoffRequest(
             runID: "runtime-coverage",
-            inputs: [artifacts.design, artifacts.layout, artifacts.pdk],
+            inputBindings: try [artifacts.design, artifacts.layout, artifacts.pdk].map {
+                try ElectricalArtifactBinding(
+                    logicalID: $0.logicalID,
+                    reference: $0.reference,
+                    availability: $0.availability
+                )
+            },
             design: design,
             physicalDesign: physicalDesign,
             pdk: pdk
@@ -359,9 +375,9 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
         )
         let physicalRequest = PhysicalDesignRequest(
             runID: "runtime-coverage",
-            inputs: [artifacts.design, artifacts.constraints, artifacts.pdk, artifacts.layout],
+            inputBindings: [physicalConstraints, physicalPDK, physicalLayout],
             design: design,
-            constraints: artifacts.constraints,
+            constraints: physicalConstraints,
             requestedModeIDs: ["functional"],
             pdk: pdk,
             inputLayout: physicalDesign,
@@ -384,18 +400,23 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
         path: String,
         kind: ArtifactKind,
         format: ArtifactFormat,
-        producer: ProducerIdentity
-    ) throws -> ArtifactReference {
+        producer: ProducerIdentity,
+        projectRoot: URL
+    ) throws -> FlowArtifactBinding {
         let bytes = Data(path.utf8)
-        return ArtifactReference(
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: .input,
-                kind: kind,
-                format: format
-            ),
-            digest: try SHA256ContentDigester().digest(data: bytes),
-            byteCount: UInt64(bytes.count),
+        let url = projectRoot.appending(path: path)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try bytes.write(to: url, options: .atomic)
+        return try StageArtifactReferenceBuilder().reference(
+            for: url,
+            projectRoot: projectRoot,
+            artifactID: "input-\(path.replacingOccurrences(of: "/", with: "-"))",
+            role: .input,
+            kind: kind,
+            format: format,
             producer: producer
         )
     }
@@ -465,9 +486,9 @@ private struct RuntimeSpecKindProbe: Decodable {
 }
 
 private struct RequestArtifacts {
-    let design: ArtifactReference
-    let constraints: ArtifactReference
-    let layout: ArtifactReference
-    let pdk: ArtifactReference
-    let repairPlan: ArtifactReference
+    let design: FlowArtifactBinding
+    let constraints: FlowArtifactBinding
+    let layout: FlowArtifactBinding
+    let pdk: FlowArtifactBinding
+    let repairPlan: FlowArtifactBinding
 }

@@ -4,7 +4,7 @@ public enum ElectricalSignoffInputArtifactManifestError: Error, LocalizedError, 
     case unsupportedSchemaVersion(Int)
     case invalidIdentity
     case emptyInputArtifacts
-    case duplicatePath(String)
+    case duplicateLogicalID(String)
     case missingIntegrity(String)
     case digestMismatch(expected: String, actual: String)
 
@@ -16,8 +16,8 @@ public enum ElectricalSignoffInputArtifactManifestError: Error, LocalizedError, 
             "Electrical signoff input artifact manifest requires non-empty run and stage identifiers."
         case .emptyInputArtifacts:
             "Electrical signoff input artifact manifest must contain at least one artifact."
-        case .duplicatePath(let path):
-            "Electrical signoff input artifact manifest contains a duplicate path: \(path)."
+        case .duplicateLogicalID(let logicalID):
+            "Electrical signoff input artifact manifest contains a duplicate logical identifier: \(logicalID)."
         case .missingIntegrity(let path):
             "Electrical signoff input artifact is missing SHA-256 or byte count: \(path)."
         case .digestMismatch(let expected, let actual):

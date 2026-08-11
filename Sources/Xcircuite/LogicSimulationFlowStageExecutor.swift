@@ -116,7 +116,12 @@ public struct LogicSimulationFlowStageExecutor: FlowStageExecutor {
             return try support.result(
                 status: result.status,
                 diagnostics: result.diagnostics,
-                artifacts: result.artifacts + [requestArtifact],
+                artifacts: support.logicArtifactBindings(
+                    result.artifactBindings,
+                    logicalIDsByReference: artifactLogicalIDs(for: result),
+                    producer: result.provenance.producer,
+                    context: context
+                ) + [requestArtifact],
                 resultArtifact: resultArtifact,
                 stageID: stageID,
                 gateID: stageID,
@@ -132,6 +137,22 @@ public struct LogicSimulationFlowStageExecutor: FlowStageExecutor {
                 message: error.localizedDescription
             )
         }
+    }
+
+    private func artifactLogicalIDs(
+        for result: LogicSimulationResult
+    ) -> [ArtifactReference: String] {
+        var logicalIDs: [ArtifactReference: String] = [:]
+        if let waveform = result.payload.waveform {
+            logicalIDs[waveform] = "logic-waveform"
+        }
+        if let report = result.payload.assertionReport {
+            logicalIDs[report] = "logic-simulation-report"
+        }
+        if let cancellationRecord = result.payload.cancellationRecord {
+            logicalIDs[cancellationRecord] = "logic-cancellation-record"
+        }
+        return logicalIDs
     }
 
     private func makeRequest(context: FlowExecutionContext) async throws -> LogicSimulationRequest {
@@ -161,7 +182,7 @@ public struct LogicSimulationFlowStageExecutor: FlowStageExecutor {
             kind: .netlist,
             format: .json
         )
-        let stimulusArtifact: ArtifactReference?
+        let stimulusArtifact: FlowArtifactBinding?
         if let stimulusInput {
             stimulusArtifact = try await stimulusInput.resolveArtifactReference(
                 projectRoot: projectRoot,
@@ -184,13 +205,15 @@ public struct LogicSimulationFlowStageExecutor: FlowStageExecutor {
         )
         return LogicSimulationRequest(
             runID: context.runID,
-            inputs: [designArtifact, pdkArtifact] + (stimulusArtifact.map { [$0] } ?? []),
+            inputBindings: try [designArtifact, pdkArtifact]
+                .map { try $0.logicArtifactBinding() }
+                + (stimulusArtifact.map { [try $0.logicArtifactBinding()] } ?? []),
             design: LogicDesignReference(
-                artifact: designArtifact,
+                artifact: designArtifact.reference,
                 topDesignName: topDesignName,
                 canonicalDesignDigest: designArtifact.digest
             ),
-            stimulus: stimulusArtifact,
+            stimulus: try stimulusArtifact?.logicArtifactBinding(),
             seed: seed,
             waveformFormat: waveformFormat
         )

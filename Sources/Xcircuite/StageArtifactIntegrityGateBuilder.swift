@@ -1,5 +1,7 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationFileSystem
+import CircuiteFoundationFoundation
 import DesignFlowKernel
 
 struct StageArtifactIntegrityGateBuilder: Sendable {
@@ -12,7 +14,7 @@ struct StageArtifactIntegrityGateBuilder: Sendable {
     }
 
     func gate(
-        for artifacts: [ArtifactReference],
+        for artifacts: [FlowArtifactBinding],
         projectRoot: URL
     ) -> FlowGateResult {
         let diagnostics = diagnostics(for: artifacts, projectRoot: projectRoot).map(flowDiagnostic)
@@ -25,11 +27,11 @@ struct StageArtifactIntegrityGateBuilder: Sendable {
     }
 
     func diagnostics(
-        for artifacts: [ArtifactReference],
+        for artifacts: [FlowArtifactBinding],
         projectRoot: URL
     ) -> [DesignDiagnostic] {
         artifacts.compactMap { artifact -> DesignDiagnostic? in
-            let integrity = foundationVerifier.verify(artifact, relativeTo: projectRoot)
+            let integrity = verify(artifact, projectRoot: projectRoot)
             guard !integrity.isVerified else {
                 return nil
             }
@@ -51,9 +53,31 @@ struct StageArtifactIntegrityGateBuilder: Sendable {
                 code: .trusted(foundationDiagnosticCode(for: integrity)),
                 severity: .error,
                 summary: "Artifact integrity verification failed.",
-                detail: "artifactID=\(artifact.id.rawValue) path=\(artifact.path) \(details)",
-                artifactID: artifact.id
+                detail: "artifactID=\(artifact.reference.id.description) path=\(artifact.path) \(details)",
+                artifactID: artifact.reference.id
             )
+        }
+    }
+
+    private func verify(
+        _ artifact: FlowArtifactBinding,
+        projectRoot: URL
+    ) -> ArtifactIntegrity {
+        do {
+            let path = try artifact.requireLocalRelativePath()
+            let locator = ArtifactLocator(
+                location: try ArtifactLocation(workspaceRelativePath: path.stringValue),
+                role: artifact.role,
+                kind: artifact.kind,
+                format: artifact.format
+            )
+            return foundationVerifier.verify(
+                artifact.reference,
+                at: locator,
+                relativeTo: projectRoot
+            )
+        } catch {
+            return ArtifactIntegrity(issues: [.invalidLocation(error.localizedDescription)])
         }
     }
 

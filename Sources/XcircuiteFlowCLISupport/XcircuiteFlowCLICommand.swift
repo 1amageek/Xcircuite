@@ -4,11 +4,130 @@ import DesignFlowKernel
 
 public enum XcircuiteFlowCLICommand {
     public static func run(arguments: [String]) async throws -> String {
+        let composition = try await XcircuiteFlowCLIStandaloneComposition
+            .prepare(arguments: arguments)
+
+        let output: String
+        do {
+            output = try await run(
+                arguments: composition.arguments,
+                context: composition.context
+            )
+        } catch {
+            let primary = error
+            do {
+                try await composition.close()
+            } catch {
+                throw XcircuiteFlowCLIError.databaseHostCleanupFailed(
+                    primary: String(describing: primary),
+                    cleanup: String(describing: error)
+                )
+            }
+            throw primary
+        }
+
+        do {
+            try await composition.close()
+        } catch {
+            throw XcircuiteFlowCLIError.databaseHostCleanupFailed(
+                primary: nil,
+                cleanup: String(describing: error)
+            )
+        }
+        return output
+    }
+
+    public static func run(
+        arguments: [String],
+        context: XcircuiteFlowCLIExecutionContext
+    ) async throws -> String {
         guard let command = arguments.first else {
             throw XcircuiteFlowCLIError.usage
         }
 
         switch command {
+        case "initialize-workspace":
+            return try await initializeWorkspace(
+                arguments: Array(arguments.dropFirst())
+            )
+        case "create-database":
+            return try await createDatabase(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "open-database-mount":
+            return try await openDatabaseMount(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "inspect-database-mounts":
+            return try await inspectDatabaseMounts(
+                arguments: Array(arguments.dropFirst())
+            )
+        case "resolve-database-edit-context":
+            return try await resolveDatabaseEditContext(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "query-database-snapshot":
+            return try await queryDatabaseSnapshot(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "serve-database":
+            return try await serveDatabase(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "diff-database-revisions":
+            return try await diffDatabaseRevisions(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "assess-database-disjoint-merge":
+            return try await assessDatabaseDisjointMerge(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "publish-database-disjoint-merge":
+            return try await publishDatabaseDisjointMerge(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "export-database-revision":
+            return try await exportDatabaseRevision(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "retain-database-revision":
+            return try await retainDatabaseRevision(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "release-database-retention":
+            return try await releaseDatabaseRetention(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "inspect-database-retention":
+            return try await inspectDatabaseRetention(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "promote-candidate-reference":
+            return try await promoteCandidateReference(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "reconcile-candidate-reference-promotion":
+            return try await reconcileCandidateReferencePromotion(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
+        case "inspect-release-bundle":
+            return try await inspectReleaseBundle(
+                arguments: Array(arguments.dropFirst())
+            )
         case "run":
             return try await runFlow(arguments: Array(arguments.dropFirst()))
         case "resume-run":
@@ -31,10 +150,6 @@ public enum XcircuiteFlowCLICommand {
             return try await assessSimulationGoldenCorpus(arguments: Array(arguments.dropFirst()))
         case "generate-planning-problem":
             return try await generatePlanningProblem(arguments: Array(arguments.dropFirst()))
-        case "formulate-repair-planning-problem":
-            return try await formulateRepairPlanningProblem(arguments: Array(arguments.dropFirst()))
-        case "formulate-signoff-repair-planning-problem":
-            return try await formulateSignoffRepairPlanningProblem(arguments: Array(arguments.dropFirst()))
         case "collect-generated-layout-signoff-corpus":
             return try await collectGeneratedLayoutSignoffCorpus(arguments: Array(arguments.dropFirst()))
         case "validate-generated-layout-signoff-corpus":
@@ -86,15 +201,24 @@ public enum XcircuiteFlowCLICommand {
         case "verify-candidate-plan":
             return try await verifyCandidatePlan(arguments: Array(arguments.dropFirst()))
         case "execute-candidate-plan":
-            return try await executeCandidatePlan(arguments: Array(arguments.dropFirst()))
+            return try await executeCandidatePlan(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
         case "run-numeric-repair-loop":
-            return try await runNumericRepairLoop(arguments: Array(arguments.dropFirst()))
+            return try await runNumericRepairLoop(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
         case "generate-improvement-artifacts":
             return try await generateImprovementArtifacts(arguments: Array(arguments.dropFirst()))
         case "assess-verified-improvement-corpus":
             return try await assessVerifiedImprovementCorpus(arguments: Array(arguments.dropFirst()))
         case "run-selected-suggested-action":
-            return try await runSelectedSuggestedAction(arguments: Array(arguments.dropFirst()))
+            return try await runSelectedSuggestedAction(
+                arguments: Array(arguments.dropFirst()),
+                context: context
+            )
         case "summarize-loop":
             return try await summarizeLoop(arguments: Array(arguments.dropFirst()))
         case "evaluate-run-guard":

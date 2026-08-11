@@ -10,7 +10,6 @@ public struct ProcessQualificationEvidenceBuilderFlowStageExecutor: FlowStageExe
     private let buildRequestInput: XcircuiteFlowInputReference
     private let evidenceBuilder: any ToolProcessQualificationEvidenceBuilding
     private let support: LogicEngineStageExecutionSupport
-    private let artifactBuilder: StageArtifactReferenceBuilder
 
     public init(
         stageID: String = "tool-qualification.process-evidence-build",
@@ -23,7 +22,6 @@ public struct ProcessQualificationEvidenceBuilderFlowStageExecutor: FlowStageExe
         self.buildRequestInput = buildRequestInput
         self.evidenceBuilder = evidenceBuilder
         self.support = LogicEngineStageExecutionSupport()
-        self.artifactBuilder = StageArtifactReferenceBuilder()
     }
 
     public func execute(
@@ -34,26 +32,29 @@ public struct ProcessQualificationEvidenceBuilderFlowStageExecutor: FlowStageExe
             try await context.checkCancellation()
             try support.validate(stage: stage, stageID: stageID, toolID: toolID)
             let projectRoot = try context.xcircuiteProjectRoot()
-            let buildRequestURL = try await buildRequestInput.resolveExisting(
+            let buildRequestArtifact = try await buildRequestInput.resolveArtifactReference(
                 projectRoot: projectRoot,
                 runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            )
-            let buildRequest = try JSONDecoder().decode(
-                ToolProcessQualificationEvidenceBuildRequest.self,
-                from: Data(contentsOf: buildRequestURL)
-            )
-            let evidence = try await evidenceBuilder.build(
-                buildRequest,
-                reading: LocalToolQualificationArtifactReader(workspaceRoot: projectRoot),
-                at: Date()
-            )
-            let requestArtifact = try artifactBuilder.reference(
-                for: buildRequestURL,
-                projectRoot: projectRoot,
+                infrastructure: context.infrastructure,
                 artifactID: "tool-process-qualification-evidence-build-request",
                 kind: .request,
                 format: .json
+            )
+            let buildRequest = try JSONDecoder().decode(
+                ToolProcessQualificationEvidenceBuildRequest.self,
+                from: await context.infrastructure.loadArtifactContent(
+                    for: buildRequestArtifact
+                )
+            )
+            let artifactReader = try XcircuiteToolQualificationArtifactReader(
+                expectedReferences: Self.artifactReferences(in: buildRequest),
+                bindings: context.stageInputArtifacts,
+                infrastructure: context.infrastructure
+            )
+            let evidence = try await evidenceBuilder.build(
+                buildRequest,
+                reading: artifactReader,
+                at: Date()
             )
             let producer = try ProducerIdentity(
                 kind: .engine,
@@ -74,7 +75,7 @@ public struct ProcessQualificationEvidenceBuilderFlowStageExecutor: FlowStageExe
                 stageID: stageID,
                 status: .succeeded,
                 gates: [FlowGateResult(gateID: "tool-process-qualification-evidence", status: .passed)],
-                artifacts: [requestArtifact, evidenceArtifact]
+                artifacts: [buildRequestArtifact, evidenceArtifact]
             )
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
@@ -93,5 +94,14 @@ public struct ProcessQualificationEvidenceBuilderFlowStageExecutor: FlowStageExe
                 message: error.localizedDescription
             )
         }
+    }
+
+    private static func artifactReferences(
+        in request: ToolProcessQualificationEvidenceBuildRequest
+    ) -> [ArtifactReference] {
+        request.identityArtifacts.all
+            + request.evidenceArtifacts
+            + request.inputArtifacts
+            + request.outputArtifacts
     }
 }

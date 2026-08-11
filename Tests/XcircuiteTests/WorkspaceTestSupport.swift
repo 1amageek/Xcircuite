@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import DesignFlowKernel
 import Foundation
 @testable import Xcircuite
@@ -25,22 +26,87 @@ func prepareTestRun(
     return try await store.runWorkspaceURL(runID: runID)
 }
 
+func finalizeTestRun(
+    runID: String,
+    stageResults: [FlowStageResult],
+    store: XcircuiteWorkspaceStore
+) async throws {
+    var ledger = try await store.loadRunLedger(runID: runID)
+    let startedAt = max(
+        ledger.runManifest.createdAt,
+        ledger.runManifest.updatedAt
+    )
+    ledger.runManifest = try FlowRunManifest(
+        runID: runID,
+        status: .running,
+        revision: ledger.runManifest.revision + 1,
+        actor: ledger.runManifest.actor,
+        intent: ledger.runManifest.intent,
+        parentRunID: ledger.runManifest.parentRunID,
+        createdAt: ledger.runManifest.createdAt,
+        updatedAt: startedAt,
+        startedAt: startedAt,
+        artifacts: ledger.artifacts
+    )
+    ledger.stages = stageResults
+    ledger = try await store.saveRunLedger(ledger)
+
+    let finishedAt = startedAt.addingTimeInterval(1)
+    let provenance = try ExecutionProvenance(
+        producer: ProducerIdentity(
+            kind: .library,
+            identifier: "XcircuiteTests",
+            version: "1"
+        ),
+        startedAt: ExecutionTimestamp(
+            secondsSinceUnixEpoch: startedAt.timeIntervalSince1970
+        ),
+        completedAt: ExecutionTimestamp(
+            secondsSinceUnixEpoch: finishedAt.timeIntervalSince1970
+        )
+    )
+    ledger.evidence = try EvidenceManifest.contentAddressed(
+        provenance: provenance,
+        artifacts: ledger.artifacts.map(\.reference),
+        digester: SHA256ContentDigester()
+    )
+    ledger.runManifest = try FlowRunManifest(
+        runID: runID,
+        status: .succeeded,
+        revision: ledger.runManifest.revision + 1,
+        actor: ledger.runManifest.actor,
+        intent: ledger.runManifest.intent,
+        parentRunID: ledger.runManifest.parentRunID,
+        createdAt: ledger.runManifest.createdAt,
+        updatedAt: finishedAt,
+        startedAt: startedAt,
+        finishedAt: finishedAt,
+        artifacts: ledger.artifacts
+    )
+    _ = try await store.saveRunLedger(ledger)
+}
+
 @discardableResult
 func persistTestStageResult(
     _ result: FlowStageResult,
     runID: String,
     store: XcircuiteWorkspaceStore
-) async throws -> ArtifactReference {
+) async throws -> FlowArtifactBinding {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     let content = try encoder.encode(result)
     return try await store.persistRunControlArtifact(
         content: content,
-        id: try ArtifactID(rawValue: "\(result.stageID)-result"),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(
-                workspaceRelativePath: ".xcircuite/runs/\(runID)/stages/\(result.stageID)/result.json"
-            ),
+        logicalID: "\(result.stageID)-result",
+        relativePath: try ArtifactRelativePath(segments: [
+            ".xcircuite",
+            "runs",
+            runID,
+            "stages",
+            result.stageID,
+            "result.json",
+        ]),
+        descriptor: ArtifactDescriptor(
             role: .output,
             kind: .other,
             format: .json
@@ -52,17 +118,24 @@ func persistTestStageResult(
 
 @discardableResult
 func retainTestArtifact(
-    _ reference: ArtifactReference,
+    _ binding: FlowArtifactBinding,
     runID: String,
     store: XcircuiteWorkspaceStore,
     projectRoot: URL
-) async throws -> ArtifactReference {
-    let sourceURL = try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
+) async throws -> FlowArtifactBinding {
+    guard projectRoot.standardizedFileURL == store.projectRoot else {
+        throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(
+            binding.availabilityDescription
+        )
+    }
+    let content = try await store.loadArtifactContent(for: binding)
     return try await store.persistArtifact(
-        content: Data(contentsOf: sourceURL, options: [.mappedIfSafe]),
-        id: reference.id,
-        locator: reference.locator,
+        content: content,
+        logicalID: binding.logicalID,
+        relativePath: binding.requireLocalRelativePath(),
+        descriptor: binding.descriptor,
         runID: runID,
+        producer: binding.producer,
         mode: .replaceable
     )
 }
@@ -76,9 +149,10 @@ func retainTestProjectInput(
     runID: String,
     store: XcircuiteWorkspaceStore,
     projectRoot: URL
-) async throws -> ArtifactReference {
-    let reference = try await store.makeArtifactReference(
-        forProjectRelativePath: path,
+) async throws -> FlowArtifactBinding {
+    let reference = try StageArtifactReferenceBuilder().reference(
+        for: projectRoot.appending(path: path),
+        projectRoot: projectRoot,
         artifactID: artifactID,
         role: .input,
         kind: kind,
@@ -124,22 +198,27 @@ func persistTestArtifactEnvelope(
     _ envelope: FlowArtifactEnvelope,
     runID: String,
     store: XcircuiteWorkspaceStore
-) async throws -> ArtifactReference {
+) async throws -> FlowArtifactBinding {
     try FlowArtifactEnvelopeValidator().validate(envelope)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     return try await store.persistArtifact(
         content: encoder.encode(envelope),
-        id: ArtifactID(stableKey: envelope.artifactID),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(
-                workspaceRelativePath: ".xcircuite/runs/\(runID)/evidence/\(envelope.artifactID)-envelope.json"
-            ),
+        logicalID: envelope.artifactID,
+        relativePath: try ArtifactRelativePath(segments: [
+            ".xcircuite",
+            "runs",
+            runID,
+            "evidence",
+            "\(envelope.artifactID)-envelope.json",
+        ]),
+        descriptor: ArtifactDescriptor(
             role: .output,
             kind: .report,
             format: .json
         ),
         runID: runID,
+        producer: envelope.producer?.identity ?? envelope.binding.producer,
         mode: .replaceable
     )
 }

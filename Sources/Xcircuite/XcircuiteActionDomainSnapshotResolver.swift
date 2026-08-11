@@ -4,17 +4,17 @@ import DesignFlowKernel
 
 struct XcircuiteResolvedActionDomainSnapshot: Sendable, Hashable {
     var snapshot: XcircuitePlanningActionDomainSnapshot
-    var reference: ArtifactReference
+    var reference: FlowArtifactBinding
 }
 
-enum XcircuiteActionDomainSnapshotResolutionError: Error, LocalizedError, Equatable {
+public enum XcircuiteActionDomainSnapshotResolutionError: Error, LocalizedError, Equatable {
     case artifactNotFound(runID: String, artifactID: String)
     case artifactIntegrityFailed(path: String, status: FlowArtifactVerificationStatus, message: String)
     case invalidArtifactReference(path: String, reason: String)
     case runMismatch(expected: String, actual: String)
     case producedByRunMismatch(expected: String, actual: String)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .artifactNotFound(let runID, let artifactID):
             "Run \(runID) does not contain action-domain artifact \(artifactID)."
@@ -32,20 +32,12 @@ enum XcircuiteActionDomainSnapshotResolutionError: Error, LocalizedError, Equata
 
 struct XcircuiteActionDomainSnapshotResolver: Sendable {
     private let workspaceStore: XcircuiteWorkspaceStore
-    private let artifactStore: XcircuitePlanningArtifactStore
-    private let verifier: LocalArtifactVerifier
 
-    init(
-        workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        verifier: LocalArtifactVerifier = LocalArtifactVerifier()
-    ) {
+    init(workspaceStore: XcircuiteWorkspaceStore) {
         self.workspaceStore = workspaceStore
-        self.artifactStore = artifactStore
-        self.verifier = verifier
     }
 
-    func loadDefaultOrPersist(
+    func loadRequiredDefault(
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
@@ -53,14 +45,12 @@ struct XcircuiteActionDomainSnapshotResolver: Sendable {
         if let existing = manifest.artifacts.first(where: {
             $0.artifactID == XcircuitePlanningArtifactStore.actionDomainArtifactID
         }) {
-            let reusable = try await reusableDefaultSnapshot(
+            return try await verifiedManifestSnapshot(
                 existing,
+                expectedArtifactID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
                 runID: runID,
                 projectRoot: projectRoot
             )
-            if let reusable {
-                return reusable
-            }
         }
         if let actionSnapshot = try await latestActionSnapshot(
             runID: runID,
@@ -68,12 +58,15 @@ struct XcircuiteActionDomainSnapshotResolver: Sendable {
         ) {
             return actionSnapshot
         }
-        return try await persistAndLoad(runID: runID, projectRoot: projectRoot)
+        throw XcircuiteActionDomainSnapshotResolutionError.artifactNotFound(
+            runID: runID,
+            artifactID: XcircuitePlanningArtifactStore.actionDomainArtifactID
+        )
     }
 
     func loadExplicitOrDefault(
         explicitPath: String?,
-        artifactID: String?,
+        logicalID: String?,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
@@ -81,12 +74,12 @@ struct XcircuiteActionDomainSnapshotResolver: Sendable {
         if let explicitPath {
             return try await loadExplicitPath(
                 explicitPath,
-                artifactID: artifactID ?? XcircuitePlanningArtifactStore.actionDomainArtifactID,
+                logicalID: logicalID ?? XcircuitePlanningArtifactStore.actionDomainArtifactID,
                 runID: runID
             )
         }
 
-        let resolvedArtifactID = artifactID ?? XcircuitePlanningArtifactStore.actionDomainArtifactID
+        let resolvedArtifactID = logicalID ?? XcircuitePlanningArtifactStore.actionDomainArtifactID
         if let existing = manifest.artifacts.first(where: { $0.artifactID == resolvedArtifactID }) {
             return try await verifiedManifestSnapshot(
                 existing,
@@ -95,14 +88,13 @@ struct XcircuiteActionDomainSnapshotResolver: Sendable {
                 projectRoot: projectRoot
             )
         }
-        if artifactID == nil {
+        if logicalID == nil {
             if let actionSnapshot = try await latestActionSnapshot(
                 runID: runID,
                 projectRoot: projectRoot
             ) {
                 return actionSnapshot
             }
-            return try await persistAndLoad(runID: runID, projectRoot: projectRoot)
         }
         throw XcircuiteActionDomainSnapshotResolutionError.artifactNotFound(
             runID: runID,
@@ -112,49 +104,26 @@ struct XcircuiteActionDomainSnapshotResolver: Sendable {
 
     private func loadExplicitPath(
         _ path: String,
-        artifactID: String,
+        logicalID: String,
         runID: String
     ) async throws -> XcircuiteResolvedActionDomainSnapshot {
-        let snapshot = try await workspaceStore.readJSON(XcircuitePlanningActionDomainSnapshot.self, from: path)
+        let binding = try await workspaceStore.makeArtifactBinding(
+            forProjectRelativePath: path,
+            logicalID: logicalID,
+            kind: .other,
+            format: .json
+        )
+        let snapshot = try await workspaceStore.readJSON(
+            XcircuitePlanningActionDomainSnapshot.self,
+            from: binding
+        )
         guard snapshot.runID == runID else {
             throw XcircuiteActionDomainSnapshotResolutionError.runMismatch(
                 expected: runID,
                 actual: snapshot.runID
             )
         }
-        let reference = try await workspaceStore.makeArtifactReference(
-            forProjectRelativePath: path,
-            artifactID: artifactID,
-            kind: .other,
-            format: .json
-        )
-        return XcircuiteResolvedActionDomainSnapshot(snapshot: snapshot, reference: reference)
-    }
-
-    private func reusableDefaultSnapshot(
-        _ reference: ArtifactReference,
-        runID: String,
-        projectRoot: URL
-    ) async throws -> XcircuiteResolvedActionDomainSnapshot? {
-        guard reference.artifactID == XcircuitePlanningArtifactStore.actionDomainArtifactID,
-              reference.kind == .other,
-              reference.format == .json else {
-            return nil
-        }
-        let integrity = verifier.verify(reference, relativeTo: projectRoot)
-        guard integrity.isVerified else {
-            return nil
-        }
-        do {
-            _ = try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
-        } catch {
-            return nil
-        }
-        let snapshot = try await workspaceStore.readJSON(XcircuitePlanningActionDomainSnapshot.self, from: reference.path)
-        guard snapshot.runID == runID else {
-            return nil
-        }
-        return XcircuiteResolvedActionDomainSnapshot(snapshot: snapshot, reference: reference)
+        return XcircuiteResolvedActionDomainSnapshot(snapshot: snapshot, reference: binding)
     }
 
     private func latestActionSnapshot(
@@ -167,78 +136,59 @@ struct XcircuiteActionDomainSnapshotResolver: Sendable {
             .flatMap(\.outputs)
             .first(where: {
                 $0.artifactID == XcircuitePlanningArtifactStore.actionDomainArtifactID
-            }) else {
+        }) else {
             return nil
         }
-        return try await reusableDefaultSnapshot(
-            reference,
+        let matches = ledger.runManifest.artifacts.filter { $0.reference == reference }
+        guard matches.count == 1 else {
+            return nil
+        }
+        return try await verifiedManifestSnapshot(
+            matches[0],
+            expectedArtifactID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
             runID: runID,
             projectRoot: projectRoot
         )
     }
 
     private func verifiedManifestSnapshot(
-        _ reference: ArtifactReference,
+        _ binding: FlowArtifactBinding,
         expectedArtifactID: String,
         runID: String,
         projectRoot: URL
     ) async throws -> XcircuiteResolvedActionDomainSnapshot {
-        guard reference.artifactID == expectedArtifactID else {
+        guard binding.logicalID == expectedArtifactID else {
             throw XcircuiteActionDomainSnapshotResolutionError.invalidArtifactReference(
-                path: reference.path,
+                path: binding.path,
                 reason: "artifactID does not match the requested artifact."
             )
         }
-        guard reference.kind == .other, reference.format == .json else {
+        guard binding.kind == .other, binding.format == .json else {
             throw XcircuiteActionDomainSnapshotResolutionError.invalidArtifactReference(
-                path: reference.path,
+                path: binding.path,
                 reason: "action-domain snapshots must be JSON artifacts."
             )
         }
-        let integrity = verifier.verify(reference, relativeTo: projectRoot)
-        guard integrity.isVerified else {
-            throw XcircuiteActionDomainSnapshotResolutionError.artifactIntegrityFailed(
-                path: reference.path,
-                status: integrity.flowVerificationStatus,
-                message: integrity.diagnosticMessage
-            )
-        }
+        let snapshot: XcircuitePlanningActionDomainSnapshot
         do {
-            _ = try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
+            snapshot = try await workspaceStore.readJSON(
+                XcircuitePlanningActionDomainSnapshot.self,
+                from: binding
+            )
         } catch {
-            throw XcircuiteActionDomainSnapshotResolutionError.invalidArtifactReference(
-                path: reference.path,
-                reason: error.localizedDescription
+            throw XcircuiteActionDomainSnapshotResolutionError.artifactIntegrityFailed(
+                path: binding.path,
+                status: .unreadableArtifact,
+                message: error.localizedDescription
             )
         }
-        let snapshot = try await workspaceStore.readJSON(XcircuitePlanningActionDomainSnapshot.self, from: reference.path)
         guard snapshot.runID == runID else {
             throw XcircuiteActionDomainSnapshotResolutionError.runMismatch(
                 expected: runID,
                 actual: snapshot.runID
             )
         }
-        return XcircuiteResolvedActionDomainSnapshot(snapshot: snapshot, reference: reference)
+        return XcircuiteResolvedActionDomainSnapshot(snapshot: snapshot, reference: binding)
     }
 
-    private func persistAndLoad(
-        runID: String,
-        projectRoot: URL
-    ) async throws -> XcircuiteResolvedActionDomainSnapshot {
-        let reference = try await artifactStore.persistActionDomainSnapshot(
-            runID: runID,
-            projectRoot: projectRoot
-        )
-        let snapshot = try await workspaceStore.readJSON(
-            XcircuitePlanningActionDomainSnapshot.self,
-            from: reference.path
-        )
-        guard snapshot.runID == runID else {
-            throw XcircuiteActionDomainSnapshotResolutionError.runMismatch(
-                expected: runID,
-                actual: snapshot.runID
-            )
-        }
-        return XcircuiteResolvedActionDomainSnapshot(snapshot: snapshot, reference: reference)
-    }
 }

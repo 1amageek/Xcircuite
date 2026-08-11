@@ -1,4 +1,8 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
+import CircuiteFoundationFileSystem
+import CircuiteFoundationFoundation
+import DesignFlowKernel
 import Foundation
 import SignoffToolSupport
 
@@ -17,9 +21,8 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
         declaration: XcircuitePlatformCapabilityTestEvidence,
         evidenceRoot: URL
     ) async throws -> XcircuitePlatformCapabilityTestRun {
-        let evidenceID: ArtifactID
         do {
-            evidenceID = try ArtifactID(rawValue: declaration.evidenceID)
+            try FlowIdentifierValidator().validate(declaration.evidenceID, kind: .artifactID)
         } catch {
             throw XcircuitePlatformCapabilityTestRunnerError.invalidEvidenceID(
                 declaration.evidenceID
@@ -89,7 +92,7 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
                 .xcodebuildExecutableChangedDuringExecution(xcodebuildURL.path)
         }
 
-        let relativeDirectory = ".xcircuite/validation/platform-capability/\(evidenceID.rawValue)/\(UUID().uuidString.lowercased())"
+        let relativeDirectory = ".xcircuite/validation/platform-capability/\(declaration.evidenceID)/\(UUID().uuidString.lowercased())"
         let requestedOutputDirectory = canonicalRoot.appending(
             path: relativeDirectory,
             directoryHint: .isDirectory
@@ -126,16 +129,13 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
             )
         }
         let digester = SHA256ContentDigester()
-        let transcriptReference = ArtifactReference(
-            id: ArtifactID(stableKey: "\(evidenceID.rawValue):xcodebuild-transcript"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: transcriptPath),
-                role: .output,
-                kind: .log,
-                format: .text
-            ),
-            digest: try digester.digest(data: transcriptData, using: .sha256),
-            byteCount: UInt64(transcriptData.count),
+        let transcriptBinding = try makeBinding(
+            logicalID: "\(declaration.evidenceID)-xcodebuild-transcript",
+            relativePath: transcriptPath,
+            role: .output,
+            kind: .log,
+            format: .text,
+            evidenceRoot: canonicalRoot,
             producer: producer
         )
         let record = XcircuitePlatformCapabilityTestExecutionRecord(
@@ -145,7 +145,7 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
             startedAt: startedAt,
             completedAt: completedAt,
             exitStatus: result.exitCode,
-            transcriptArtifact: transcriptReference
+            transcriptArtifact: transcriptBinding
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -159,16 +159,13 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
                 error.localizedDescription
             )
         }
-        let recordReference = ArtifactReference(
-            id: ArtifactID(stableKey: "\(evidenceID.rawValue):execution-record"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: recordPath),
-                role: .output,
-                kind: .report,
-                format: .json
-            ),
-            digest: try digester.digest(data: recordData, using: .sha256),
-            byteCount: UInt64(recordData.count),
+        let recordBinding = try makeBinding(
+            logicalID: "\(declaration.evidenceID)-execution-record",
+            relativePath: recordPath,
+            role: .output,
+            kind: .report,
+            format: .json,
+            evidenceRoot: canonicalRoot,
             producer: producer
         )
         let invocation = try ExecutionInvocation.externalProcess(
@@ -177,8 +174,8 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
             workingDirectory: executedDeclaration.packagePath
         )
         var evidence = executedDeclaration
-        evidence.resultArtifact = recordReference
-        evidence.retainedArtifacts = [transcriptReference]
+        evidence.resultArtifact = recordBinding
+        evidence.retainedArtifacts = [transcriptBinding]
         evidence.provenance = try ExecutionProvenance(
             producer: producer,
             supportingTools: [xcodebuildIdentity],
@@ -197,8 +194,8 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
             evidence: evidence,
             verification: XcircuitePlatformCapabilityTestEvidenceVerification(
                 evidenceID: declaration.evidenceID,
-                resultArtifactID: recordReference.id,
-                resultDigest: recordReference.digest,
+                resultArtifactID: recordBinding.reference.id,
+                resultDigest: recordBinding.reference.digest,
                 evidenceDigest: evidenceDigest,
                 exitStatus: result.exitCode
             )
@@ -217,6 +214,43 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
                 reason: error.localizedDescription
             )
         }
+    }
+
+    private func makeBinding(
+        logicalID: String,
+        relativePath: String,
+        role: ArtifactRole,
+        kind: ArtifactKind,
+        format: ArtifactFormat,
+        evidenceRoot: URL,
+        producer: ProducerIdentity
+    ) throws -> FlowArtifactBinding {
+        let path = try ArtifactRelativePath(
+            segments: relativePath.split(
+                separator: "/",
+                omittingEmptySubsequences: false
+            ).map(String.init)
+        )
+        let locator = ArtifactLocator(
+            location: try ArtifactLocation(workspaceRelativePath: relativePath),
+            role: role,
+            kind: kind,
+            format: format
+        )
+        let reference = try LocalArtifactReferencer().reference(
+            locator,
+            relativeTo: evidenceRoot
+        )
+        return try FlowArtifactBinding(
+            logicalID: logicalID,
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: ArtifactRootID(rawValue: "platform-capability-evidence"),
+                relativePath: path
+            ),
+            producer: producer
+        )
     }
 
     private func measuredXcodebuildVersion(at executableURL: URL) async throws -> String {

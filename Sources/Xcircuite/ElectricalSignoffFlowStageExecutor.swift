@@ -50,6 +50,16 @@ public struct ElectricalSignoffFlowStageExecutor: FlowStageExecutor {
 
         let runResult: ElectricalSignoffRunResult
         do {
+            for binding in try request.inputBindings.map({
+                try $0.flowArtifactBinding()
+            }) {
+                let integrity = await context.infrastructure.verifyArtifact(binding)
+                guard integrity.isVerified else {
+                    throw ElectricalSignoffError.invalidRequest(
+                        "input artifact \(binding.logicalID) failed exact content verification"
+                    )
+                }
+            }
             runResult = try await engine.execute(request, axes: axes)
             try runResult.validate()
             try await context.checkCancellation()
@@ -63,7 +73,9 @@ public struct ElectricalSignoffFlowStageExecutor: FlowStageExecutor {
         var gates: [FlowGateResult] = []
         let requestArtifact = try await persistRequest(context: context)
         let persistedRunResult = try await persistRunResult(runResult, context: context)
-        var artifacts = runResult.artifacts + [requestArtifact, persistedRunResult]
+        var artifacts = try runResult.artifactBindings.map {
+            try $0.flowArtifactBinding(producer: runResult.provenance.producer)
+        } + [requestArtifact, persistedRunResult]
         for axis in axes {
             guard let envelope = runResult.axisResults[axis] else {
                 let diagnostic = FlowDiagnostic(severity: .error, code: "ELECTRICAL_SIGNOFF_AXIS_MISSING", message: "The electrical signoff result did not contain the requested axis \(axis.rawValue).")
@@ -119,13 +131,9 @@ public struct ElectricalSignoffFlowStageExecutor: FlowStageExecutor {
             }
         }
 
-        var seenArtifactPaths = Set<String>()
+        var seenArtifacts = Set<FlowArtifactBinding>()
         artifacts = artifacts.filter { artifact in
-            guard !seenArtifactPaths.contains(artifact.path) else {
-                return false
-            }
-            seenArtifactPaths.insert(artifact.path)
-            return true
+            seenArtifacts.insert(artifact).inserted
         }
         let repairPlan = ElectricalSignoffRepairPlan(runResult: runResult)
         if !repairPlan.candidates.isEmpty {
@@ -208,7 +216,7 @@ public struct ElectricalSignoffFlowStageExecutor: FlowStageExecutor {
     private func persistRepairPlan(
         _ plan: ElectricalSignoffRepairPlan,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await persist(
             plan,
             artifactID: "electrical-signoff-repair-plan",
@@ -220,7 +228,7 @@ public struct ElectricalSignoffFlowStageExecutor: FlowStageExecutor {
     private func persistRunResult(
         _ runResult: ElectricalSignoffRunResult,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await persist(
             runResult,
             artifactID: "electrical-signoff-run-result",
@@ -233,7 +241,7 @@ public struct ElectricalSignoffFlowStageExecutor: FlowStageExecutor {
 
     private func persistRequest(
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await persist(
             request,
             artifactID: "electrical-signoff-request",
@@ -254,33 +262,16 @@ public struct ElectricalSignoffFlowStageExecutor: FlowStageExecutor {
         mode: FlowArtifactPersistenceMode = .replaceable,
         role: ArtifactRole = .output,
         kind: ArtifactKind = .report
-    ) async throws -> ArtifactReference {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let content = try encoder.encode(value)
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(
-                workspaceRelativePath: ".xcircuite/runs/\(context.runID)/electrical-signoff/\(fileName)"
-            ),
+    ) async throws -> FlowArtifactBinding {
+        try await context.persistJSONArtifact(
+            value,
+            artifactID: artifactID,
+            stageID: stageID,
+            directory: "electrical-signoff",
+            fileName: fileName,
             role: role,
             kind: kind,
-            format: .json
-        )
-        if let producer {
-            return try await context.infrastructure.persistArtifact(
-                content: content,
-                id: ArtifactID(rawValue: artifactID),
-                locator: locator,
-                runID: context.runID,
-                producer: producer,
-                mode: mode
-            )
-        }
-        return try await context.infrastructure.persistArtifact(
-            content: content,
-            id: ArtifactID(rawValue: artifactID),
-            locator: locator,
-            runID: context.runID,
+            producer: producer,
             mode: mode
         )
     }

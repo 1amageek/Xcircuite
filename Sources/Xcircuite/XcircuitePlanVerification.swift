@@ -3,6 +3,8 @@ import CircuiteFoundation
 import DesignFlowKernel
 
 public struct XcircuitePlanVerification: Codable, Sendable, Hashable {
+    public static let currentSchemaVersion = 2
+
     public var schemaVersion: Int
     public var problemID: String
     public var planID: String
@@ -13,7 +15,8 @@ public struct XcircuitePlanVerification: Codable, Sendable, Hashable {
     public var gateResults: [XcircuitePlanVerificationGateResult]
     public var correctnessGateResults: [XcircuitePlanningCorrectnessGateResult]
     public var riskReviews: [XcircuitePlanRiskReview]
-    public var artifactRefs: [ArtifactReference]
+    public var artifactBindings: [FlowArtifactBinding]
+    public var artifactRefs: [ArtifactReference] { artifactBindings.map(\.reference) }
     public var initialSymbolicState: [String]
     public var finalSymbolicState: [String]
     public var goalCoverageStatus: String
@@ -24,7 +27,7 @@ public struct XcircuitePlanVerification: Codable, Sendable, Hashable {
     public var nextActions: [String]
 
     public init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = Self.currentSchemaVersion,
         problemID: String,
         planID: String,
         runID: String,
@@ -34,7 +37,7 @@ public struct XcircuitePlanVerification: Codable, Sendable, Hashable {
         gateResults: [XcircuitePlanVerificationGateResult],
         correctnessGateResults: [XcircuitePlanningCorrectnessGateResult] = [],
         riskReviews: [XcircuitePlanRiskReview] = [],
-        artifactRefs: [ArtifactReference],
+        artifactBindings: [FlowArtifactBinding],
         initialSymbolicState: [String] = [],
         finalSymbolicState: [String] = [],
         goalCoverageStatus: String = "not-evaluated",
@@ -54,7 +57,7 @@ public struct XcircuitePlanVerification: Codable, Sendable, Hashable {
         self.gateResults = gateResults
         self.correctnessGateResults = correctnessGateResults
         self.riskReviews = riskReviews
-        self.artifactRefs = artifactRefs
+        self.artifactBindings = artifactBindings
         self.initialSymbolicState = initialSymbolicState
         self.finalSymbolicState = finalSymbolicState
         self.goalCoverageStatus = goalCoverageStatus
@@ -76,7 +79,7 @@ public struct XcircuitePlanVerification: Codable, Sendable, Hashable {
         case gateResults
         case correctnessGateResults
         case riskReviews
-        case artifactRefs
+        case artifactBindings
         case initialSymbolicState
         case finalSymbolicState
         case goalCoverageStatus
@@ -90,7 +93,7 @@ public struct XcircuitePlanVerification: Codable, Sendable, Hashable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
-        guard schemaVersion == 1 else {
+        guard schemaVersion == Self.currentSchemaVersion else {
             throw DecodingError.dataCorruptedError(
                 forKey: .schemaVersion,
                 in: container,
@@ -112,7 +115,10 @@ public struct XcircuitePlanVerification: Codable, Sendable, Hashable {
             [XcircuitePlanRiskReview].self,
             forKey: .riskReviews
         )
-        self.artifactRefs = try container.decode([ArtifactReference].self, forKey: .artifactRefs)
+        self.artifactBindings = try container.decode(
+            [FlowArtifactBinding].self,
+            forKey: .artifactBindings
+        )
         self.initialSymbolicState = try container.decode([String].self, forKey: .initialSymbolicState)
         self.finalSymbolicState = try container.decode([String].self, forKey: .finalSymbolicState)
         self.goalCoverageStatus = try container.decode(String.self, forKey: .goalCoverageStatus)

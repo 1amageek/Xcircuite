@@ -131,10 +131,17 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
             )
             try await context.checkCancellation()
 
-            let request = try await preparedRequest(
+            let prepared = try await preparedRequest(
                 context: context,
                 workingDirectory: rawDirectory
             )
+            let request = prepared.request
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: request.executionInputArtifacts,
+                    stageID: stage.stageID,
+                    context: context
+                )
             let requestArtifact = try await context.persistJSONArtifact(
                 request,
                 artifactID: "drc-request",
@@ -154,20 +161,17 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
                     "DRC execution result does not retain the verified flow request."
                 )
             }
-            try validateExecutionProvenance(
+            try await validateExecutionProvenance(
                 executionResult.provenance,
                 request: request,
-                projectRoot: try context.xcircuiteProjectRoot()
+                inputBindings: prepared.inputBindings,
+                context: context
             )
             try await context.checkCancellation()
-            let executionResultArtifact = try await context.persistJSONArtifact(
+            let executionResultArtifact = try await canonicalExecutionResultArtifact(
                 executionResult,
-                artifactID: "drc-execution-result",
                 stageID: stage.stageID,
-                fileName: "drc-execution-result.json",
-                kind: .report,
-                producer: executionResult.provenance.producer,
-                mode: .replaceable
+                context: context
             )
             let persistedSummary = try persistSummaryArtifact(
                 from: executionResult,
@@ -298,7 +302,7 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
     private func preparedRequest(
         context: FlowExecutionContext,
         workingDirectory: URL
-    ) async throws -> DRCRequest {
+    ) async throws -> PreparedDRCRequest {
         let projectRoot = try context.xcircuiteProjectRoot()
         let runDirectory = try context.xcircuiteRunDirectory()
         let layoutArtifact = try await layoutInput.resolveArtifactReference(
@@ -309,7 +313,7 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
             kind: .layout,
             format: try artifactFormat(for: layoutFormat)
         )
-        let technologyArtifact: ArtifactReference?
+        let technologyArtifact: FlowArtifactBinding?
         if let technologyInput {
             technologyArtifact = try await technologyInput.resolveArtifactReference(
                 projectRoot: projectRoot,
@@ -322,7 +326,7 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
         } else {
             technologyArtifact = nil
         }
-        let waiverArtifact: ArtifactReference?
+        let waiverArtifact: FlowArtifactBinding?
         if let waiverInput {
             waiverArtifact = try await waiverInput.resolveArtifactReference(
                 projectRoot: projectRoot,
@@ -335,19 +339,21 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
         } else {
             waiverArtifact = nil
         }
-        return DRCRequest(
-            layoutURL: try layoutArtifact.locator.location.resolvedFileURL(relativeTo: projectRoot),
+        let inputBindings = [layoutArtifact] + [technologyArtifact, waiverArtifact].compactMap { $0 }
+        let request = DRCRequest(
+            layoutURL: try layoutArtifact.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             topCell: topCell,
             layoutFormat: layoutFormat,
-            technologyURL: try technologyArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
-            waiverURL: try waiverArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
+            technologyURL: try technologyArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
+            waiverURL: try waiverArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             workingDirectory: workingDirectory,
             backendSelection: backendSelection,
             options: options,
             designRevision: designRevision,
             canonicalStateDigest: canonicalStateDigest,
-            executionInputArtifacts: [layoutArtifact] + [technologyArtifact, waiverArtifact].compactMap { $0 }
+            executionInputArtifacts: inputBindings.map(\.reference)
         )
+        return PreparedDRCRequest(request: request, inputBindings: inputBindings)
     }
 
     private func artifactFormat(for format: DRCLayoutFormat?) throws -> ArtifactFormat? {
@@ -373,20 +379,27 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
     private func validateExecutionProvenance(
         _ provenance: ExecutionProvenance,
         request: DRCRequest,
-        projectRoot: URL
-    ) throws {
+        inputBindings: [FlowArtifactBinding],
+        context: FlowExecutionContext
+    ) async throws {
         guard provenance.producer.kind == .engine,
               let build = provenance.producer.build,
               isSHA256(build),
               provenance.invocation != nil,
               provenance.environment != nil,
               provenance.inputs == request.executionInputArtifacts,
-              provenance.inputs.allSatisfy({
-                  LocalArtifactVerifier().verify($0, relativeTo: projectRoot).isVerified
-              }) else {
+              inputBindings.map(\.reference) == request.executionInputArtifacts else {
             throw DRCError.backendFailed(
                 "DRC execution provenance does not match the verified request inputs and executable identity."
             )
+        }
+        for binding in inputBindings {
+            let integrity = await context.infrastructure.verifyArtifact(binding)
+            guard integrity.isVerified else {
+                throw DRCError.backendFailed(
+                    "DRC execution input \(binding.logicalID) changed during execution."
+                )
+            }
         }
     }
 
@@ -402,17 +415,8 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
         from executionResult: DRCExecutionResult,
         summaryURL: URL,
         context: FlowExecutionContext
-    ) throws -> [ArtifactReference] {
-        var artifacts: [ArtifactReference] = []
-        if let reportURL = executionResult.reportURL {
-            artifacts.append(try artifactBuilder.reference(
-                for: reportURL,
-                projectRoot: try context.xcircuiteProjectRoot(),
-                kind: .report,
-                format: .json,
-                producer: executionResult.provenance.producer
-            ))
-        }
+    ) throws -> [FlowArtifactBinding] {
+        var artifacts: [FlowArtifactBinding] = []
         if let manifestURL = executionResult.artifactManifestURL {
             artifacts.append(try artifactBuilder.reference(
                 for: manifestURL,
@@ -447,6 +451,48 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
         return artifacts
     }
 
+    private func canonicalExecutionResultArtifact(
+        _ executionResult: DRCExecutionResult,
+        stageID: String,
+        context: FlowExecutionContext
+    ) async throws -> FlowArtifactBinding {
+        if let reportURL = executionResult.reportURL {
+            let retainedResult: DRCExecutionResult
+            do {
+                retainedResult = try JSONDecoder().decode(
+                    DRCExecutionResult.self,
+                    from: Data(contentsOf: reportURL, options: [.mappedIfSafe])
+                )
+            } catch {
+                throw DRCError.artifactWriteFailed(
+                    "The retained DRC report is not a decodable execution result: \(error.localizedDescription)"
+                )
+            }
+            guard retainedResult == executionResult else {
+                throw DRCError.artifactWriteFailed(
+                    "The retained DRC report does not match the exact execution result."
+                )
+            }
+            return try artifactBuilder.reference(
+                for: reportURL,
+                projectRoot: try context.xcircuiteProjectRoot(),
+                artifactID: "drc-execution-result",
+                kind: .report,
+                format: .json,
+                producer: executionResult.provenance.producer
+            )
+        }
+        return try await context.persistJSONArtifact(
+            executionResult,
+            artifactID: "drc-execution-result",
+            stageID: stageID,
+            fileName: "drc-execution-result.json",
+            kind: .report,
+            producer: executionResult.provenance.producer,
+            mode: .replaceable
+        )
+    }
+
     private func persistSummaryArtifact(
         from executionResult: DRCExecutionResult,
         projectRoot: URL
@@ -470,7 +516,7 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
         from executionResult: DRCExecutionResult,
         summaryURL: URL,
         context: FlowExecutionContext
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         let report = DRCRepairHintBuilder().build(
             result: executionResult,
             reportURL: executionResult.reportURL
@@ -520,4 +566,9 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
             .error
         }
     }
+}
+
+private struct PreparedDRCRequest: Sendable {
+    let request: DRCRequest
+    let inputBindings: [FlowArtifactBinding]
 }

@@ -25,23 +25,30 @@ extension XcircuiteCandidatePlanVerifierTests {
             problem: problem,
             problemPath: ".xcircuite/runs/run-1/planning/problem.json"
         )
-        let candidatePlanRef = try fixtureArtifactReference(
+        let candidatePlanArtifact = try fixtureArtifactBinding(
             artifactID: XcircuitePlanningArtifactStore.candidatePlanArtifactID,
             path: ".xcircuite/runs/run-1/planning/candidate-plan.json",
             kind: .other,
             format: .json,
             sha256: String(repeating: "a", count: 64),
             byteCount: 12,
+            role: .output
         )
 
-        let verification = XcircuiteCandidatePlanVerifier(
+        let verification = await XcircuiteCandidatePlanVerifier(
             workspaceStore: store,
             artifactStore: artifactStore
         ).makePlanVerification(
             plan: plan,
-            candidatePlanRef: candidatePlanRef
+            candidatePlanArtifact: candidatePlanArtifact
         )
 
+        #expect(verification.candidatePlanRef == candidatePlanArtifact.reference)
+        #expect(verification.artifactBindings == [candidatePlanArtifact])
+        #expect(
+            try candidatePlanArtifact.requireLocalRelativePath().stringValue
+                == ".xcircuite/runs/run-1/planning/candidate-plan.json"
+        )
         #expect(verification.accepted == false)
         #expect(verification.stepResults.first?.status == "blocked")
         #expect(verification.diagnostics.contains { $0.code == "missing-input-refs" })
@@ -60,21 +67,22 @@ extension XcircuiteCandidatePlanVerifierTests {
             problem: makeLVSPlanningProblem(),
             problemPath: ".xcircuite/runs/run-2/planning/problem.json"
         )
-        let candidatePlanRef = try fixtureArtifactReference(
+        let candidatePlanArtifact = try fixtureArtifactBinding(
             artifactID: XcircuitePlanningArtifactStore.candidatePlanArtifactID,
             path: ".xcircuite/runs/run-2/planning/candidate-plan.json",
             kind: .other,
             format: .json,
             sha256: String(repeating: "a", count: 64),
             byteCount: 12,
+            role: .output
         )
 
-        let verification = XcircuiteCandidatePlanVerifier(
+        let verification = await XcircuiteCandidatePlanVerifier(
             workspaceStore: store,
             artifactStore: artifactStore
         ).makePlanVerification(
             plan: plan,
-            candidatePlanRef: candidatePlanRef
+            candidatePlanArtifact: candidatePlanArtifact
         )
 
         #expect(verification.accepted == false)
@@ -109,12 +117,21 @@ extension XcircuiteCandidatePlanVerifierTests {
             ),
         ]
 
-        let verification = XcircuiteCandidatePlanVerifier(
+        let candidatePlanArtifact = try fixtureArtifactBinding(
+            artifactID: XcircuitePlanningArtifactStore.candidatePlanArtifactID,
+            path: ".xcircuite/runs/run-risk/planning/candidate-plan.json",
+            kind: .other,
+            format: .json,
+            sha256: String(repeating: "a", count: 64),
+            byteCount: 12,
+            role: .output
+        )
+        let verification = await XcircuiteCandidatePlanVerifier(
             workspaceStore: store,
             artifactStore: artifactStore
         ).makePlanVerification(
             plan: plan,
-            candidatePlanRef: try candidatePlanRef(runID: "run-risk")
+            candidatePlanArtifact: candidatePlanArtifact
         )
 
         #expect(verification.accepted == false)
@@ -155,10 +172,26 @@ extension XcircuiteCandidatePlanVerifierTests {
                 mitigationActions: ["approval-gate", "native-lvs"]
             ),
         ]
-        let candidatePlanRef = try await artifactStore.persistCandidatePlan(
+        let candidatePlanArtifact = try await artifactStore.persistCandidatePlan(
             plan,
             runID: "run-risk-approved",
             projectRoot: root
+        )
+        let reviewEvidencePath = try ArtifactRelativePath(
+            segments: [
+                ".xcircuite",
+                "runs",
+                "run-risk-approved",
+                "review",
+                "policy-repair-review.json",
+            ]
+        )
+        let reviewEvidenceArtifact = try await store.persistProjectArtifact(
+            content: Data("{}".utf8),
+            logicalID: "policy-repair-review-evidence",
+            relativePath: reviewEvidencePath,
+            descriptor: ArtifactDescriptor(role: .output, kind: .report, format: .json),
+            mode: .immutable
         )
         let approval = FlowApprovalRecord(
             runID: "run-risk-approved",
@@ -167,21 +200,26 @@ extension XcircuiteCandidatePlanVerifierTests {
             reviewer: "reviewer-1",
             note: "Approved for policy repair regression.",
             evidence: FlowApprovalEvidenceBinding(
-                plan: candidatePlanRef,
-                stageResult: candidatePlanRef
+                plan: candidatePlanArtifact,
+                stageResult: reviewEvidenceArtifact
             )
         )
 
-        let verification = XcircuiteCandidatePlanVerifier(
+        let verification = await XcircuiteCandidatePlanVerifier(
             workspaceStore: store,
             artifactStore: artifactStore
         ).makePlanVerification(
             plan: plan,
-            candidatePlanRef: candidatePlanRef,
+            candidatePlanArtifact: candidatePlanArtifact,
             approvals: [approval],
             projectRoot: root
         )
 
+        #expect(approval.evidence.plan == candidatePlanArtifact)
+        #expect(approval.evidence.stageResult == reviewEvidenceArtifact)
+        #expect(approval.evidence.plan.reference != approval.evidence.stageResult.reference)
+        #expect(try candidatePlanArtifact.requireLocalRootID() == store.artifactRootID)
+        #expect(try reviewEvidenceArtifact.requireLocalRelativePath() == reviewEvidencePath)
         #expect(verification.accepted)
         #expect(verification.riskReviews.first?.status == "approved")
         #expect(verification.riskReviews.first?.approvalReviews.map { $0.status } == ["approved"])
@@ -225,7 +263,7 @@ extension XcircuiteCandidatePlanVerifierTests {
             runID: runID,
             projectRoot: root
         )
-        let candidatePlanReference = try await artifactStore.persistCandidatePlan(
+        let candidatePlanArtifact = try await artifactStore.persistCandidatePlan(
             plan,
             runID: runID,
             projectRoot: root
@@ -248,23 +286,21 @@ extension XcircuiteCandidatePlanVerifierTests {
             createdAt: Date(timeIntervalSince1970: 1_700_000_001),
             evidence: FlowApprovalEvidenceBinding(
                 plan: initialVerification.planVerificationArtifact,
-                stageResult: candidatePlanReference
+                stageResult: candidatePlanArtifact
             )
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let approvalContent = try encoder.encode(approval)
-        let approvalPath = ".xcircuite/runs/\(runID)/approvals/\(approvalID).json"
-        let approvalReference = ArtifactReference(
-            id: try ArtifactID(rawValue: "approval-\(approvalID)"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: approvalPath),
-                role: .output,
-                kind: .report,
-                format: .json
-            ),
-            digest: try SHA256ContentDigester().digest(data: approvalContent, using: .sha256),
-            byteCount: UInt64(approvalContent.count)
+        let approvalRelativePath = try ArtifactRelativePath(
+            segments: [".xcircuite", "runs", runID, "approvals", "\(approvalID).json"]
+        )
+        let approvalArtifact = try await store.persistProjectArtifact(
+            content: approvalContent,
+            logicalID: "approval-\(approvalID)",
+            relativePath: approvalRelativePath,
+            descriptor: ArtifactDescriptor(role: .output, kind: .report, format: .json),
+            mode: .immutable
         )
         let action = FlowRunActionRecord(
             actionID: "\(runID)-alternate-binding-approval",
@@ -273,13 +309,21 @@ extension XcircuiteCandidatePlanVerifierTests {
             actor: FlowRunActor(kind: .human, identifier: "reviewer-1"),
             actionKind: "planning.approve-candidate-plan-risk",
             status: .succeeded,
-            inputs: [initialVerification.planVerificationArtifact, candidatePlanReference],
-            outputs: [approvalReference],
+            inputs: [
+                initialVerification.planVerificationArtifact.reference,
+                candidatePlanArtifact.reference,
+            ],
+            outputs: [approvalArtifact.reference],
             createdAt: approval.createdAt
         )
+        #expect(try approvalArtifact.requireLocalRootID() == store.artifactRootID)
+        #expect(try approvalArtifact.requireLocalRelativePath() == approvalRelativePath)
         _ = try await store.appendApprovalArtifact(
             content: approvalContent,
-            reference: approvalReference,
+            logicalID: approvalArtifact.logicalID,
+            relativePath: approvalRelativePath,
+            descriptor: approvalArtifact.descriptor,
+            producer: approvalArtifact.producer,
             approval: approval,
             action: action
         )

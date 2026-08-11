@@ -1,5 +1,6 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationFileSystem
 import DesignFlowKernel
 
 extension XcircuiteCandidatePlanGenerator {
@@ -24,15 +25,14 @@ extension XcircuiteCandidatePlanGenerator {
         try await workspaceStore.loadRunManifest(runID: runID)
     }
 
-    func loadOrPersistActionDomainSnapshot(
+    func loadRequiredActionDomainSnapshot(
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
     ) async throws -> ActionDomainSnapshotContext {
         let resolved = try await XcircuiteActionDomainSnapshotResolver(
-            workspaceStore: workspaceStore,
-            artifactStore: artifactStore
-        ).loadDefaultOrPersist(
+            workspaceStore: workspaceStore
+        ).loadRequiredDefault(
             manifest: manifest,
             runID: runID,
             projectRoot: projectRoot
@@ -137,7 +137,10 @@ extension XcircuiteCandidatePlanGenerator {
                     selectedStrategy: baseStrategy,
                     usesCalibrationArtifacts: false,
                     reasonCodes: ["calibration-policy-disabled"]
-                )
+                ),
+                metricThresholdProfileBinding: nil,
+                costCalibrationBinding: nil,
+                paretoCandidatesBinding: nil
             )
         }
 
@@ -185,7 +188,10 @@ extension XcircuiteCandidatePlanGenerator {
                     diagnostics: [
                         "No CP7 calibration artifacts were found in explicit request refs or the run manifest.",
                     ]
-                )
+                ),
+                metricThresholdProfileBinding: nil,
+                costCalibrationBinding: nil,
+                paretoCandidatesBinding: nil
             )
         }
 
@@ -198,14 +204,17 @@ extension XcircuiteCandidatePlanGenerator {
                     baseStrategy: baseStrategy,
                     selectedStrategy: baseStrategy,
                     usesCalibrationArtifacts: false,
-                    metricThresholdProfileArtifact: thresholdProfile,
-                    costCalibrationArtifact: costCalibration,
-                    paretoCandidatesArtifact: paretoCandidates,
+                    metricThresholdProfileArtifact: thresholdProfile?.reference,
+                    costCalibrationArtifact: costCalibration?.reference,
+                    paretoCandidatesArtifact: paretoCandidates?.reference,
                     reasonCodes: ["unsupported-base-strategy-for-cp7-calibration"],
                     diagnostics: [
                         "Base symbolic strategy \(baseStrategy) does not declare CP7 calibration support.",
                     ]
-                )
+                ),
+                metricThresholdProfileBinding: thresholdProfile,
+                costCalibrationBinding: costCalibration,
+                paretoCandidatesBinding: paretoCandidates
             )
         }
 
@@ -216,14 +225,17 @@ extension XcircuiteCandidatePlanGenerator {
                 baseStrategy: baseStrategy,
                 selectedStrategy: selectedStrategy,
                 usesCalibrationArtifacts: true,
-                metricThresholdProfileArtifact: thresholdProfile,
-                costCalibrationArtifact: costCalibration,
-                paretoCandidatesArtifact: paretoCandidates,
+                metricThresholdProfileArtifact: thresholdProfile?.reference,
+                costCalibrationArtifact: costCalibration?.reference,
+                paretoCandidatesArtifact: paretoCandidates?.reference,
                 reasonCodes: [
                     "cp7-artifacts-available",
                     "calibrated-symbolic-strategy-selected",
                 ]
-            )
+            ),
+            metricThresholdProfileBinding: thresholdProfile,
+            costCalibrationBinding: costCalibration,
+            paretoCandidatesBinding: paretoCandidates
         )
     }
 
@@ -263,7 +275,7 @@ extension XcircuiteCandidatePlanGenerator {
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) throws -> ArtifactReference? {
+    ) throws -> FlowArtifactBinding? {
         if let explicitPath {
             return try StageArtifactReferenceBuilder().reference(
                 for: projectURL(for: explicitPath, projectRoot: projectRoot),
@@ -449,7 +461,7 @@ extension XcircuiteCandidatePlanGenerator {
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) throws -> ArtifactReference? {
+    ) throws -> FlowArtifactBinding? {
         guard let reference = manifest.artifacts.first(where: { $0.artifactID == artifactID }) else {
             return nil
         }
@@ -466,7 +478,11 @@ extension XcircuiteCandidatePlanGenerator {
             )
         }
         let verifier = LocalArtifactVerifier()
-        let integrity = verifier.verify(reference, relativeTo: projectRoot)
+        let integrity = verifier.verify(
+            reference.reference,
+            at: try reference.localLocator(),
+            relativeTo: projectRoot
+        )
         guard integrity.isVerified else {
             throw XcircuiteCandidatePlanGenerationError.artifactIntegrityFailed(
                 path: reference.path,

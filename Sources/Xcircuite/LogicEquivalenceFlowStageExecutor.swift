@@ -1,4 +1,6 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
+import CircuiteFoundationFoundation
 import DesignFlowKernel
 import Foundation
 import LogicEngineCore
@@ -35,14 +37,19 @@ public struct LogicEquivalenceFlowStageExecutor: FlowStageExecutor {
         do {
             try await context.checkCancellation()
             try support.validate(stage: stage, stageID: stageID, toolID: toolID)
-            let requestURL = try await requestInput.resolveExisting(
+            let requestBinding = try await requestInput.resolveArtifactReference(
                 projectRoot: try context.xcircuiteProjectRoot(),
                 runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
+                infrastructure: context.infrastructure,
+                artifactID: "logic-equivalence-request-source",
+                kind: .request,
+                format: .json
             )
             let request = try JSONDecoder().decode(
                 LogicSynthesisEquivalenceRequest.self,
-                from: Data(contentsOf: requestURL)
+                from: await context.infrastructure.loadArtifactContent(
+                    for: requestBinding
+                )
             )
             try request.validate()
             guard request.runID == context.runID else {
@@ -71,22 +78,31 @@ public struct LogicEquivalenceFlowStageExecutor: FlowStageExecutor {
                 mode: .immutable
             )
 
-            if let resumed = try loadResumableResult(
+            let verificationInputs = try await requiredFlowBindings(
+                for: [
+                    request.sourceDesign.artifact,
+                    request.mappedDesign.artifact,
+                    request.synthesisProvenance,
+                    request.pdkArtifact,
+                ],
+                context: context
+            )
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: [requestBinding.reference] + verificationInputs.map(\.reference),
+                    stageID: stage.stageID,
+                    context: context
+                )
+            if let resumed = try await loadResumableResult(
                 request: request,
                 requestArtifact: requestArtifact,
                 context: context
             ) {
                 return resumed
             }
-
             let verificationRequest = RTLVerificationRequest(
                 runID: request.runID,
-                inputs: [
-                    request.sourceDesign.artifact,
-                    request.mappedDesign.artifact,
-                    request.synthesisProvenance,
-                    request.pdkArtifact,
-                ],
+                inputBindings: try verificationInputs.map { try $0.rtlArtifactBinding() },
                 design: request.sourceDesign,
                 referenceDesign: request.mappedDesign,
                 analysis: .formalEquivalence,
@@ -97,7 +113,7 @@ public struct LogicEquivalenceFlowStageExecutor: FlowStageExecutor {
             if let injectedEngine {
                 verificationEngine = injectedEngine
             } else {
-                let environment = RTLVerificationEnvironment(
+                let environment = try RTLVerificationEnvironment(
                     reader: FileSystemRTLArtifactReader(projectRoot: try context.xcircuiteProjectRoot()),
                     writer: try FileSystemRTLArtifactStore(
                         artifactRoot: context.xcircuiteProjectRoot(),
@@ -210,9 +226,9 @@ public struct LogicEquivalenceFlowStageExecutor: FlowStageExecutor {
 
     private func loadResumableResult(
         request: LogicSynthesisEquivalenceRequest,
-        requestArtifact: ArtifactReference,
+        requestArtifact: FlowArtifactBinding,
         context: FlowExecutionContext
-    ) throws -> FlowStageResult? {
+    ) async throws -> FlowStageResult? {
         let rawDirectory = try context.xcircuiteRunDirectory()
             .appending(path: "stages")
             .appending(path: stageID)
@@ -396,7 +412,7 @@ public struct LogicEquivalenceFlowStageExecutor: FlowStageExecutor {
         producer: ProducerIdentity? = nil,
         mode: FlowArtifactPersistenceMode = .replaceable,
         directoryName: String = "raw"
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await context.persistJSONArtifact(
             value,
             artifactID: artifactID,
@@ -470,6 +486,17 @@ public struct LogicEquivalenceFlowStageExecutor: FlowStageExecutor {
             role: .input,
             kind: ArtifactKind.rtl,
             format: url.pathExtension.lowercased() == "json" ? ArtifactFormat.json : ArtifactFormat.text
+        ).reference
+    }
+
+    private func requiredFlowBindings(
+        for references: [ArtifactReference],
+        context: FlowExecutionContext
+    ) async throws -> [FlowArtifactBinding] {
+        try await XcircuiteRunArtifactBindingResolver().resolve(
+            references: references,
+            runID: context.runID,
+            infrastructure: context.infrastructure
         )
     }
 }

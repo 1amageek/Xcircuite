@@ -19,9 +19,9 @@ extension XcircuiteCandidatePlanVerifierTests {
             maturity: "implemented"
         )
 
-        let verification = try makeVerifier().makePlanVerification(
+        let verification = try await makeVerifier().makePlanVerification(
             plan: plan,
-            candidatePlanRef: try candidatePlanRef(runID: "run-integrity-root")
+            candidatePlanArtifact: try candidatePlanArtifact(runID: "run-integrity-root")
         )
 
         let gate = try #require(verification.gateResults.first { $0.gateID == "artifact-integrity" })
@@ -44,18 +44,20 @@ extension XcircuiteCandidatePlanVerifierTests {
             operationID: "layout.add-rect",
             maturity: "implemented"
         )
-        let candidatePlanRef = try await XcircuitePlanningArtifactStore(workspaceStore: store).persistCandidatePlan(
+        let candidatePlanArtifact = try await XcircuitePlanningArtifactStore(workspaceStore: store).persistCandidatePlan(
             plan,
             runID: "run-integrity-tamper",
             projectRoot: root
         )
-        let candidatePlanURL = root.appending(path: candidatePlanRef.path)
+        let candidatePlanURL = root.appending(
+            path: try candidatePlanArtifact.requireLocalRelativePath().stringValue
+        )
         let originalData = try Data(contentsOf: candidatePlanURL)
         try Data(repeating: 0x58, count: originalData.count).write(to: candidatePlanURL)
 
-        let verification = try makeVerifier(root: root).makePlanVerification(
+        let verification = try await makeVerifier(root: root).makePlanVerification(
             plan: plan,
-            candidatePlanRef: candidatePlanRef,
+            candidatePlanArtifact: candidatePlanArtifact,
             projectRoot: root
         )
 
@@ -82,9 +84,9 @@ extension XcircuiteCandidatePlanVerifierTests {
             maturity: "implemented"
         )
         plan.steps[0].readiness = "ready"
-        let verification = try makeVerifier().makePlanVerification(
+        let verification = try await makeVerifier().makePlanVerification(
             plan: plan,
-            candidatePlanRef: try candidatePlanRef(runID: "run-1"),
+            candidatePlanArtifact: try candidatePlanArtifact(runID: "run-1"),
             actionDomainSnapshot: snapshot
         )
 
@@ -95,12 +97,19 @@ extension XcircuiteCandidatePlanVerifierTests {
     }
 
     @Test func rejectedPlanDiagnosticClassifierSeparatesRootCausesForAgentFeedback() async throws {
+        let candidatePlanBinding = try candidatePlanArtifact(runID: "run-taxonomy")
+        let staleLayoutArtifact = try fixtureArtifactBinding(
+            artifactID: "stale-layout-artifact",
+            path: ".xcircuite/runs/run-taxonomy/layout.gds",
+            kind: .other,
+            format: .json
+        )
         let verification = XcircuitePlanVerification(
             problemID: "run-taxonomy-problem",
             planID: "run-taxonomy-plan",
             runID: "run-taxonomy",
             verificationMode: "post-execution",
-            candidatePlanRef: try candidatePlanRef(runID: "run-taxonomy"),
+            candidatePlanRef: candidatePlanBinding.reference,
             stepResults: [
                 XcircuitePlanVerificationStepResult(
                     stepID: "step-unsupported",
@@ -197,14 +206,7 @@ extension XcircuiteCandidatePlanVerifierTests {
                     nextActions: ["revise-plan-to-cover-goals:objective-1"]
                 ),
             ],
-            artifactRefs: [
-                try fixtureArtifactReference(
-                    artifactID: "stale-layout-artifact",
-                    path: ".xcircuite/runs/run-taxonomy/layout.gds",
-                    kind: .other,
-                    format: .json
-                ),
-            ],
+            artifactBindings: [candidatePlanBinding, staleLayoutArtifact],
             missingGoalAtoms: ["goal(layout-clean)"],
             diagnostics: [
                 XcircuitePlanVerificationDiagnostic(
@@ -303,7 +305,7 @@ extension XcircuiteCandidatePlanVerifierTests {
             failedStepIDs: verification.stepResults.map { $0.stepID },
             failedGateIDs: verification.gateResults.map { $0.gateID },
             candidatePlanRef: verification.candidatePlanRef,
-            planVerificationRef: try candidatePlanRef(runID: "run-taxonomy"),
+            planVerificationRef: try candidatePlanArtifact(runID: "run-taxonomy").reference,
             artifactRefs: verification.artifactRefs,
             diagnostics: verification.diagnostics,
             diagnosticClassifications: classifications,
@@ -328,23 +330,23 @@ extension XcircuiteCandidatePlanVerifierTests {
     }
 
     @Test func rejectedPlanDiagnosticClassifierTreatsDigestCurrentnessFailuresAsStaleArtifacts() async throws {
+        let candidatePlanArtifact = try candidatePlanArtifact(runID: "run-currentness")
+        let planningProblemArtifact = try fixtureArtifactBinding(
+            artifactID: "planning-problem",
+            path: ".xcircuite/runs/run-currentness/planning/problem.json",
+            kind: .other,
+            format: .json
+        )
         let verification = XcircuitePlanVerification(
             problemID: "run-currentness-problem",
             planID: "run-currentness-plan",
             runID: "run-currentness",
             verificationMode: "pre-execution",
-            candidatePlanRef: try candidatePlanRef(runID: "run-currentness"),
+            candidatePlanRef: candidatePlanArtifact.reference,
             stepResults: [],
             gateResults: [],
             correctnessGateResults: [],
-            artifactRefs: [
-                try fixtureArtifactReference(
-                    artifactID: "planning-problem",
-                    path: ".xcircuite/runs/run-currentness/planning/problem.json",
-                    kind: .other,
-                    format: .json
-                ),
-            ],
+            artifactBindings: [candidatePlanArtifact, planningProblemArtifact],
             missingGoalAtoms: [],
             diagnostics: [
                 XcircuitePlanVerificationDiagnostic(
@@ -371,6 +373,7 @@ extension XcircuiteCandidatePlanVerifierTests {
     }
 
     @Test func rejectedPlanRecordRejectsMissingDiagnosticClassifications() async throws {
+        let candidatePlanArtifact = try candidatePlanArtifact(runID: "run-incomplete")
         let record = XcircuiteRejectedPlanRecord(
             rejectionID: "incomplete-rejection",
             runID: "run-incomplete",
@@ -381,8 +384,8 @@ extension XcircuiteCandidatePlanVerifierTests {
             sourceParameterCandidateIDs: ["candidate-incomplete"],
             failedStepIDs: ["step-incomplete"],
             failedGateIDs: ["native-drc"],
-            candidatePlanRef: try candidatePlanRef(runID: "run-incomplete"),
-            planVerificationRef: try candidatePlanRef(runID: "run-incomplete"),
+            candidatePlanRef: candidatePlanArtifact.reference,
+            planVerificationRef: candidatePlanArtifact.reference,
             artifactRefs: [],
             diagnostics: [
                 XcircuitePlanVerificationDiagnostic(
@@ -430,9 +433,9 @@ extension XcircuiteCandidatePlanVerifierTests {
             operationID: "layout.add-rect",
             maturity: "planned"
         )
-        let verification = try makeVerifier().makePlanVerification(
+        let verification = try await makeVerifier().makePlanVerification(
             plan: plan,
-            candidatePlanRef: try candidatePlanRef(runID: "run-1"),
+            candidatePlanArtifact: try candidatePlanArtifact(runID: "run-1"),
             actionDomainSnapshot: snapshot
         )
 
@@ -461,9 +464,9 @@ extension XcircuiteCandidatePlanVerifierTests {
                 "positive-rect-size",
             ]),
         ]
-        let verification = try makeVerifier().makePlanVerification(
+        let verification = try await makeVerifier().makePlanVerification(
             plan: plan,
-            candidatePlanRef: try candidatePlanRef(runID: "run-1"),
+            candidatePlanArtifact: try candidatePlanArtifact(runID: "run-1"),
             actionDomainSnapshot: snapshot
         )
 
@@ -503,9 +506,9 @@ extension XcircuiteCandidatePlanVerifierTests {
             ]),
         ]
 
-        let verification = try makeVerifier().makePlanVerification(
+        let verification = try await makeVerifier().makePlanVerification(
             plan: plan,
-            candidatePlanRef: try candidatePlanRef(runID: "run-1"),
+            candidatePlanArtifact: try candidatePlanArtifact(runID: "run-1"),
             actionDomainSnapshot: snapshot
         )
 
@@ -536,9 +539,9 @@ extension XcircuiteCandidatePlanVerifierTests {
         )
         plan.steps[0].requiredInputRefs = ["document-ref", "cell-ref", "layer-ref"]
 
-        let verification = try makeVerifier().makePlanVerification(
+        let verification = try await makeVerifier().makePlanVerification(
             plan: plan,
-            candidatePlanRef: try candidatePlanRef(runID: "run-1"),
+            candidatePlanArtifact: try candidatePlanArtifact(runID: "run-1"),
             actionDomainSnapshot: snapshot
         )
 
@@ -596,7 +599,7 @@ extension XcircuiteCandidatePlanVerifierTests {
         #expect(result.nextActions.contains("revise-plan-to-cover-goals:objective-1"))
         let verification = try await store.readJSON(
             XcircuitePlanVerification.self,
-            from: result.planVerificationArtifact.path
+            from: result.planVerificationArtifact
         )
         #expect(verification.goalCoverageStatus == "missing")
         #expect(verification.missingGoalAtoms == ["objective-1:unreachable-symbolic-goal"])
@@ -607,4 +610,15 @@ extension XcircuiteCandidatePlanVerifierTests {
         #expect(coverage.missingGoalAtoms == ["unreachable-symbolic-goal"])
     }
 
+}
+
+private func candidatePlanArtifact(runID: String) throws -> FlowArtifactBinding {
+    try fixtureArtifactBinding(
+        artifactID: XcircuitePlanningArtifactStore.candidatePlanArtifactID,
+        path: ".xcircuite/runs/\(runID)/planning/candidate-plan.json",
+        kind: .other,
+        format: .json,
+        sha256: String(repeating: "a", count: 64),
+        byteCount: 12
+    )
 }

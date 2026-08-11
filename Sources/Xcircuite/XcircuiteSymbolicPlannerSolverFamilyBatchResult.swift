@@ -3,13 +3,13 @@ import DesignFlowKernel
 
 public struct XcircuiteSymbolicPlannerSolverFamilyBatchResult: Codable, Sendable, Hashable {
     public var batchRun: XcircuiteSymbolicPlannerSolverFamilyBatchRun
-    public var batchArtifact: ArtifactReference
+    public var batchArtifact: FlowArtifactBinding
     public var comparisonResult: XcircuiteSymbolicPlannerSolverFamilyComparisonResult
     public var promotionResult: XcircuiteSymbolicPlannerSolverFamilyPromotionResult?
 
     public init(
         batchRun: XcircuiteSymbolicPlannerSolverFamilyBatchRun,
-        batchArtifact: ArtifactReference,
+        batchArtifact: FlowArtifactBinding,
         comparisonResult: XcircuiteSymbolicPlannerSolverFamilyComparisonResult,
         promotionResult: XcircuiteSymbolicPlannerSolverFamilyPromotionResult?
     ) {

@@ -6,6 +6,9 @@ public struct XcircuiteCandidatePlanGenerator: Sendable {
     struct SymbolicPolicySelection: Sendable, Hashable {
         var strategy: String
         var trace: XcircuiteSymbolicPlannerPolicyTrace
+        var metricThresholdProfileBinding: FlowArtifactBinding?
+        var costCalibrationBinding: FlowArtifactBinding?
+        var paretoCandidatesBinding: FlowArtifactBinding?
     }
 
     let workspaceStore: XcircuiteWorkspaceStore
@@ -153,7 +156,7 @@ public struct XcircuiteCandidatePlanGenerator: Sendable {
         problem: XcircuiteCircuitPlanningProblem,
         problemPath: String,
         strategy: String = "first-ready-action-per-objective"
-    ) throws -> XcircuiteCandidatePlan {
+    ) throws -> XcircuitePlanningCandidateDraft {
         try makeCandidatePlanDraft(
             problem: problem,
             problemPath: problemPath,
@@ -165,7 +168,7 @@ public struct XcircuiteCandidatePlanGenerator: Sendable {
     }
 
     struct CandidatePlanDraft {
-        var plan: XcircuiteCandidatePlan
+        var plan: XcircuitePlanningCandidateDraft
         var trace: XcircuiteSymbolicPlannerTrace
     }
 
@@ -173,13 +176,13 @@ public struct XcircuiteCandidatePlanGenerator: Sendable {
         var problem: XcircuiteCircuitPlanningProblem
         var problemPath: String
         var draft: CandidatePlanDraft
-        var problemTranslationAuditArtifact: ArtifactReference
-        var actionDomainSnapshotArtifact: ArtifactReference
+        var problemTranslationAuditArtifact: FlowArtifactBinding
+        var actionDomainSnapshotArtifact: FlowArtifactBinding
     }
 
     struct FamilyCandidateArtifacts {
-        var plan: ArtifactReference
-        var trace: ArtifactReference
+        var plan: FlowArtifactBinding
+        var trace: FlowArtifactBinding
     }
 
     struct FamilyCandidateBuild {
@@ -188,8 +191,8 @@ public struct XcircuiteCandidatePlanGenerator: Sendable {
         var candidateIndex: Int
         var selectionScore: Int
         var scoreComponents: [XcircuiteSymbolicPlannerFamilySelectionScoreComponent]
-        var candidatePlanArtifact: ArtifactReference
-        var symbolicPlannerTraceArtifact: ArtifactReference
+        var candidatePlanArtifact: FlowArtifactBinding
+        var symbolicPlannerTraceArtifact: FlowArtifactBinding
     }
 
     struct CandidatePlanSequence {
@@ -246,7 +249,7 @@ public struct XcircuiteCandidatePlanGenerator: Sendable {
 
     struct ActionDomainSnapshotContext {
         var snapshot: XcircuitePlanningActionDomainSnapshot
-        var reference: ArtifactReference
+        var reference: FlowArtifactBinding
     }
 
     struct SymbolicCalibrationContext {

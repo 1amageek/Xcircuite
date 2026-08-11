@@ -59,11 +59,17 @@ public struct SimulationFlowStageExecutor: FlowStageExecutor {
 
             // The run captures its own input: the netlist is copied in
             // so the stage stays reviewable after the source moves.
-            let resolvedNetlistURL = try await netlistInput.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
+            let projectRoot = try context.xcircuiteProjectRoot()
+            let sourceNetlistReference = try await netlistInput.resolveArtifactReference(
+                projectRoot: projectRoot,
                 runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
+                infrastructure: context.infrastructure,
+                artifactID: "simulation-source-netlist",
+                kind: .netlist,
+                format: .spice
             )
+            let resolvedNetlistURL = try sourceNetlistReference.localLocator()
+                .location.resolvedFileURL(relativeTo: projectRoot)
             let source = try String(contentsOf: resolvedNetlistURL, encoding: .utf8)
             let netlistReference = try await context.persistArtifact(
                 Data(source.utf8),
@@ -75,12 +81,23 @@ public struct SimulationFlowStageExecutor: FlowStageExecutor {
                 format: .spice,
                 mode: .immutable
             )
+            guard netlistReference.reference == sourceNetlistReference.reference else {
+                throw XcircuiteRuntimeError.invalidConfiguration(
+                    "Retained simulation input does not preserve the resolved source identity."
+                )
+            }
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: [sourceNetlistReference.reference],
+                    stageID: stage.stageID,
+                    context: context
+                )
             try await context.checkCancellation()
 
             let outcome = try await engine.execute(SimulationExecutionRequest(
                 netlistSource: source,
                 fileName: resolvedNetlistURL.lastPathComponent,
-                inputs: [netlistReference]
+                inputs: [netlistReference.reference]
             ))
             try await context.checkCancellation()
             try validateLineage(outcome: outcome, input: netlistReference)
@@ -105,10 +122,10 @@ public struct SimulationFlowStageExecutor: FlowStageExecutor {
                 producer: producer,
                 mode: .replaceable
             )
-            let canonicalResult = CoreSpiceSimulationResult(
+            let canonicalResult = try CoreSpiceSimulationResult(
                 artifacts: outcome.coreSpiceResult.artifacts + [
-                    waveformReference,
-                    measurementsReference,
+                    waveformReference.reference,
+                    measurementsReference.reference,
                 ],
                 diagnostics: outcome.coreSpiceResult.diagnostics,
                 provenance: outcome.coreSpiceResult.provenance
@@ -144,7 +161,7 @@ public struct SimulationFlowStageExecutor: FlowStageExecutor {
                 mode: .replaceable
             )
 
-            var artifacts = outcome.coreSpiceResult.artifacts + [
+            var artifacts = outcome.artifactBindings + [
                 netlistReference,
                 waveformReference,
                 measurementsReference,
@@ -228,10 +245,10 @@ public struct SimulationFlowStageExecutor: FlowStageExecutor {
 
     private func validateLineage(
         outcome: SimulationStageOutcome,
-        input: ArtifactReference
+        input: FlowArtifactBinding
     ) throws {
         let provenance = outcome.coreSpiceResult.provenance
-        guard provenance.inputs == [input] else {
+        guard provenance.inputs == [input.reference] else {
             throw SimulationArtifactLineageError.inputMismatch
         }
         guard provenance.producer.identifier == toolID else {
@@ -240,9 +257,14 @@ public struct SimulationFlowStageExecutor: FlowStageExecutor {
                 actual: provenance.producer.identifier
             )
         }
-        for artifact in outcome.coreSpiceResult.artifacts
+        guard outcome.artifactBindings.map(\.reference) == outcome.coreSpiceResult.artifacts else {
+            throw SimulationArtifactLineageError.inputMismatch
+        }
+        for artifact in outcome.artifactBindings
         where artifact.producer != provenance.producer {
-            throw SimulationArtifactLineageError.outputProducerMismatch(path: artifact.path)
+            throw SimulationArtifactLineageError.outputProducerMismatch(
+                path: artifact.availabilityDescription
+            )
         }
     }
 

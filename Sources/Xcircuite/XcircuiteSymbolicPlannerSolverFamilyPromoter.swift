@@ -9,14 +9,12 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromoter: Sendable {
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        artifactStore: XcircuitePlanningArtifactStore
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
         self.artifactReferenceResolver = XcircuiteSymbolicPlannerArtifactReferenceResolver(
-            workspaceStore: workspaceStore,
-            artifactVerifier: artifactVerifier
+            workspaceStore: workspaceStore
         )
     }
 
@@ -53,8 +51,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromoter: Sendable {
         }
         let validation = try await loadValidation(
             artifact: validationArtifact,
-            runID: request.runID,
-            projectRoot: projectRoot
+            runID: request.runID
         )
         guard validation.runID == request.runID else {
             throw XcircuiteSymbolicPlannerSolverError.validationRunMismatch(
@@ -86,7 +83,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromoter: Sendable {
             runID: request.runID,
             projectRoot: projectRoot
         )
-        let promotedPlanReplayValidationArtifact: ArtifactReference?
+        let promotedPlanReplayValidationArtifact: FlowArtifactBinding?
         if let planReplayValidation = validation.planReplayValidation {
             promotedPlanReplayValidationArtifact = try await artifactStore.persistSymbolicPlannerPlanReplayValidation(
                 planReplayValidation,
@@ -158,7 +155,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromoter: Sendable {
         projectRoot: URL
     ) async throws -> ComparisonInput {
         let manifest = try await runManifest(runID: request.runID)
-        let reference: ArtifactReference
+        let reference: FlowArtifactBinding
         if let comparisonArtifactID = request.comparisonArtifactID {
             reference = try await uniqueVerifiedManifestArtifact(
                 artifactID: comparisonArtifactID,
@@ -188,41 +185,24 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromoter: Sendable {
         }
         let comparison = try await workspaceStore.readJSON(
             XcircuiteSymbolicPlannerSolverFamilyComparison.self,
-            from: reference.path
+            from: reference
         )
         return ComparisonInput(reference: reference, comparison: comparison)
     }
 
     private func loadValidation(
-        artifact: ArtifactReference,
-        runID: String,
-        projectRoot: URL
+        artifact: FlowArtifactBinding,
+        runID: String
     ) async throws -> XcircuiteSymbolicPlannerSolverValidationResult {
-        let integrity = LocalArtifactVerifier().verify(artifact, relativeTo: projectRoot)
-        guard !integrity.isVerified else {
-            return try await workspaceStore.readJSON(
-                XcircuiteSymbolicPlannerSolverValidationResult.self,
-                from: artifact.path
-            )
-        }
-        let status: FlowArtifactVerificationStatus = switch integrity.issues.first?.code {
-        case .missingFile: .missingArtifact
-        case .notRegularFile, .unreadableFile: .unreadableArtifact
-        case .byteCountMismatch: .byteCountMismatch
-        case .digestMismatch: .sha256Mismatch
-        case .invalidLocation: .invalidPath
-        case .unsupportedDigestAlgorithm: .invalidDigest
-        case nil: .unreadableArtifact
-        }
-        let message = integrity.issues.map { issue in
-            issue.detail ?? issue.location ?? issue.code.rawValue
-        }.joined(separator: "; ")
-        throw XcircuiteSymbolicPlannerSolverError.artifactIntegrityFailed(
+        let verified = try await artifactReferenceResolver.verifiedBinding(
+            artifact,
             field: "validationArtifact",
-            artifactID: artifact.id.rawValue,
-            path: artifact.path,
-            status: status,
-            message: message
+            expectedFormat: .json,
+            runID: runID
+        )
+        return try await workspaceStore.readJSON(
+            XcircuiteSymbolicPlannerSolverValidationResult.self,
+            from: verified
         )
     }
 
@@ -231,7 +211,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromoter: Sendable {
         runID: String,
         projectRoot: URL,
         diagnostics: inout [XcircuiteSymbolicPlannerSolverDiagnostic]
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         guard let solverPlanArtifact = validation.solverResult.solverPlanArtifact else {
             diagnostics.append(
                 XcircuiteSymbolicPlannerSolverDiagnostic(
@@ -292,7 +272,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromoter: Sendable {
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await artifactReferenceResolver.uniqueManifestArtifact(
             artifactID: artifactID,
             field: field,
@@ -309,7 +289,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromoter: Sendable {
         expectedFormat: ArtifactFormat,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await artifactReferenceResolver.projectFileReference(
             path: path,
             field: field,
@@ -324,7 +304,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromoter: Sendable {
     }
 
     private struct ComparisonInput {
-        var reference: ArtifactReference
+        var reference: FlowArtifactBinding
         var comparison: XcircuiteSymbolicPlannerSolverFamilyComparison
     }
 }

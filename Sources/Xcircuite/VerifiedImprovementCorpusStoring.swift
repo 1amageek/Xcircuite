@@ -16,11 +16,11 @@ public protocol VerifiedImprovementCorpusStoring: Sendable {
         path: String,
         kind: ArtifactKind,
         mode: FlowArtifactPersistenceMode
-    ) async throws -> ArtifactReference
+    ) async throws -> FlowArtifactBinding
 
     func loadRunManifest(runID: String) async throws -> FlowRunManifest
 
-    func verifiedData(for reference: ArtifactReference) async throws -> Data
+    func verifiedData(for binding: FlowArtifactBinding) async throws -> Data
 }
 
 extension XcircuiteWorkspaceStore: VerifiedImprovementCorpusStoring {}

@@ -106,8 +106,20 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
     #expect(result.batchRun.status == "completed-with-passing-selection")
     #expect(result.batchRun.passedCandidateCount == 2)
     #expect(result.comparisonResult.comparison.selectedToolID == "fast-downward-fixture-planner")
-    #expect(result.comparisonResult.comparison.candidates[0].nativeCertificateArtifact?.path.contains("/candidates/candidate-0-fast-downward/solver-certificate.json") == true)
-    #expect(result.comparisonResult.comparison.candidates[1].nativeCertificateArtifact?.path.contains("/candidates/candidate-1-metric-ff/solver-certificate.json") == true)
+    let fastDownwardCertificate = try #require(
+        result.comparisonResult.comparison.candidates[0].nativeCertificateArtifact
+    )
+    let metricFFCertificate = try #require(
+        result.comparisonResult.comparison.candidates[1].nativeCertificateArtifact
+    )
+    #expect(
+        try fastDownwardCertificate.requireLocalRelativePath().stringValue
+            .contains("/candidates/candidate-0-fast-downward/solver-certificate.json")
+    )
+    #expect(
+        try metricFFCertificate.requireLocalRelativePath().stringValue
+            .contains("/candidates/candidate-1-metric-ff/solver-certificate.json")
+    )
     #expect(result.comparisonResult.comparison.candidates[0].scoreComponents.contains {
         $0.termID == "optimality" && $0.contribution > 0
     })
@@ -392,14 +404,15 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
     let validatedSolverPlanPath = ".xcircuite/runs/run-pddl/planning/symbolic-planner/solver-family-inputs/validated-solver-plan.txt"
     let validatedSolverPlanRef = try await store.persistArtifact(
         content: Data("0.000: (a-fix-m1-width) [1.000]\n".utf8),
-        id: try ArtifactID(rawValue: "validated-family-solver-plan-input"),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: validatedSolverPlanPath),
+        logicalID: "validated-family-solver-plan-input",
+        relativePath: try symbolicPlannerArtifactRelativePath(validatedSolverPlanPath),
+        descriptor: ArtifactDescriptor(
             role: .output,
             kind: .other,
             format: .text
         ),
         runID: "run-pddl",
+        producer: nil,
         mode: .replaceable
     )
     validated.solverResult.solverPlanArtifact = validatedSolverPlanRef
@@ -509,7 +522,7 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
     #expect(promotionResult.promotionArtifact.artifactID == "\(XcircuitePlanningArtifactStore.symbolicPlannerSolverFamilyPromotionArtifactID)-solver-family-regression")
 
     let promotedPlan = try await store.readJSON(
-        XcircuiteCandidatePlan.self,
+        XcircuitePlanningCandidateDraft.self,
         from: ".xcircuite/runs/run-pddl/planning/candidate-plan.json"
     )
     #expect(promotedPlan.steps.map(\.actionID) == ["fix-m1-width"])
@@ -593,14 +606,26 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
     let validatedCandidate = result.batchRun.candidates[0]
     #expect(validatedCandidate.candidateID == "candidate-0-passed")
     #expect(validatedCandidate.validationStatus == "passed")
-    #expect(validatedCandidate.validationArtifact.path.contains("/candidates/candidate-0-passed/solver-validation.json"))
-    #expect(validatedCandidate.solverPlanArtifact?.path.contains("/candidates/candidate-0-passed/solver-plan.txt") == true)
+    #expect(
+        try validatedCandidate.validationArtifact.requireLocalRelativePath().stringValue
+            .contains("/candidates/candidate-0-passed/solver-validation.json")
+    )
+    let validatedSolverPlanArtifact = try #require(validatedCandidate.solverPlanArtifact)
+    #expect(
+        try validatedSolverPlanArtifact.requireLocalRelativePath().stringValue
+            .contains("/candidates/candidate-0-passed/solver-plan.txt")
+    )
     let failedCandidate = result.batchRun.candidates[1]
     #expect(failedCandidate.candidateID == "candidate-1-failed")
     #expect(failedCandidate.validationStatus == "failed")
 
-    let selectedValidation = result.comparisonResult.comparison.selectedValidationArtifact
-    #expect(selectedValidation?.path.contains("/candidates/candidate-0-passed/solver-validation.json") == true)
+    let selectedValidation = try #require(
+        result.comparisonResult.comparison.selectedValidationArtifact
+    )
+    #expect(
+        try selectedValidation.requireLocalRelativePath().stringValue
+            .contains("/candidates/candidate-0-passed/solver-validation.json")
+    )
     let validatedSnapshot = try await store.readJSON(
         XcircuiteSymbolicPlannerSolverValidationResult.self,
         from: ".xcircuite/runs/run-pddl/planning/symbolic-planner/solver-family/solver-family-batch-regression/candidates/candidate-0-passed/solver-validation.json"
@@ -614,7 +639,7 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
     #expect(validatedSolverPlanText == "0.000: (a-fix-m1-width) [1.000]\n")
 
     let promotedPlan = try await store.readJSON(
-        XcircuiteCandidatePlan.self,
+        XcircuitePlanningCandidateDraft.self,
         from: ".xcircuite/runs/run-pddl/planning/candidate-plan.json"
     )
     #expect(promotedPlan.steps.map(\.actionID) == ["fix-m1-width"])
@@ -690,7 +715,8 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
     #expect(result.status == "passed")
     #expect(result.requireProofValidation == true)
     #expect(result.proofValidation?.status == "validated")
-    #expect(result.proofValidation?.proofArtifact.path == proofPath)
+    let proofArtifact = try #require(result.proofValidation?.proofArtifact)
+    #expect(try proofArtifact.requireLocalRelativePath().stringValue == proofPath)
     #expect(result.proofValidation?.standardOutputArtifact?.artifactID == XcircuitePlanningArtifactStore.symbolicPlannerProofValidationStdoutArtifactID)
     #expect(result.proofValidation?.standardErrorArtifact?.artifactID == XcircuitePlanningArtifactStore.symbolicPlannerProofValidationStderrArtifactID)
     #expect(result.proofValidationArtifact?.artifactID == XcircuitePlanningArtifactStore.symbolicPlannerProofValidationArtifactID)
@@ -992,7 +1018,7 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
         comparisonID: "duplicate-comparison"
     )
     let ledgerURL = root.appending(path: ".xcircuite/runs/run-pddl/ledger.json")
-    try XcircuiteRunLedgerTamper.append([fixture.comparisonArtifact], to: ledgerURL)
+    try appendSymbolicPlannerArtifactBindings([fixture.comparisonArtifact], to: ledgerURL)
 
     do {
         _ = try await XcircuiteSymbolicPlannerSolverFamilyPromoter(
@@ -1025,7 +1051,7 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
         comparisonID: "duplicate-validation"
     )
     let ledgerURL = root.appending(path: ".xcircuite/runs/run-pddl/ledger.json")
-    try XcircuiteRunLedgerTamper.append([fixture.validationArtifact], to: ledgerURL)
+    try appendSymbolicPlannerArtifactBindings([fixture.validationArtifact], to: ledgerURL)
 
     do {
         _ = try await XcircuiteSymbolicPlannerSolverFamilySelector(
@@ -1057,7 +1083,9 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
         runID: "run-pddl",
         comparisonID: "tampered-validation"
     )
-    let tamperedValidationURL = root.appending(path: fixture.validationArtifact.path)
+    let tamperedValidationURL = root.appending(
+        path: try fixture.validationArtifact.requireLocalRelativePath().stringValue
+    )
     try "tampered".write(to: tamperedValidationURL, atomically: true, encoding: .utf8)
 
     do {
@@ -1100,17 +1128,18 @@ private func preparePromotionFixture(
     let solverPlanPath = ".xcircuite/runs/\(runID)/planning/symbolic-planner/solver-family/\(comparisonID)/fixture-solver-plan.txt"
     let solverPlanReference = try await store.persistArtifact(
         content: Data("0.000: (a-fix-m1-width) [1.000]\n".utf8),
-        id: try ArtifactID(rawValue: "\(comparisonID)-fixture-solver-plan"),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: solverPlanPath),
+        logicalID: "\(comparisonID)-fixture-solver-plan",
+        relativePath: try symbolicPlannerArtifactRelativePath(solverPlanPath),
+        descriptor: ArtifactDescriptor(
             role: .output,
             kind: .other,
             format: .text
         ),
         runID: runID,
+        producer: nil,
         mode: .replaceable
     )
-    let candidatePlan = XcircuiteCandidatePlan(
+    let candidatePlan = XcircuitePlanningCandidateDraft(
         planID: "fixture-plan",
         problemID: "\(runID)-problem",
         runID: runID,
@@ -1249,8 +1278,8 @@ private func preparePromotionFixture(
 }
 
 private struct PromotionFixture {
-    let comparisonArtifact: ArtifactReference
-    let validationArtifact: ArtifactReference
+    let comparisonArtifact: FlowArtifactBinding
+    let validationArtifact: FlowArtifactBinding
     let workspaceStore: XcircuiteWorkspaceStore
     let artifactStore: XcircuitePlanningArtifactStore
 }

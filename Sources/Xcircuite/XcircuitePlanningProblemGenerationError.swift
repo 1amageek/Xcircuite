@@ -13,6 +13,12 @@ public enum XcircuitePlanningProblemGenerationError: Error, LocalizedError, Equa
     )
     case explicitPathNotFound(path: String)
     case unsupportedSource(String)
+    case noExecutableCandidateActions(source: String)
+    case actionDomainRegistrationMismatch(
+        actionID: String,
+        domainID: String,
+        operationID: String
+    )
 
     public var errorDescription: String? {
         switch self {
@@ -28,6 +34,10 @@ public enum XcircuitePlanningProblemGenerationError: Error, LocalizedError, Equa
             "Planning problem generation explicit path does not exist: \(path)."
         case .unsupportedSource(let source):
             "Unsupported planning problem source: \(source)."
+        case .noExecutableCandidateActions(let source):
+            "Planning source \(source) produced no candidate action from the executable operation registry."
+        case .actionDomainRegistrationMismatch(let actionID, let domainID, let operationID):
+            "Candidate action \(actionID) does not match the retained registry projection for \(domainID)/\(operationID)."
         }
     }
 }

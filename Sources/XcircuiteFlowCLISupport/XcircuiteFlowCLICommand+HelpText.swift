@@ -10,6 +10,23 @@ extension XcircuiteFlowCLICommand {
     public static var helpText: String {
         """
         Usage:
+          xcircuite-flow initialize-workspace --project-root <path> [--pretty]
+          xcircuite-flow create-database --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow open-database-mount --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow inspect-database-mounts --project-root <path> [--pretty]
+          xcircuite-flow resolve-database-edit-context --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow query-database-snapshot --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow serve-database --project-root <path> --request <path> [--database-host-config <path>]
+          xcircuite-flow diff-database-revisions --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow assess-database-disjoint-merge --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow publish-database-disjoint-merge --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow export-database-revision --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow retain-database-revision --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow release-database-retention --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow inspect-database-retention --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow promote-candidate-reference --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow reconcile-candidate-reference-promotion --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow inspect-release-bundle --project-root <path> --request <path> [--pretty]
           xcircuite-flow inspect-platform-capabilities [--run-id <id>] [--generated-at <timestamp>] [--test-evidence <path> --evidence-root <path> [--execute-tests]] [--pretty]
           xcircuite-flow compare-simulation-golden --golden-csv <path> --candidate-csv <path> [--max-absolute-delta <number>] [--max-relative-delta <number>] [--relative-delta-denominator-floor <number>] [--required-variable <name> ...] [--compare-variable <name> ...] [--no-interpolation] [--out <path>] [--pretty]
           xcircuite-flow assess-simulation-golden-corpus --project-root <path> --suite <path> [--artifact-dir <path>] [--out <path>] [--pretty]
@@ -21,9 +38,7 @@ extension XcircuiteFlowCLICommand {
           xcircuite-flow request-cancel --project-root <path> --run-id <id> --requested-by <id> --reason <text> [--pretty]
           xcircuite-flow progress-run --project-root <path> --run-id <id> [--since-sequence <n>] [--wait] [--timeout-ms <n>] [--poll-interval-ms <n>] [--pretty]
           xcircuite-flow attach-qualification-record --project-root <path> --runtime-config <path> --stage-id <id> --record-reference <path> [--out <path>] [--pretty]
-          xcircuite-flow generate-planning-problem --project-root <path> --run-id <id> --source <drc-summary|lvs-summary|pex-summary> [--summary-artifact-id <id>] [--summary-path <path>] [--layout-artifact-id <id>] [--layout-path <path>] [--layout-netlist-path <path>] [--schematic-netlist-path <path>] [--source-netlist-path <path>] [--technology-artifact-id <id>] [--technology-path <path>] [--metric-report-path <path>] [--repair-hint-artifact-id <id>] [--repair-hint-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
-          xcircuite-flow formulate-repair-planning-problem --project-root <path> --run-id <id> --formulation-path <path> [--problem-id <id>] [--pretty]
-          xcircuite-flow formulate-signoff-repair-planning-problem --project-root <path> --run-id <id> [--drc-repair-hints <path>] [--lvs-repair-hints <path>] [--formulation-id <id>] [--intent-id <id>] [--intent <text>] [--problem-id <id>] [--pretty]
+          xcircuite-flow generate-planning-problem --project-root <path> --run-id <id> --source <source> [--runtime-config <path>] [--summary-artifact-id <id>] [--summary-path <path>] [--layout-artifact-id <id>] [--layout-path <path>] [--layout-netlist-path <path>] [--schematic-netlist-path <path>] [--source-netlist-path <path>] [--technology-artifact-id <id>] [--technology-path <path>] [--metric-report-path <path>] [--repair-hint-artifact-id <id>] [--repair-hint-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
           xcircuite-flow collect-generated-layout-signoff-corpus --project-root <path> --request <path> [--persist] [--pretty]
           xcircuite-flow validate-generated-layout-signoff-corpus --project-root <path> --report <path> [--policy <path>] [--persist] [--pretty]
           xcircuite-flow attach-generated-layout-ready-oracle-evidence --project-root <path> --report <path> --retained-signoff-report <path> [--persist] [--pretty]
@@ -49,12 +64,12 @@ extension XcircuiteFlowCLICommand {
           xcircuite-flow generate-parameter-candidates --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--previous-parameter-candidates-artifact-id <id>] [--previous-parameter-candidates-path <path>] [--metric-threshold-profile-artifact-id <id>] [--metric-threshold-profile-path <path>] [--cost-calibration-artifact-id <id>] [--cost-calibration-path <path>] [--pareto-candidates-artifact-id <id>] [--pareto-candidates-path <path>] [--strategy <name>] [--max-candidates <count>] [--pretty]
           xcircuite-flow synthesize-parameter-candidate-plan --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--parameter-candidates-artifact-id <id>] [--parameter-candidates-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--candidate-id <id>] [--rank <n>] [--strategy <name>] [--include-rejected-candidates] [--pretty]
           xcircuite-flow approve-candidate-plan-risk --project-root <path> --run-id <id> --approval-id <id> --reviewer <name> [--reviewer-kind agent|human|cli|system] [--decision approved|rejected] [--note <text>] [--pretty]
-          xcircuite-flow verify-candidate-plan --project-root <path> --run-id <id> [--candidate-plan-artifact-id <id>] [--candidate-plan-path <path>] [--mode <name>] [--pretty]
-          xcircuite-flow execute-candidate-plan --project-root <path> --run-id <id> [--candidate-plan-artifact-id <id>] [--candidate-plan-path <path>] [--actor <id>] [--pretty]
-          xcircuite-flow run-numeric-repair-loop --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--initial-candidate-strategy <name>] [--feedback-candidate-strategy <name>] [--max-candidates <count>] [--max-iterations <count>] [--synthesis-strategy <name>] [--mode <name>] [--actor <id>] [--calibration-policy <disabled|cp7-feedback>] [--pretty]
+          xcircuite-flow verify-candidate-plan --project-root <path> --dispatch-request <path> --runtime-config <path> [--pretty]
+          xcircuite-flow execute-candidate-plan --project-root <path> --run-id <id> (--candidate-plan-artifact-id <id> | --candidate-plan-path <path>) --runtime-config <path> [--database-host-config <path>] [--import-source-run-id <id>] [--actor <id>] [--pretty]
+          xcircuite-flow run-numeric-repair-loop --project-root <path> --run-id <id> --edit-context-request <path> --runtime-config <path> (--source-netlist-artifact-id <id> | --source-netlist-path <path>) [--problem-artifact-id <id>] [--problem-path <path>] [--candidate-strategy <name>] [--max-candidates <count>] [--max-iterations <count>] [--max-verification-artifact-bytes <count>] [--actor <id>] [--database-host-config <path>] [--pretty]
           xcircuite-flow generate-improvement-artifacts --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--numeric-repair-loop-artifact-id <id>] [--numeric-repair-loop-path <path>] [--generated-at <timestamp>] [--pretty]
           xcircuite-flow assess-verified-improvement-corpus --project-root <path> --suite-spec <path> [--persist] [--pretty]
-          xcircuite-flow run-selected-suggested-action --project-root <path> --run-id <id> [--action-id <id>]
+          xcircuite-flow run-selected-suggested-action --project-root <path> --run-id <id> [--action-id <id>] [--database-host-config <path>]
           xcircuite-flow summarize-loop --project-root <path> --run-id <id> [--profile <path>] [--no-persist] [--pretty]
           xcircuite-flow evaluate-run-guard --project-root <path> --run-id <id> [--profile <path>] [--no-persist] [--pretty]
           xcircuite-flow compare-artifacts --project-root <path> --run-id <id> [--profile <path>] [--no-persist] [--pretty]
@@ -73,15 +88,234 @@ extension XcircuiteFlowCLICommand {
           xcircuite-flow scaffold-run --project-root <path> --run-id <id> --out-run-spec <run.json> --out-runtime-config <runtime.json> [--stage <kind>[,<kind>...]] [--pretty]
           xcircuite-flow validate [--project-root <path>] [--run-spec <path>] [--runtime-config <path>] [--pretty]
           xcircuite-flow --help
+
+        Standalone database-bound commands require --database-host-config. Its
+        schema-v1 document declares one opaque authorization subject scope, the
+        provider-side available grant set, one project artifact-root identity, and
+        a canonically ordered set of managed-local SQLite provider profiles. Provider
+        roots must be absolute and cannot reside under the project's .xcircuite
+        metadata directory. The host configuration is never persisted into the
+        workspace manifest or canonical design state.
+        """
+    }
+
+    public static var initializeWorkspaceHelpText: String {
+        """
+        Usage:
+          xcircuite-flow initialize-workspace --project-root <path> [--pretty]
+
+        Idempotently creates or validates the canonical schema-v4 workspace
+        manifest, then returns its schema-v1 secret-free mount projection. It does
+        not create a DesignDatabase, select a provider, or persist credentials.
+        """
+    }
+
+    public static var inspectDatabaseMountsHelpText: String {
+        """
+        Usage:
+          xcircuite-flow inspect-database-mounts --project-root <path> [--pretty]
+
+        Reads the canonical secret-free workspace manifest without opening database
+        providers and returns its exact database mount declarations. The output does
+        not attest provider availability, effective grants, or resolved revisions.
+        """
+    }
+
+    public static var createDatabaseHelpText: String {
+        """
+        Usage:
+          xcircuite-flow create-database --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Creates or idempotently replays one database through the selected provider
+        profile. A successful exact genesis/main result is persisted as one
+        secret-free workspace mount. An unknown outcome never mutates the manifest;
+        retry with the same operation identity and canonical request digest.
+        """
+    }
+
+    public static var openDatabaseMountHelpText: String {
+        """
+        Usage:
+          xcircuite-flow open-database-mount --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Opens one authenticated workspace mount, consumes the exact main revision
+        resolved while opening the session, opens that immutable snapshot, and
+        returns its semantic identity, schema, dependencies, projections,
+        capabilities, and effective grants after ordered cleanup.
+        """
+    }
+
+    public static var queryDatabaseSnapshotHelpText: String {
+        """
+        Usage:
+          xcircuite-flow query-database-snapshot --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Opens the request's exact database mount and immutable revision through an
+        injected authenticated host, executes one bounded DesignQueryRequest, and
+        returns the exact DesignQueryPage including its keyset continuation. It
+        never resolves a named reference or implicit latest revision.
+        """
+    }
+
+    public static var serveDatabaseHelpText: String {
+        """
+        Usage:
+          xcircuite-flow serve-database --project-root <path> --request <path> [--database-host-config <path>]
+
+        Opens exactly one authenticated workspace mount and serves the versioned
+        DesignDatabaseService protocol over length-prefixed standard input/output
+        frames. The request fixes all frame, query-page, session-count, and timeout
+        budgets. Standard output is reserved for protocol bytes. Input closure or a
+        typed shutdown request closes service sessions, the database handle,
+        workspace providers, and the artifact root in ownership order.
+        """
+    }
+
+    public static var resolveDatabaseEditContextHelpText: String {
+        """
+        Usage:
+          xcircuite-flow resolve-database-edit-context --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Opens the authenticated workspace and resolves one exact base revision into
+        a location-independent dependency graph, separate location/authority
+        evidence, and an exact one-database edit scope. The request fixes the
+        operation identity, resolution timestamp, and all resource budgets.
+        """
+    }
+
+    public static var diffDatabaseRevisionsHelpText: String {
+        """
+        Usage:
+          xcircuite-flow diff-database-revisions --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Opens one exact authenticated database mount and delegates one bounded
+        arbitrary-revision comparison to DesignDatabaseHandle.diff. Both revisions
+        must belong to the mounted database; named references and implicit latest
+        revisions are not accepted.
+        """
+    }
+
+    public static var assessDatabaseDisjointMergeHelpText: String {
+        """
+        Usage:
+          xcircuite-flow assess-database-disjoint-merge --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Opens one exact authenticated database mount and delegates one bounded
+        deterministic three-way merge assessment to DesignDatabaseHandle. The
+        command returns either a typed conflict or a candidate that still requires
+        domain semantic validation; it never publishes a merged revision.
+        """
+    }
+
+    public static var publishDatabaseDisjointMergeHelpText: String {
+        """
+        Usage:
+          xcircuite-flow publish-database-disjoint-merge --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Publishes one deterministic two-parent candidate only after the mounted
+        DesignDatabase runtime recomputes the disjoint assessment and verifies an
+        exact one-parent candidate revision containing the merged semantic state.
+        An unknown outcome is inspected with the same scoped operation and request
+        digest; the command never promotes a named reference.
+        """
+    }
+
+    public static var exportDatabaseRevisionHelpText: String {
+        """
+        Usage:
+          xcircuite-flow export-database-revision --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Opens one exact authenticated revision, selects a registered canonical
+        domain exporter, applies the caller's bounded page budget, closes the
+        snapshot and workspace session, then retains the typed JSON export in the
+        selected run. It never resolves a named reference or mutates the database.
+        """
+    }
+
+    public static var retainDatabaseRevisionHelpText: String {
+        """
+        Usage:
+          xcircuite-flow retain-database-revision --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Activates one exact revision-retention claim through the mounted database.
+        Unknown outcomes are reconciled only with the same scoped operation and
+        canonical request digest; the command never reissues the retain request.
+        """
+    }
+
+    public static var releaseDatabaseRetentionHelpText: String {
+        """
+        Usage:
+          xcircuite-flow release-database-retention --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Permanently releases one exact retention claim using its expected revision
+        and claim generation. Unknown outcomes are reconciled without reissuing the
+        release request.
+        """
+    }
+
+    public static var inspectDatabaseRetentionHelpText: String {
+        """
+        Usage:
+          xcircuite-flow inspect-database-retention --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Reads one caller-owned retention outcome using the exact database, subject
+        scope, local operation identity, and request digest. It performs no retain
+        or release mutation.
+        """
+    }
+
+    public static var promoteCandidateReferenceHelpText: String {
+        """
+        Usage:
+          xcircuite-flow promote-candidate-reference --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Verifies retained DesignFlowKernel decision, authorization, candidate
+        evidence, and approval artifacts before executing one authorized reference
+        CAS through XcircuiteCandidatePromotionExecutor. A raw reference update is
+        never exposed; unknown outcomes are reconciled by exact scoped operation and
+        request digest and the resulting promotion record is retained in the run
+        ledger.
+        """
+    }
+
+    public static var reconcileCandidateReferencePromotionHelpText: String {
+        """
+        Usage:
+          xcircuite-flow reconcile-candidate-reference-promotion --project-root <path> --request <path> [--database-host-config <path>] [--pretty]
+
+        Re-reads one retained outcomeUnknown promotion record and its exact
+        DesignFlowKernel authorization, then queries referenceStatus with the same
+        scoped operation and canonical request digest. It never reissues the
+        reference CAS and retains the reconciled status as a new immutable record.
+        """
+    }
+
+    public static var inspectReleaseBundleHelpText: String {
+        """
+        Usage:
+          xcircuite-flow inspect-release-bundle --project-root <path> --request <path> [--pretty]
+
+        Integrity-verifies one exact retained ReleaseEngine bundle and every content
+        identity it lists against the selected immutable run manifest. It validates
+        the exact revision, approval, qualification, and active-retention inventory
+        without creating approval, authorization, retention, or release state.
         """
     }
 
     public static var inspectPlatformCapabilitiesHelpText: String {
         """
         Usage:
-          xcircuite-flow inspect-platform-capabilities [--run-id <id>] [--generated-at <timestamp>] [--test-evidence <path> --evidence-root <path> [--execute-tests]] [--out <path>] [--pretty]
+          xcircuite-flow inspect-platform-capabilities [--run-id <id>] [--generated-at <timestamp>] [--project-root <path> --runtime-config <path> [--behavioral-evidence-binding <path> ...] [--production-qualification-request <path> ...] [--lineage-binding <path> ...]] [--test-evidence <path> --evidence-root <path> [--execute-tests]] [--out <path>] [--pretty]
 
-        Builds the canonical action-domain snapshot and returns milestone readiness for standalone signoff, Agent-operable design loops, human review, standard-format grounding, and post-layout improvement planning. Persisted JSON is audit input only and cannot promote itself to passed. --execute-tests runs each bounded xcodebuild declaration, retains its transcript and execution record under --evidence-root, and supplies the non-serializable in-process verification receipt required for passing readiness. --out atomically retains the report produced by that invocation.
+        Builds the registry-projected action-domain snapshot and returns milestone
+        readiness. Behavioral and production evidence are integrity-verified before
+        registry promotion. Every --lineage-binding is audited from source intent
+        through exact release and retention identities; inventory alone cannot pass
+        the Agent loop gate. Persisted JSON is audit input only and cannot promote
+        itself to passed. --execute-tests runs each bounded xcodebuild declaration,
+        retains its transcript and execution record under --evidence-root, and
+        supplies the in-process verification receipt required for test evidence.
         """
     }
 
@@ -297,27 +531,20 @@ extension XcircuiteFlowCLICommand {
     public static var generatePlanningProblemHelpText: String {
         """
         Usage:
-          xcircuite-flow generate-planning-problem --project-root <path> --run-id <id> --source <drc-summary|lvs-summary|pex-summary> [--summary-artifact-id <id>] [--summary-path <path>] [--layout-artifact-id <id>] [--layout-path <path>] [--layout-netlist-path <path>] [--schematic-netlist-path <path>] [--source-netlist-path <path>] [--technology-artifact-id <id>] [--technology-path <path>] [--metric-report-path <path>] [--repair-hint-artifact-id <id>] [--repair-hint-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
+          xcircuite-flow generate-planning-problem --project-root <path> --run-id <id> --source <source> [--runtime-config <path>] [--summary-artifact-id <id>] [--summary-path <path>] [--layout-artifact-id <id>] [--layout-path <path>] [--layout-netlist-path <path>] [--schematic-netlist-path <path>] [--source-netlist-path <path>] [--technology-artifact-id <id>] [--technology-path <path>] [--metric-report-path <path>] [--repair-hint-artifact-id <id>] [--repair-hint-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
 
-        Loads a run summary artifact and writes planning/problem.json for planner and review consumption.
-        """
-    }
-
-    public static var formulateRepairPlanningProblemHelpText: String {
-        """
-        Usage:
-          xcircuite-flow formulate-repair-planning-problem --project-root <path> --run-id <id> --formulation-path <path> [--problem-id <id>] [--pretty]
-
-        Loads a structured repair plan formulation, writes planning/repair-formulation.json for audit, and compiles it into planning/problem.json for planner and review consumption.
-        """
-    }
-
-    public static var formulateSignoffRepairPlanningProblemHelpText: String {
-        """
-        Usage:
-          xcircuite-flow formulate-signoff-repair-planning-problem --project-root <path> --run-id <id> [--drc-repair-hints <path>] [--lvs-repair-hints <path>] [--formulation-id <id>] [--intent-id <id>] [--intent <text>] [--problem-id <id>] [--pretty]
-
-        Loads DRC and LVS engine-owned repair hint reports from registered run artifacts, verifies their SHA-256 and byte counts, writes planning/repair-formulation.json for audit, and compiles it into planning/problem.json for planner and review consumption.
+        Sources: initial-design-intent, drc-summary, lvs-summary, pex-summary,
+        simulation-diagnostic, logic-diagnostic, rtl-diagnostic, dft-diagnostic,
+        physical-diagnostic, timing-diagnostic, electrical-diagnostic, and
+        release-diagnostic. The source artifact is integrity-verified and retained
+        by exact content identity. When --runtime-config is supplied, only
+        executable operations from its immutable registry are attached. The same
+        registry projection is retained as the exact action-domain snapshot before
+        the planning problem is published, and every attached action is checked
+        against its registration kind, handler version, and handler identity. If
+        the registry is empty, blocked, mismatched, or has no operation matching the
+        draft, the command fails with a typed error and does not persist an
+        unexecutable planning problem.
         """
     }
 
@@ -398,7 +625,7 @@ extension XcircuiteFlowCLICommand {
         Usage:
           xcircuite-flow audit-problem-translation --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--pretty]
 
-        Loads planning/problem.json, resolves the run action-domain snapshot, audits source diagnostic and human-intent clause coverage across objectives, constraints, goal atoms, candidate actions, verification gates, and candidate-produced goal effects, then writes planning/problem-translation-audit.json.
+        Loads planning/problem.json and its retained registry-projected action-domain snapshot, audits source diagnostic and human-intent clause coverage across objectives, constraints, goal atoms, candidate actions, verification gates, and candidate-produced goal effects, then writes planning/problem-translation-audit.json. A missing or integrity-invalid snapshot is a typed failure; this command never synthesizes an empty capability snapshot.
         """
     }
 
@@ -407,7 +634,7 @@ extension XcircuiteFlowCLICommand {
         Usage:
           xcircuite-flow generate-candidate-plan --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--metric-threshold-profile-artifact-id <id>] [--metric-threshold-profile-path <path>] [--cost-calibration-artifact-id <id>] [--cost-calibration-path <path>] [--pareto-candidates-artifact-id <id>] [--pareto-candidates-path <path>] [--strategy <name>] [--calibration-policy <disabled|cp7-feedback>] [--pretty]
 
-        Loads planning/problem.json plus optional rejected-plan and CP7 calibration artifacts, then writes planning/candidate-plan.json and planning/symbolic-planner-trace.json for planner, executor, and review consumption. With --calibration-policy cp7-feedback, CP7 artifacts in the request or run manifest select a calibrated symbolic strategy and are recorded in the policy trace.
+        Loads planning/problem.json, its retained registry-projected action-domain snapshot, and optional rejected-plan and CP7 calibration artifacts, then writes planning/candidate-plan.json and planning/symbolic-planner-trace.json for planner, executor, and review consumption. Every candidate action must bind to an executable mutation registration in the retained snapshot. Missing, integrity-invalid, or unexecutable bindings fail without generating a candidate. With --calibration-policy cp7-feedback, CP7 artifacts in the request or run manifest select a calibrated symbolic strategy and are recorded in the policy trace.
         """
     }
 
@@ -416,7 +643,7 @@ extension XcircuiteFlowCLICommand {
         Usage:
           xcircuite-flow run-symbolic-planner-family --project-root <path> --run-id <id> [--family-run-id <id>] [--problem-artifact-id <id>] [--problem-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--metric-threshold-profile-artifact-id <id>] [--metric-threshold-profile-path <path>] [--cost-calibration-artifact-id <id>] [--cost-calibration-path <path>] [--pareto-candidates-artifact-id <id>] [--pareto-candidates-path <path>] [--strategy <name> ...] [--calibration-policy <disabled|cp7-feedback>] [--selection-policy prefer-ready-then-goal-coverage-then-score] [--pretty]
 
-        Runs multiple symbolic candidate-plan strategies over the same planning problem and evidence, writes per-strategy candidate plan and trace artifacts under planning/symbolic-planner/family/<family-run-id>/, writes a family-run summary artifact, and promotes the selected candidate to planning/candidate-plan.json plus planning/symbolic-planner-trace.json.
+        Runs multiple symbolic candidate-plan strategies over the same planning problem, retained registry-projected action-domain snapshot, and evidence. It writes per-strategy candidate plan and trace artifacts under planning/symbolic-planner/family/<family-run-id>/, writes a family-run summary artifact, and promotes the selected candidate to planning/candidate-plan.json plus planning/symbolic-planner-trace.json. Missing or unexecutable operation bindings fail before family selection.
         """
     }
 
@@ -425,7 +652,7 @@ extension XcircuiteFlowCLICommand {
         Usage:
           xcircuite-flow export-symbolic-planner-problem --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
 
-        Loads planning/problem.json and planning/action-domain-snapshot.json, then writes PDDL-compatible symbolic planner domain/problem files plus a mapping artifact for external solver integration.
+        Loads planning/problem.json and the exact retained planning/action-domain-snapshot.json, then writes PDDL-compatible symbolic planner domain/problem files plus a mapping artifact for external solver integration. Operations not marked as executable candidate mutations are excluded with typed diagnostics, and a missing snapshot is never synthesized.
         """
     }
 
@@ -533,9 +760,15 @@ extension XcircuiteFlowCLICommand {
     public static var verifyCandidatePlanHelpText: String {
         """
         Usage:
-          xcircuite-flow verify-candidate-plan --project-root <path> --run-id <id> [--candidate-plan-artifact-id <id>] [--candidate-plan-path <path>] [--mode <name>] [--pretty]
+          xcircuite-flow verify-candidate-plan --project-root <path> --dispatch-request <path> --runtime-config <path> [--pretty]
 
-        Loads the explicitly selected candidate plan, the only retained generated candidate when unambiguous, or planning/candidate-plan.json when no generated candidate exists. Multiple generated candidates require --candidate-plan-artifact-id or --candidate-plan-path. Writes an immutable planning/plan-verification/<sha256>.json artifact with symbolic state, gate results, riskReviews, diagnostics, next actions, and an actions.jsonl record. Approval-required risks synthesize an approval-gate before acceptance. With --mode post-execution, reads the latest action-bound planning/plan-execution/<sha256>.json artifact for the candidate plan and runs native DRC, native LVS, PEX summary, and simulation metric gates when their inputs are present.
+        Loads one typed XcircuiteVerificationDispatchRequest that binds the exact
+        candidate commit execution, commit receipt artifact, stage inputs, candidate
+        revision, dependency graph digest, and FlowRuntime request. Every required
+        verification stage is dispatched through the configured XcircuiteFlowRuntime.
+        The command rejects stale or mismatched evidence and persists one immutable
+        FlowCandidateEvidenceBinding artifact. It never invokes a verification engine
+        directly and never falls back to schema-v1 workspace-file plan verification.
         """
     }
 
@@ -544,25 +777,43 @@ extension XcircuiteFlowCLICommand {
         Usage:
           xcircuite-flow approve-candidate-plan-risk --project-root <path> --run-id <id> --approval-id <id> --reviewer <name> [--reviewer-kind agent|human|cli|system] [--decision approved|rejected] [--note <text>] [--pretty]
 
-        Writes .xcircuite/runs/<run-id>/approvals/<approval-id>.json using the shared FlowApprovalRecord schema. The next verify-candidate-plan or execute-candidate-plan call reads the approval and updates riskReviews or pre-execution mutation policy.
+        Writes .xcircuite/runs/<run-id>/approvals/<approval-id>.json using the shared FlowApprovalRecord schema. Database-bound candidate verification, review, and promotion consume approvals only when they bind the exact retained candidate evidence.
         """
     }
 
     public static var executeCandidatePlanHelpText: String {
         """
         Usage:
-          xcircuite-flow execute-candidate-plan --project-root <path> --run-id <id> [--candidate-plan-artifact-id <id>] [--candidate-plan-path <path>] [--actor <id>] [--pretty]
+          xcircuite-flow execute-candidate-plan --project-root <path> --run-id <id> (--candidate-plan-artifact-id <id> | --candidate-plan-path <path>) --runtime-config <path> [--database-host-config <path>] [--import-source-run-id <id>] [--actor <id>] [--pretty]
 
-        Loads the explicitly selected candidate plan, the only retained generated candidate when unambiguous, or planning/candidate-plan.json when no generated candidate exists. Multiple generated candidates require --candidate-plan-artifact-id or --candidate-plan-path. Blocks approval-required risks before design mutation, executes supported design-mutating steps, and writes immutable planning/plan-execution/<sha256>.json, design-diffs/<sha256>.json, produced artifacts, and an actions.jsonl record.
+        Legacy workspace-file mutation is unavailable. Candidate execution requires
+        a schema v2 plan and a database-bound host runtime that supplies the exact
+        mount, authorization subject scope, and DesignDatabaseHandle. The runtime
+        spec supplies the executable operation registry. A stage-then-import
+        operation requires --import-source-run-id and resolves its unique
+        succeeded stage result and every referenced artifact from that immutable
+        terminal source run before compiling the database plan.
+        An injected host executes and retains the mutation plan, reconciled commit
+        outcome, exact import evidence, and run-action lineage; a standalone
+        standalone process composes that host from --database-host-config. If neither
+        a trusted library host nor that configuration is supplied, it fails with exit
+        code 69 and does not mutate workspace design files.
         """
     }
 
     public static var runNumericRepairLoopHelpText: String {
         """
         Usage:
-          xcircuite-flow run-numeric-repair-loop --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--initial-candidate-strategy <name>] [--feedback-candidate-strategy <name>] [--max-candidates <count>] [--max-iterations <count>] [--synthesis-strategy <name>] [--mode <name>] [--actor <id>] [--calibration-policy <disabled|cp7-feedback>] [--pretty]
+          xcircuite-flow run-numeric-repair-loop --project-root <path> --run-id <id> --edit-context-request <path> --runtime-config <path> (--source-netlist-artifact-id <id> | --source-netlist-path <path>) [--problem-artifact-id <id>] [--problem-path <path>] [--candidate-strategy <name>] [--max-candidates <count>] [--max-iterations <count>] [--max-verification-artifact-bytes <count>] [--actor <id>] [--database-host-config <path>] [--pretty]
 
-        Runs bounded numeric candidate generation, parameter-candidate plan synthesis, execution, and post-execution verification until a candidate is accepted, no eligible candidate remains, or max iterations is reached. With --calibration-policy cp7-feedback, each retry materializes CP7 threshold, cost calibration, Pareto, and improvement-loop artifacts from prior iterations before selecting the next candidate strategy. Writes planning/numeric-repair-loop.json and per-iteration snapshots under planning/numeric-repair-loop/iterations/.
+        Resolves one authenticated mount and exact base revision from the schema-v1
+        edit-context request. Each bounded candidate is compiled by the registered
+        circuit mutation handler, submitted as an independent immutable database
+        candidate, and verified through the configured FlowRuntime simulation and
+        LVS stages. The command persists candidate plans, mutation plans, commit
+        receipts, revision diffs, typed verification evidence or rejection, and a
+        project-level loop record. It never updates a workspace netlist as canonical
+        design state. A trusted injected host or --database-host-config is required.
         """
     }
 
@@ -587,7 +838,7 @@ extension XcircuiteFlowCLICommand {
     public static var runSelectedSuggestedActionHelpText: String {
         """
         Usage:
-          xcircuite-flow run-selected-suggested-action --project-root <path> --run-id <id> [--action-id <id>]
+          xcircuite-flow run-selected-suggested-action --project-root <path> --run-id <id> [--action-id <id>] [--database-host-config <path>]
 
         Loads the latest ready review.selectSuggestedAction record from actions.jsonl, verifies its run binding, projects the typed semantic operation into this project's xcircuite-flow invocation, and dispatches it through the typed CLI handler.
         """

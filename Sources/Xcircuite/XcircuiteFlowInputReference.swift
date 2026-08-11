@@ -4,7 +4,7 @@ import Foundation
 
 public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
     case path(String)
-    case artifact(ArtifactReference)
+    case artifact(FlowArtifactBinding)
     case stageArtifact(StageArtifact)
     case stageRawArtifact(StageRawArtifact)
 
@@ -59,7 +59,7 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
         case .path:
             self = .path(try container.decode(String.self, forKey: .value))
         case .artifact:
-            self = .artifact(try container.decode(ArtifactReference.self, forKey: .value))
+            self = .artifact(try container.decode(FlowArtifactBinding.self, forKey: .value))
         case .stageArtifact:
             self = .stageArtifact(try container.decode(StageArtifact.self, forKey: .value))
         case .stageRawArtifact:
@@ -94,7 +94,11 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
         case .path(let path):
             return try XcircuiteFlowRuntimeSpec.resolvePath(path, projectRoot: projectRoot)
         case .artifact(let reference):
-            return try resolveVerifiedArtifact(reference, projectRoot: projectRoot)
+            return try await resolveVerifiedArtifact(
+                reference,
+                projectRoot: projectRoot,
+                infrastructure: infrastructure
+            )
         case .stageArtifact(let artifact):
             return try await resolveStageArtifact(
                 artifact,
@@ -114,38 +118,38 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
     }
 
     private func resolveVerifiedArtifact(
-        _ reference: ArtifactReference,
-        projectRoot: URL
-    ) throws -> URL {
-        let verifier = LocalArtifactVerifier()
-        let integrity = verifier.verify(reference, relativeTo: projectRoot)
-        try Self.requireVerified(integrity, reference: reference)
-        return try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
+        _ binding: FlowArtifactBinding,
+        projectRoot: URL,
+        infrastructure: any FlowRunInfrastructure
+    ) async throws -> URL {
+        let integrity = await infrastructure.verifyArtifact(binding)
+        try Self.requireVerified(integrity, binding: binding)
+        return try Self.localURL(for: binding, projectRoot: projectRoot)
     }
 
     private static func requireVerified(
         _ integrity: ArtifactIntegrity,
-        reference: ArtifactReference
+        binding: FlowArtifactBinding
     ) throws {
         guard !integrity.isVerified else {
             return
         }
         guard let issue = integrity.issues.first else {
-            throw XcircuiteRuntimeError.invalidInputReference(reference.path)
+            throw XcircuiteRuntimeError.invalidInputReference(binding.path)
         }
         switch issue.code {
         case .missingFile:
-            throw XcircuiteRuntimeError.inputReferenceMissing(reference.path)
+            throw XcircuiteRuntimeError.inputReferenceMissing(binding.path)
         case .byteCountMismatch:
             throw XcircuiteRuntimeError.artifactReferenceByteCountMismatch(
-                path: reference.path,
-                expected: Int64(reference.byteCount),
+                path: binding.path,
+                expected: Int64(binding.reference.byteCount),
                 actual: Int64(issue.actualByteCount ?? 0)
             )
         case .digestMismatch:
             throw XcircuiteRuntimeError.artifactReferenceDigestMismatch(
-                path: reference.path,
-                expected: reference.digest.hexadecimalValue,
+                path: binding.path,
+                expected: binding.reference.digest.hexadecimalValue,
                 actual: issue.actualDigest?.hexadecimalValue ?? "unknown"
             )
         default:
@@ -195,14 +199,18 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
         artifactID: String,
         kind: ArtifactKind,
         format: ArtifactFormat? = nil
-    ) async throws -> ArtifactReference {
-        let reference: ArtifactReference
+    ) async throws -> FlowArtifactBinding {
+        let binding: FlowArtifactBinding
         switch self {
         case .artifact(let providedReference):
-            _ = try resolveVerifiedArtifact(providedReference, projectRoot: projectRoot)
-            reference = providedReference
+            _ = try await resolveVerifiedArtifact(
+                providedReference,
+                projectRoot: projectRoot,
+                infrastructure: infrastructure
+            )
+            binding = providedReference
         case .stageArtifact(let selector):
-            reference = try await resolveStageArtifactReference(
+            binding = try await resolveStageArtifactReference(
                 selector,
                 projectRoot: projectRoot,
                 runDirectory: runDirectory,
@@ -214,7 +222,7 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
                 runDirectory: runDirectory,
                 infrastructure: infrastructure
             )
-            reference = try StageArtifactReferenceBuilder().reference(
+            binding = try StageArtifactReferenceBuilder().reference(
                 for: url,
                 projectRoot: projectRoot,
                 artifactID: artifactID,
@@ -223,17 +231,17 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
                 format: format ?? .unknown
             )
         }
-        guard reference.kind == kind else {
+        guard binding.kind == kind else {
             throw XcircuiteRuntimeError.invalidInputReference(
-                "\(reference.path) must be \(kind.rawValue), but is \(reference.kind.rawValue)"
+                "\(binding.path) must be \(kind.rawValue), but is \(binding.kind.rawValue)"
             )
         }
-        if let format, reference.format != format {
+        if let format, binding.format != format {
             throw XcircuiteRuntimeError.invalidInputReference(
-                "\(reference.path) must be \(kind.rawValue)/\(format.rawValue), but is \(reference.kind.rawValue)/\(reference.format.rawValue)"
+                "\(binding.path) must be \(kind.rawValue)/\(format.rawValue), but is \(binding.kind.rawValue)/\(binding.format.rawValue)"
             )
         }
-        return reference
+        return binding
     }
 
     private static func validatedRelativePathComponents(_ path: String) throws -> [String] {
@@ -256,26 +264,28 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
         runDirectory: URL,
         infrastructure: any FlowRunInfrastructure
     ) async throws -> URL {
-        let reference = try await resolveStageArtifactReference(
+        let binding = try await resolveStageArtifactReference(
             selector,
             projectRoot: projectRoot,
             runDirectory: runDirectory,
             infrastructure: infrastructure
         )
-        return try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
+        return try Self.localURL(for: binding, projectRoot: projectRoot)
     }
 
-    private func resolveStageArtifactReference(
+    func resolveStageArtifactReference(
         _ selector: StageArtifact,
         projectRoot: URL,
         runDirectory: URL,
         infrastructure: any FlowRunInfrastructure
-    ) async throws -> ArtifactReference {
-        try FlowIdentifierValidator().validate(selector.stageID, kind: .stageID)
-        if let artifactID = selector.artifactID {
-            try FlowIdentifierValidator().validate(artifactID, kind: .artifactID)
+    ) async throws -> FlowArtifactBinding {
+        do {
+            try XcircuiteStageArtifactBindingSelector().validate(selector)
+        } catch {
+            throw XcircuiteRuntimeError.invalidInputReference(
+                String(describing: error)
+            )
         }
-        let pathSuffixComponents = try selector.pathSuffix.map(Self.validatedRelativePathComponents)
         let stageDirectory = Self.stageDirectory(runDirectory: runDirectory, stageID: selector.stageID)
         let resultURL = stageDirectory.appending(path: "result.json")
         let trustedResultURL = try Self.validateExistingFile(
@@ -298,9 +308,9 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
         }
         let retainedResultCandidates = ledger.artifacts.filter {
             $0.artifactID == "\(selector.stageID)-result"
-                && $0.locator.role == .output
-                && $0.locator.kind == .other
-                && $0.locator.format == .json
+                && $0.role == .output
+                && $0.kind == .other
+                && $0.format == .json
         }
         guard retainedResultCandidates.count == 1,
               let retainedResult = retainedResultCandidates.first else {
@@ -308,9 +318,7 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
                 "stage result \(selector.stageID) is not uniquely retained by the run ledger"
             )
         }
-        let retainedResultURL = try retainedResult.locator.location.resolvedFileURL(
-            relativeTo: projectRoot
-        )
+        let retainedResultURL = try Self.localURL(for: retainedResult, projectRoot: projectRoot)
         guard retainedResultURL.resolvingSymlinksInPath().standardizedFileURL
                 == trustedResultURL.resolvingSymlinksInPath().standardizedFileURL else {
             throw XcircuiteRuntimeError.invalidInputReference(
@@ -318,7 +326,7 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
             )
         }
         let resultIntegrity = await infrastructure.verifyArtifact(retainedResult)
-        try Self.requireVerified(resultIntegrity, reference: retainedResult)
+        try Self.requireVerified(resultIntegrity, binding: retainedResult)
         let resultData = try await infrastructure.loadArtifactContent(for: retainedResult)
         let result = try JSONDecoder().decode(FlowStageResult.self, from: resultData)
         guard result.stageID == selector.stageID,
@@ -327,35 +335,40 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
                 "stage result \(selector.stageID) must be a succeeded result for the selected stage"
             )
         }
-        let matches = result.artifacts.filter { artifact in
-            if let artifactID = selector.artifactID, artifact.artifactID != artifactID {
-                return false
-            }
-            if let kind = selector.kind, artifact.kind != kind {
-                return false
-            }
-            if let format = selector.format, artifact.format != format {
-                return false
-            }
-            if let pathSuffixComponents,
-               !Self.path(artifact.path, endsWithPathComponents: pathSuffixComponents) {
-                return false
-            }
-            return true
-        }
-        guard let reference = matches.first else {
-            throw XcircuiteRuntimeError.artifactReferenceNotFound(stageID: selector.stageID)
-        }
-        guard matches.count == 1 else {
+        let binding: FlowArtifactBinding
+        do {
+            binding = try XcircuiteStageArtifactBindingSelector()
+                .select(selector, from: result.artifacts)
+        } catch .artifactNotFound(let stageID) {
+            throw XcircuiteRuntimeError.artifactReferenceNotFound(
+                stageID: stageID
+            )
+        } catch .artifactAmbiguous(let stageID, let matchCount) {
             throw XcircuiteRuntimeError.artifactReferenceAmbiguous(
-                stageID: selector.stageID,
-                matchCount: matches.count
+                stageID: stageID,
+                matchCount: matchCount
+            )
+        } catch let error {
+            throw XcircuiteRuntimeError.invalidInputReference(
+                String(describing: error)
             )
         }
-        let integrity = await infrastructure.verifyArtifact(reference)
-        try Self.requireVerified(integrity, reference: reference)
-        _ = try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
-        return reference
+        let integrity = await infrastructure.verifyArtifact(binding)
+        try Self.requireVerified(integrity, binding: binding)
+        _ = try Self.localURL(for: binding, projectRoot: projectRoot)
+        return binding
+    }
+
+    private static func localURL(
+        for binding: FlowArtifactBinding,
+        projectRoot: URL
+    ) throws -> URL {
+        let path = try binding.requireLocalRelativePath().stringValue
+        let url = projectRoot.appending(path: path).standardizedFileURL.resolvingSymlinksInPath()
+        guard normalizedPath(url, isContainedBy: projectRoot.standardizedFileURL.resolvingSymlinksInPath()) else {
+            throw XcircuiteRuntimeError.invalidInputReference(path)
+        }
+        return url
     }
 
     private static func stageDirectory(runDirectory: URL, stageID: String) -> URL {
@@ -367,14 +380,6 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
     private static func stageRawDirectory(runDirectory: URL, stageID: String) -> URL {
         stageDirectory(runDirectory: runDirectory, stageID: stageID)
             .appending(path: "raw")
-    }
-
-    private static func path(_ path: String, endsWithPathComponents suffixComponents: [String]) -> Bool {
-        let pathComponents = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard pathComponents.count >= suffixComponents.count else {
-            return false
-        }
-        return Array(pathComponents.suffix(suffixComponents.count)) == suffixComponents
     }
 
     private static func validateExistingFile(

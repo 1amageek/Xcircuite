@@ -7,8 +7,8 @@ public struct XcircuiteVerifiedImprovementCorpusReport: Codable, Sendable, Hasha
     public var status: Status
     public var summary: Summary
     public var caseResults: [CaseResult]
-    public var suiteSpecArtifact: ArtifactReference?
-    public var reportArtifact: ArtifactReference?
+    public var suiteSpecArtifact: FlowArtifactBinding?
+    public var reportArtifact: FlowArtifactBinding?
 
     public init(
         schemaVersion: Int = 1,
@@ -16,8 +16,8 @@ public struct XcircuiteVerifiedImprovementCorpusReport: Codable, Sendable, Hasha
         status: Status,
         summary: Summary,
         caseResults: [CaseResult],
-        suiteSpecArtifact: ArtifactReference? = nil,
-        reportArtifact: ArtifactReference? = nil
+        suiteSpecArtifact: FlowArtifactBinding? = nil,
+        reportArtifact: FlowArtifactBinding? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.suiteID = suiteID

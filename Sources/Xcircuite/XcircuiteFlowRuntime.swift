@@ -6,6 +6,7 @@ import ToolQualification
 public struct XcircuiteFlowRuntime: Sendable {
     public let toolRegistry: ToolRegistry
     public let healthResults: [String: ToolHealthCheckResult]
+    public let operationRegistry: XcircuiteOperationRegistry
     private let executors: [any FlowStageExecutor]
     private let toolchainProfile: XcircuiteFlowToolchainProfile?
     private let orchestrator: DefaultFlowOrchestrator
@@ -18,6 +19,7 @@ public struct XcircuiteFlowRuntime: Sendable {
         toolRegistry: ToolRegistry,
         healthResults: [String: ToolHealthCheckResult],
         executors: [any FlowStageExecutor],
+        operationRegistry: XcircuiteOperationRegistry = .empty,
         workspaceStore: XcircuiteWorkspaceStore,
         toolchainProfile: XcircuiteFlowToolchainProfile? = nil,
         orchestrator: DefaultFlowOrchestrator? = nil,
@@ -26,6 +28,7 @@ public struct XcircuiteFlowRuntime: Sendable {
         toolchainProfileArtifactStore: XcircuiteFlowToolchainProfileArtifactStore? = nil
     ) throws {
         let progressStore = FlowRunProgressStore(persistence: workspaceStore)
+        let runtimeProducer = try XcircuiteRuntimeProducerIdentity.current()
         let resolvedOrchestrator: DefaultFlowOrchestrator
         if let orchestrator {
             resolvedOrchestrator = orchestrator
@@ -33,7 +36,7 @@ public struct XcircuiteFlowRuntime: Sendable {
             resolvedOrchestrator = DefaultFlowOrchestrator(
                 infrastructure: workspaceStore,
                 ledgerPersistence: workspaceStore,
-                producer: try XcircuiteRuntimeProducerIdentity.current(),
+                producer: runtimeProducer,
                 progressStore: progressStore
             )
         }
@@ -47,7 +50,13 @@ public struct XcircuiteFlowRuntime: Sendable {
         let inspector = DefaultFlowRunLedgerInspector(reviewBundler: reviewBundler)
         self.toolRegistry = toolRegistry
         self.healthResults = healthResults
-        self.executors = executors
+        self.operationRegistry = operationRegistry
+        self.executors = executors.map {
+            XcircuiteCandidateAttestingFlowStageExecutor(
+                wrapped: $0,
+                producer: runtimeProducer
+            )
+        }
         self.toolchainProfile = toolchainProfile
         self.orchestrator = resolvedOrchestrator
         self.resumer = resumer ?? DefaultFlowRunResumer(
@@ -60,7 +69,12 @@ public struct XcircuiteFlowRuntime: Sendable {
             )
         )
         self.planningArtifactStore = planningArtifactStore
-            ?? XcircuitePlanningArtifactStore(workspaceStore: workspaceStore)
+            ?? XcircuitePlanningArtifactStore(
+                workspaceStore: workspaceStore,
+                snapshotBuilder: XcircuiteActionDomainSnapshotBuilder(
+                    operationRegistry: operationRegistry
+                )
+            )
         self.toolchainProfileArtifactStore = toolchainProfileArtifactStore
             ?? XcircuiteFlowToolchainProfileArtifactStore(workspaceStore: workspaceStore)
         self.workspaceStore = workspaceStore
@@ -70,6 +84,7 @@ public struct XcircuiteFlowRuntime: Sendable {
         descriptors: [ToolDescriptor],
         healthResults: [String: ToolHealthCheckResult],
         executors: [any FlowStageExecutor],
+        operationRegistry: XcircuiteOperationRegistry = .empty,
         workspaceStore: XcircuiteWorkspaceStore,
         toolchainProfile: XcircuiteFlowToolchainProfile? = nil,
         orchestrator: DefaultFlowOrchestrator? = nil,
@@ -81,6 +96,7 @@ public struct XcircuiteFlowRuntime: Sendable {
             toolRegistry: try ToolRegistry(descriptors: descriptors),
             healthResults: healthResults,
             executors: executors,
+            operationRegistry: operationRegistry,
             workspaceStore: workspaceStore,
             toolchainProfile: toolchainProfile,
             orchestrator: orchestrator,

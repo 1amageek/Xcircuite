@@ -1,5 +1,6 @@
 import CircuiteFoundation
 import CoreSpice
+import DesignFlowKernel
 import Foundation
 
 /// A measurement the simulation stage must satisfy: the netlist's
@@ -54,17 +55,20 @@ public struct SimulationStageOutcome: Sendable {
     public let measurements: [SimulationMeasurementValue]
     public let waveformCSV: String
     public let coreSpiceResult: CoreSpiceSimulationResult
+    public let artifactBindings: [FlowArtifactBinding]
 
     public init(
         analysisLabel: String,
         measurements: [SimulationMeasurementValue],
         waveformCSV: String,
-        coreSpiceResult: CoreSpiceSimulationResult
+        coreSpiceResult: CoreSpiceSimulationResult,
+        artifactBindings: [FlowArtifactBinding] = []
     ) {
         self.analysisLabel = analysisLabel
         self.measurements = measurements
         self.waveformCSV = waveformCSV
         self.coreSpiceResult = coreSpiceResult
+        self.artifactBindings = artifactBindings
     }
 }
 

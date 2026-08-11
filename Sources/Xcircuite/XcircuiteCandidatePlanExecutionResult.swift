@@ -9,8 +9,8 @@ public struct XcircuiteCandidatePlanExecutionResult: Codable, Sendable, Hashable
     public var problemID: String
     public var planID: String
     public var candidatePlanPath: String
-    public var planExecutionArtifact: ArtifactReference
-    public var designDiffArtifact: ArtifactReference?
+    public var planExecutionArtifact: FlowArtifactBinding
+    public var designDiffArtifact: FlowArtifactBinding?
     public var producedArtifacts: [ArtifactReference]
     public var nextActions: [String]
 
@@ -21,8 +21,8 @@ public struct XcircuiteCandidatePlanExecutionResult: Codable, Sendable, Hashable
         problemID: String,
         planID: String,
         candidatePlanPath: String,
-        planExecutionArtifact: ArtifactReference,
-        designDiffArtifact: ArtifactReference? = nil,
+        planExecutionArtifact: FlowArtifactBinding,
+        designDiffArtifact: FlowArtifactBinding? = nil,
         producedArtifacts: [ArtifactReference],
         nextActions: [String]
     ) {

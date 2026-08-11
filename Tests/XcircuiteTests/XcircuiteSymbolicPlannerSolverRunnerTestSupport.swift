@@ -32,18 +32,60 @@ func prepareRun(
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     _ = try await workspaceStore.persistArtifact(
         content: encoder.encode(makeActionDomainSnapshot(runID: runID, repair: repair)),
-        id: try ArtifactID(rawValue: XcircuitePlanningArtifactStore.actionDomainArtifactID),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(
-                workspaceRelativePath: ".xcircuite/runs/\(runID)/planning/action-domain-snapshot.json"
-            ),
+        logicalID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
+        relativePath: try symbolicPlannerArtifactRelativePath(
+            ".xcircuite/runs/\(runID)/planning/action-domain-snapshot.json"
+        ),
+        descriptor: ArtifactDescriptor(
             role: .output,
             kind: .other,
             format: .json
         ),
         runID: runID,
+        producer: nil,
         mode: .replaceable
     )
+}
+
+func symbolicPlannerArtifactRelativePath(
+    _ path: String
+) throws -> ArtifactRelativePath {
+    try XcircuiteWorkspaceLayout.validateProjectRelativePath(path)
+    return try ArtifactRelativePath(
+        segments: path.split(separator: "/").map(String.init)
+    )
+}
+
+func appendSymbolicPlannerArtifactBindings(
+    _ bindings: [FlowArtifactBinding],
+    to ledgerURL: URL
+) throws {
+    let ledgerData = try Data(contentsOf: ledgerURL)
+    guard var ledger = try JSONSerialization.jsonObject(with: ledgerData) as? [String: Any] else {
+        throw XcircuiteRunLedgerTamperError.invalidLedgerObject
+    }
+    guard var runManifest = ledger["runManifest"] as? [String: Any] else {
+        throw XcircuiteRunLedgerTamperError.invalidRunManifestObject
+    }
+    let encodedBindings = try bindings.map { binding -> [String: Any] in
+        let data = try JSONEncoder().encode(binding)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw XcircuiteRunLedgerTamperError.invalidArtifactObject
+        }
+        return object
+    }
+    var ledgerArtifacts = ledger["artifacts"] as? [[String: Any]] ?? []
+    ledgerArtifacts.append(contentsOf: encodedBindings)
+    ledger["artifacts"] = ledgerArtifacts
+    var manifestArtifacts = runManifest["artifacts"] as? [[String: Any]] ?? []
+    manifestArtifacts.append(contentsOf: encodedBindings)
+    runManifest["artifacts"] = manifestArtifacts
+    ledger["runManifest"] = runManifest
+    let updatedData = try JSONSerialization.data(
+        withJSONObject: ledger,
+        options: [.prettyPrinted, .sortedKeys]
+    )
+    try updatedData.write(to: ledgerURL, options: .atomic)
 }
 
 func makePlanningProblem(
@@ -131,7 +173,12 @@ func makeActionDomainSnapshot(
                         effects: [repair.goalAtom],
                         producedArtifacts: ["drc-summary"],
                         verificationGates: ["native-drc"],
-                        reversible: true
+                        reversible: true,
+                        readinessState: .behaviorallyVerified,
+                        registrationKind: .mutation,
+                        handlerVersion: "drc-repair-v1",
+                        handlerIdentity: "xcircuite.\(repair.operationID)",
+                        candidateMutationExecutable: true
                     ),
                 ]
             ),

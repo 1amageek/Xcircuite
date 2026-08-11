@@ -1,5 +1,6 @@
 import DesignFlowKernel
 import CircuiteFoundation
+import CircuiteFoundationFoundation
 import Foundation
 import PDKCore
 import PDKDiscovery
@@ -30,7 +31,7 @@ struct PDKStageExecutionSupport: Sendable {
         _ result: Result,
         stageID: String,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await context.persistJSONArtifact(
             result,
             artifactID: "\(stageID)-domain-result",
@@ -48,7 +49,7 @@ struct PDKStageExecutionSupport: Sendable {
         artifactID: String,
         kind: ArtifactKind,
         format: ArtifactFormat
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         try artifactBuilder.reference(
             for: url,
             projectRoot: try context.xcircuiteProjectRoot(),
@@ -72,13 +73,13 @@ struct PDKStageExecutionSupport: Sendable {
             artifactID: artifactID,
             kind: kind,
             format: format
-        ).locator
+        ).localLocator()
     }
 
     func stageResult<Result: PDKStageExecutionResult>(
         result: Result,
         stageID: String,
-        artifact: ArtifactReference
+        artifact: FlowArtifactBinding
     ) -> FlowStageResult {
         let diagnostics = result.diagnostics.map(flowDiagnostic)
         let gateStatus = gateStatus(for: result.status)

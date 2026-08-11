@@ -477,41 +477,6 @@ public struct XcircuiteSymbolicPlannerFeatureMatrixProvider: Sendable {
                 ]
             ),
             XcircuiteSymbolicPlannerFeature(
-                coverageTag: "symbolic.repair-formulation-compiler",
-                category: "problem-formulation",
-                capability: "Compile Agent-provided structured repair formulations into auditable planning/repair-formulation.json and canonical planning/problem.json artifacts that can be validated and exported to PDDL.",
-                maturity: "implemented",
-                requiredForCorpusTrust: false,
-                evidence: [
-                    "XcircuiteRepairPlanFormulation",
-                    "XcircuiteRepairPlanFormulationCompiler",
-                    "xcircuite-flow formulate-repair-planning-problem",
-                    "planning/repair-formulation.json",
-                    "planning/problem.json",
-                    "XcircuiteRepairPlanFormulationCompilerTests/formulateRepairPlanningProblemCLICompilesAuditableProblemAndPDDLExport",
-                ],
-                remainingWork: [
-                    "Add richer formulation policies for multi-objective analog optimization, layout-side repair alternatives, and human approval checkpoints.",
-                ]
-            ),
-            XcircuiteSymbolicPlannerFeature(
-                coverageTag: "symbolic.signoff-repair-formulation-bridge",
-                category: "problem-formulation",
-                capability: "Compile DRCEngine and LVSEngine repair hint reports into auditable planning/repair-formulation.json and canonical planning/problem.json artifacts before validation or PDDL export.",
-                maturity: "implemented",
-                requiredForCorpusTrust: false,
-                evidence: [
-                    "XcircuiteSignoffRepairFormulationBuilder",
-                    "xcircuite-flow formulate-signoff-repair-planning-problem",
-                    "planning/repair-formulation.json",
-                    "planning/problem.json",
-                    "XcircuiteSignoffRepairFormulationBuilderTests/signoffRepairHintsCLICompilesAuditableFormulationProblemAndPDDLExport",
-                ],
-                remainingWork: [
-                    "Broaden signoff repair formulation inputs with PDK-backed DRC/LVS reports and executed candidate-produced layout artifacts.",
-                ]
-            ),
-            XcircuiteSymbolicPlannerFeature(
                 coverageTag: "symbolic.installed-solver-lane",
                 category: "solver-integration",
                 capability: "Discover installed local symbolic planner binaries, persist a solver-family lane artifact, record missing binary gaps, and generate a solver-family batch request containing only available candidates.",

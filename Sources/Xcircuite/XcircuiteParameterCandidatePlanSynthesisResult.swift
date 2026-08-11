@@ -16,8 +16,8 @@ public struct XcircuiteParameterCandidatePlanSynthesisResult: Codable, Sendable,
     public var rejectedPlanFeedback: XcircuiteRejectedPlanFeedbackSummary?
     public var skippedRejectedCandidateIDs: [String]?
     public var selectionTrace: XcircuiteParameterCandidateSelectionTrace?
-    public var selectionTraceArtifact: ArtifactReference?
-    public var candidatePlanArtifact: ArtifactReference
+    public var selectionTraceArtifact: FlowArtifactBinding?
+    public var candidatePlanArtifact: FlowArtifactBinding
 
     public init(
         schemaVersion: Int = 1,
@@ -33,8 +33,8 @@ public struct XcircuiteParameterCandidatePlanSynthesisResult: Codable, Sendable,
         rejectedPlanFeedback: XcircuiteRejectedPlanFeedbackSummary? = nil,
         skippedRejectedCandidateIDs: [String]? = nil,
         selectionTrace: XcircuiteParameterCandidateSelectionTrace? = nil,
-        selectionTraceArtifact: ArtifactReference? = nil,
-        candidatePlanArtifact: ArtifactReference
+        selectionTraceArtifact: FlowArtifactBinding? = nil,
+        candidatePlanArtifact: FlowArtifactBinding
     ) {
         self.schemaVersion = schemaVersion
         self.status = status

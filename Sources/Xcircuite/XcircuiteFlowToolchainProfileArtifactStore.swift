@@ -20,7 +20,7 @@ public struct XcircuiteFlowToolchainProfileArtifactStore: Sendable {
         _ profile: XcircuiteFlowToolchainProfile,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try FlowIdentifierValidator().validate(runID, kind: .runID)
         guard workspaceStore.projectRoot == projectRoot.standardizedFileURL else {
             throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(projectRoot.path(percentEncoded: false))
@@ -29,14 +29,17 @@ public struct XcircuiteFlowToolchainProfileArtifactStore: Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await workspaceStore.persistArtifact(
             content: encoder.encode(profile),
-            id: try ArtifactID(rawValue: Self.artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: Self.profileArtifactPath(runID: runID)),
+            logicalID: Self.artifactID,
+            relativePath: try ArtifactRelativePath(
+                segments: Self.profileArtifactPath(runID: runID).split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .technology,
                 format: .json
             ),
             runID: runID,
+            producer: nil,
             mode: .replaceable
         )
     }

@@ -136,22 +136,20 @@ struct RTLVerificationFlowStageExecutorTests {
         )
         try nativeData.write(to: nativePath)
         try oracleData.write(to: oraclePath)
-        let nativeArtifact = try artifactReference(
+        let nativeArtifact = try rtlArtifactBinding(
             artifactID: "native-evidence",
-            path: "evidence/native.json",
-            digest: SHA256ContentDigester().digest(data: nativeData),
-            byteCount: UInt64(nativeData.count),
+            url: nativePath,
+            projectRoot: projectRoot,
             producer: ProducerIdentity(
                 kind: .engine,
                 identifier: "native-rtl-verification",
                 version: "1.0.0"
             )
         )
-        let oracleArtifact = try artifactReference(
+        let oracleArtifact = try rtlArtifactBinding(
             artifactID: "oracle-evidence",
-            path: "evidence/oracle.json",
-            digest: SHA256ContentDigester().digest(data: oracleData),
-            byteCount: UInt64(oracleData.count),
+            url: oraclePath,
+            projectRoot: projectRoot,
             producer: ProducerIdentity(
                 kind: .engine,
                 identifier: "independent-rtl-oracle",
@@ -383,25 +381,22 @@ private func makeRTLStageFixture(
     )
 }
 
-private func artifactReference(
+private func rtlArtifactBinding(
     artifactID: String,
-    path: String,
-    digest: ContentDigest,
-    byteCount: UInt64,
+    url: URL,
+    projectRoot: URL,
     producer: ProducerIdentity
-) throws -> ArtifactReference {
-    ArtifactReference(
-        id: try ArtifactID(rawValue: artifactID),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: .input,
-            kind: .report,
-            format: .json
-        ),
-        digest: digest,
-        byteCount: byteCount,
+) throws -> RTLArtifactBinding {
+    let flowBinding = try StageArtifactReferenceBuilder().reference(
+        for: url,
+        projectRoot: projectRoot,
+        artifactID: artifactID,
+        role: .input,
+        kind: .report,
+        format: .json,
         producer: producer
     )
+    return try flowBinding.rtlArtifactBinding()
 }
 
 private func oracleHealthResult(toolID: String) -> ToolHealthCheckResult {
@@ -432,7 +427,7 @@ private struct OracleNativeVerificationEngine: RTLVerificationExecuting {
     ) async throws -> RTLVerificationResult {
         _ = await counter.increment()
         let now = Date()
-        return RTLVerificationResult(
+        return try RTLVerificationResult(
             schemaVersion: RTLVerificationRequest.currentSchemaVersion,
             runID: request.runID,
             status: .completed,
@@ -493,7 +488,7 @@ private struct FixtureOracleProcessRunner: RTLExternalToolProcessRunning {
             proofView: request.proofView,
             assumptions: request.assumptions
         )
-        let envelope = RTLVerificationResult(
+        let envelope = try RTLVerificationResult(
             schemaVersion: RTLVerificationRequest.currentSchemaVersion,
             runID: request.runID,
             status: .completed,
@@ -526,7 +521,7 @@ private struct ResumeVerificationEngine: RTLVerificationExecuting {
             )
         }
         let now = Date()
-        return RTLVerificationResult(
+        return try RTLVerificationResult(
             schemaVersion: RTLVerificationRequest.currentSchemaVersion,
             runID: request.runID,
             status: .completed,
@@ -568,7 +563,7 @@ private struct EvidenceCaptureEngine: RTLVerificationExecuting {
     ) async throws -> RTLVerificationResult {
         await capture.store(request)
         let now = Date()
-        return RTLVerificationResult(
+        return try RTLVerificationResult(
             schemaVersion: RTLVerificationRequest.currentSchemaVersion,
             runID: request.runID,
             status: .completed,

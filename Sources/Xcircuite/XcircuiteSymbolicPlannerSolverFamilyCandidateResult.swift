@@ -24,9 +24,9 @@ public struct XcircuiteSymbolicPlannerSolverFamilyCandidateResult: Codable, Send
     public var solverExitCode: Int32?
     public var didTimeout: Bool
     public var didCancel: Bool
-    public var validationArtifact: ArtifactReference?
-    public var nativeCertificateArtifact: ArtifactReference?
-    public var planVerificationArtifact: ArtifactReference?
+    public var validationArtifact: FlowArtifactBinding?
+    public var nativeCertificateArtifact: FlowArtifactBinding?
+    public var planVerificationArtifact: FlowArtifactBinding?
     public var diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
 
     public init(
@@ -52,9 +52,9 @@ public struct XcircuiteSymbolicPlannerSolverFamilyCandidateResult: Codable, Send
         solverExitCode: Int32?,
         didTimeout: Bool,
         didCancel: Bool,
-        validationArtifact: ArtifactReference?,
-        nativeCertificateArtifact: ArtifactReference? = nil,
-        planVerificationArtifact: ArtifactReference?,
+        validationArtifact: FlowArtifactBinding?,
+        nativeCertificateArtifact: FlowArtifactBinding? = nil,
+        planVerificationArtifact: FlowArtifactBinding?,
         diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
     ) {
         self.candidateIndex = candidateIndex

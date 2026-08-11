@@ -279,7 +279,10 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
         XcircuiteSymbolicPlannerSolverCertificateParseResult.self,
         from: ".xcircuite/runs/run-pddl/planning/symbolic-planner/solver-certificate.json"
     )
-    #expect(persistedCertificate.sourceArtifact.path == certificatePath)
+    #expect(
+        try persistedCertificate.sourceArtifact.requireLocalRelativePath().stringValue
+            == certificatePath
+    )
     #expect(persistedCertificate.certificate?.claims.contains { $0.kind == "optimality" } == true)
 
     let comparisonJSON = try await XcircuiteFlowCLICommand.run(
@@ -467,21 +470,22 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
             observedActionIDs: ["fix-m1-width"]
     )
     let certificateData = try JSONEncoder().encode(certificate)
-    try await workspaceStore.writeJSON(certificate, to: certificatePath)
-    let certificateReference = ArtifactReference(
-        id: try ArtifactID(rawValue: "custom-native-certificate"),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: certificatePath),
+    let certificateBinding = try await workspaceStore.persistArtifact(
+        content: certificateData,
+        logicalID: "custom-native-certificate",
+        relativePath: try symbolicPlannerArtifactRelativePath(certificatePath),
+        descriptor: ArtifactDescriptor(
             role: .input,
             kind: .other,
             format: .json
         ),
-        digest: try SHA256ContentDigester().digest(data: certificateData),
-        byteCount: UInt64(certificateData.count)
+        runID: "run-pddl",
+        producer: nil,
+        mode: .replaceable
     )
     let ledgerURL = root.appending(path: ".xcircuite/runs/run-pddl/ledger.json")
-    try XcircuiteRunLedgerTamper.append(
-        [certificateReference, certificateReference],
+    try appendSymbolicPlannerArtifactBindings(
+        [certificateBinding],
         to: ledgerURL
     )
 
@@ -587,16 +591,15 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
     let proofPath = ".xcircuite/runs/run-pddl/planning/symbolic-planner/solver-proof.txt"
     _ = try await workspaceStore.persistArtifact(
         content: Data("valid-proof\n".utf8),
-        id: try ArtifactID(
-            rawValue: XcircuitePlanningArtifactStore.symbolicPlannerSolverProofArtifactID
-        ),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: proofPath),
+        logicalID: XcircuitePlanningArtifactStore.symbolicPlannerSolverProofArtifactID,
+        relativePath: try symbolicPlannerArtifactRelativePath(proofPath),
+        descriptor: ArtifactDescriptor(
             role: .output,
             kind: .other,
             format: .text
         ),
         runID: "run-pddl",
+        producer: nil,
         mode: .replaceable
     )
     try "tampered-proof\n".write(
@@ -677,7 +680,7 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
     let proofArtifact = try #require(manifest.artifacts.first {
         $0.artifactID == XcircuitePlanningArtifactStore.symbolicPlannerSolverProofArtifactID
     })
-    #expect(proofArtifact.path == proofPath)
+    #expect(try proofArtifact.requireLocalRelativePath().stringValue == proofPath)
     #expect(result.proofValidation?.proofArtifact == proofArtifact)
     let persistedValidation = try await workspaceStore.readJSON(
         XcircuiteSymbolicPlannerProofValidation.self,
@@ -712,16 +715,15 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
     let explicitProofPath = ".xcircuite/runs/run-pddl/planning/symbolic-planner/solver-proof-copy.txt"
     _ = try await workspaceStore.persistArtifact(
         content: Data("valid-proof\n".utf8),
-        id: try ArtifactID(
-            rawValue: XcircuitePlanningArtifactStore.symbolicPlannerSolverProofArtifactID
-        ),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: manifestProofPath),
+        logicalID: XcircuitePlanningArtifactStore.symbolicPlannerSolverProofArtifactID,
+        relativePath: try symbolicPlannerArtifactRelativePath(manifestProofPath),
+        descriptor: ArtifactDescriptor(
             role: .output,
             kind: .other,
             format: .text
         ),
         runID: "run-pddl",
+        producer: nil,
         mode: .replaceable
     )
     try await workspaceStore.writeWorkspaceText("valid-proof\n", to: explicitProofPath)

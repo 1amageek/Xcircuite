@@ -20,14 +20,14 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
     func envelopeReference(
         summary: PEXRunSummaryReport,
         summaryArtifactID: String,
-        stageArtifacts: [ArtifactReference],
+        stageArtifacts: [FlowArtifactBinding],
         gateStatus: FlowGateStatus,
         diagnostics: [FlowDiagnostic],
         stageID: String,
         toolID: String,
         producer: ProducerIdentity,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         guard let summaryArtifact = stageArtifacts.first(where: { $0.artifactID == summaryArtifactID }) else {
             throw XcircuiteRuntimeError.artifactReferenceNotFound(stageID: stageID)
         }
@@ -80,7 +80,7 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
             artifactID: artifactID,
             role: "pex-summary",
             stageID: stageID,
-            reference: summaryArtifact,
+            binding: summaryArtifact,
             producer: FlowArtifactProducer(identity: producer),
             dependencies: dependencies(from: stageArtifacts, excluding: summaryArtifact),
             evaluationSpec: FlowEvaluationSpec(
@@ -1045,8 +1045,8 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
     }
 
     private func dependencies(
-        from artifacts: [ArtifactReference],
-        excluding summaryArtifact: ArtifactReference
+        from artifacts: [FlowArtifactBinding],
+        excluding summaryArtifact: FlowArtifactBinding
     ) -> [FlowArtifactDependency] {
         artifacts
             .filter { $0.path != summaryArtifact.path }

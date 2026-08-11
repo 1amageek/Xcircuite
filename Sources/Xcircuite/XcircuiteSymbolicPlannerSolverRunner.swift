@@ -10,14 +10,12 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        artifactStore: XcircuitePlanningArtifactStore
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
         self.artifactReferenceResolver = XcircuiteSymbolicPlannerArtifactReferenceResolver(
-            workspaceStore: workspaceStore,
-            artifactVerifier: artifactVerifier
+            workspaceStore: workspaceStore
         )
     }
 
@@ -126,10 +124,10 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
             standardError: processOutcome.standardError,
             solverPlanText: solverPlan?.text
         )
-        var solverPlanArtifact: ArtifactReference?
+        var solverPlanArtifact: FlowArtifactBinding?
         var importResult: XcircuiteSymbolicPlannerPlanImportResult?
         var planReplayValidation: XcircuiteSymbolicPlannerPlanReplayValidation?
-        var planReplayValidationArtifact: ArtifactReference?
+        var planReplayValidationArtifact: FlowArtifactBinding?
 
         if processOutcome.exitCode == 0,
            !processOutcome.didTimeout,
@@ -256,11 +254,11 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
 
     private func replayValidation(
         importResult: XcircuiteSymbolicPlannerPlanImportResult,
-        pddlExportArtifact: ArtifactReference
+        pddlExportArtifact: FlowArtifactBinding
     ) async throws -> XcircuiteSymbolicPlannerPlanReplayValidation {
         let pddlExport = try await workspaceStore.readJSON(
             XcircuiteSymbolicPlannerPDDLExport.self,
-            from: pddlExportArtifact.path
+            from: pddlExportArtifact
         )
         return XcircuiteSymbolicPlannerPlanReplayValidator().validate(
             candidatePlan: importResult.candidatePlan,
@@ -475,11 +473,11 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
     }
 
     private func protectedSolverInputArtifacts(
-        domainArtifact: ArtifactReference,
+        domainArtifact: FlowArtifactBinding,
         domainURL: URL,
-        problemArtifact: ArtifactReference,
+        problemArtifact: FlowArtifactBinding,
         problemURL: URL,
-        pddlExportArtifact: ArtifactReference?,
+        pddlExportArtifact: FlowArtifactBinding?,
         pddlExportURL: URL?
     ) -> [ProtectedSolverInputArtifact] {
         var artifacts = [
@@ -521,7 +519,7 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
         request: XcircuiteSymbolicPlannerSolverRequest,
         manifest: FlowRunManifest,
         projectRoot: URL
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         if request.importCandidatePlan || request.pddlExportPath != nil || request.pddlExportArtifactID != nil {
             return try await artifactReference(
                 explicitPath: request.pddlExportPath,
@@ -544,7 +542,7 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
         runID: String,
         projectRoot: URL,
         format: ArtifactFormat
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         if let explicitPath {
             return try await artifactReferenceResolver.projectArtifactReference(
                 path: explicitPath,

@@ -47,9 +47,9 @@ struct XcircuiteSymbolicPlannerPlanImporterTests {
         #expect(result.importedActionCount == 1)
         #expect(result.solverPlanArtifact.artifactID == XcircuitePlanningArtifactStore.symbolicPlannerSolverPlanArtifactID)
         #expect(result.candidatePlanArtifact.artifactID == XcircuitePlanningArtifactStore.candidatePlanArtifactID)
-        #expect(result.solverPlanArtifact.locator.role == .output)
-        #expect(result.pddlExportArtifact.locator.role == .output)
-        #expect(result.candidatePlanArtifact.locator.role == .output)
+        #expect(result.solverPlanArtifact.role == .output)
+        #expect(result.pddlExportArtifact.role == .output)
+        #expect(result.candidatePlanArtifact.role == .output)
         #expect(result.candidatePlan.planID == "run-pddl-problem-external-symbolic-plan-1")
         #expect(result.candidatePlan.strategy == "external-symbolic-planner-pddl-import")
         #expect(result.candidatePlan.executionReadiness == "ready")
@@ -75,7 +75,7 @@ struct XcircuiteSymbolicPlannerPlanImporterTests {
         )
         let verification = try await store.readJSON(
             XcircuitePlanVerification.self,
-            from: verifierResult.planVerificationArtifact.path
+            from: verifierResult.planVerificationArtifact
         )
         #expect(verification.stepResults.map(\.status) == ["preflight-passed"])
         #expect(verification.goalCoverageStatus == "covered")
@@ -152,7 +152,7 @@ struct XcircuiteSymbolicPlannerPlanImporterTests {
         let pddlExport = try #require(manifest.artifacts.first {
             $0.artifactID == XcircuitePlanningArtifactStore.symbolicPlannerPDDLExportArtifactID
         })
-        let pddlExportURL = try pddlExport.locator.location.resolvedFileURL(relativeTo: root)
+        let pddlExportURL = root.appending(path: try pddlExport.requireLocalRelativePath().stringValue)
         let handle = try FileHandle(forWritingTo: pddlExportURL)
         defer {
             do {
@@ -292,16 +292,17 @@ struct XcircuiteSymbolicPlannerPlanImporterTests {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         _ = try await store.persistArtifact(
             content: encoder.encode(makeActionDomainSnapshot(runID: runID)),
-            id: ArtifactID(rawValue: XcircuitePlanningArtifactStore.actionDomainArtifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: ".xcircuite/runs/\(runID)/planning/action-domain-snapshot.json"
-                ),
+            logicalID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "runs", runID, "planning", "action-domain-snapshot.json",
+            ]),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .other,
                 format: .json
             ),
             runID: runID,
+            producer: nil,
             mode: .replaceable
         )
     }
@@ -406,7 +407,12 @@ struct XcircuiteSymbolicPlannerPlanImporterTests {
                             effects: ["drc-width-fixed"],
                             producedArtifacts: ["drc-summary"],
                             verificationGates: ["native-drc"],
-                            reversible: true
+                            reversible: true,
+                            readinessState: .behaviorallyVerified,
+                            registrationKind: .mutation,
+                            handlerVersion: "drc-repair-v1",
+                            handlerIdentity: "xcircuite.drc.repair-width",
+                            candidateMutationExecutable: true
                         ),
                     ]
                 ),

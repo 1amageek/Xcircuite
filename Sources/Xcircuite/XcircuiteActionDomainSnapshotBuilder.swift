@@ -7,7 +7,11 @@ import PEXEngine
 import DesignFlowKernel
 
 public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
-    public init() {}
+    private let operationRegistry: XcircuiteOperationRegistry
+
+    public init(operationRegistry: XcircuiteOperationRegistry = .empty) {
+        self.operationRegistry = operationRegistry
+    }
 
     public func snapshot(
         runID: String,
@@ -20,7 +24,7 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
         let pexDomain = try XcircuitePEXActionDomainSupplement().applying(
             to: canonicalDomain(PEXActionDomainExporter().snapshot())
         )
-        let domains = try [
+        var declarations = try [
             canonicalDomain(LayoutActionDomainExporter().snapshot()),
             canonicalDomain(DRCActionDomainExporter().snapshot()),
             canonicalDomain(LVSActionDomainExporter().snapshot()),
@@ -32,9 +36,15 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
             dftDomain(),
             physicalDesignDomain(),
             timingDomain(),
+            pdkDomain(),
+            toolQualificationDomain(),
             electricalSignoffDomain(),
             releaseDomain(),
-        ].sorted { $0.domainID < $1.domainID }
+        ]
+        declarations.append(contentsOf: candidateMutationDomains())
+        let domains = declarations
+            .map(projectRegistryState)
+            .sorted { $0.domainID < $1.domainID }
 
         return XcircuitePlanningActionDomainSnapshot(
             runID: runID,
@@ -49,12 +59,40 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
         return try JSONDecoder().decode(XcircuiteActionDomain.self, from: data)
     }
 
+    private func projectRegistryState(
+        _ domain: XcircuiteActionDomain
+    ) -> XcircuiteActionDomain {
+        let operations = domain.operations.map { declaration in
+            var operation = declaration
+            let key = XcircuiteOperationKey(
+                domainID: domain.domainID,
+                operationID: declaration.operationID
+            )
+            let readiness = operationRegistry.readiness(for: key)
+            let registration = operationRegistry.registration(for: key)
+            operation.readinessState = readiness
+            operation.registrationKind = registration?.kind
+            operation.handlerVersion = registration?.handlerVersion
+            operation.handlerIdentity = registration?.handlerIdentity
+            operation.candidateMutationExecutable = operationRegistry
+                .isCandidateMutationExecutable(key)
+            operation.maturity = operationRegistry.projectedMaturity(for: key)
+            return operation
+        }
+        return XcircuiteActionDomain(
+            domainID: domain.domainID,
+            ownerPackages: domain.ownerPackages,
+            operations: operations
+        )
+    }
+
     private func logicDesignDomain() -> XcircuiteActionDomain {
         domain(
             id: "logic-design",
             owner: "LogicDesign",
             operations: [
                 operation("logic.elaborate", artifacts: ["logic-design", "logic-elaboration-result"]),
+                operation("logic.power-intent", artifacts: ["logic-design", "power-intent-result"]),
             ]
         )
     }
@@ -68,6 +106,7 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
                 operation("logic.synthesize", artifacts: ["mapped-design", "logic-synthesis-result"]),
                 operation("logic.simulate", artifacts: ["logic-waveform", "logic-simulation-report"]),
                 operation("logic.equivalence", artifacts: ["logic-equivalence-evidence"]),
+                operation("logic.evidence-validation", artifacts: ["logic-evidence-validation"]),
             ]
         )
     }
@@ -93,6 +132,7 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
                 operation("dft.scan", artifacts: ["test-design", "scan-report"]),
                 operation("dft.atpg", artifacts: ["test-patterns", "fault-coverage-report"]),
                 operation("dft.bist", artifacts: ["bist-report"]),
+                operation("dft.oracle-correlation", artifacts: ["dft-oracle-correlation"]),
             ]
         )
     }
@@ -111,6 +151,7 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
                 operation("physical.eco", artifacts: ["physical-design-diff", "physical-report"]),
                 operation("physical.antenna", artifacts: ["antenna-report"]),
                 operation("physical.dfm", artifacts: ["density-fill-report"]),
+                operation("physical.review", artifacts: ["physical-review-report"]),
             ]
         )
     }
@@ -126,14 +167,43 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
         )
     }
 
+    private func pdkDomain() -> XcircuiteActionDomain {
+        domain(
+            id: "pdk",
+            owner: "PDKKit",
+            operations: [
+                operation("pdk.discover", artifacts: ["pdk-discovery-result"]),
+                operation("pdk.validate", artifacts: ["pdk-validation-result"]),
+                operation("pdk.validate-corpus", artifacts: ["pdk-corpus-validation-result"]),
+                operation("pdk.inspect-standard-view", artifacts: ["pdk-standard-view-inspection"]),
+                operation("pdk.inspect-rule-deck", artifacts: ["pdk-rule-deck-inspection"]),
+                operation("pdk.compare-oracle", artifacts: ["pdk-oracle-comparison"]),
+            ]
+        )
+    }
+
+    private func toolQualificationDomain() -> XcircuiteActionDomain {
+        domain(
+            id: "tool-qualification",
+            owner: "ToolQualification",
+            operations: [
+                operation(
+                    "tool-qualification.process-evidence-build",
+                    artifacts: ["tool-process-qualification-evidence"]
+                ),
+            ]
+        )
+    }
+
     private func electricalSignoffDomain() -> XcircuiteActionDomain {
         domain(
             id: "electrical-signoff",
             owner: "ElectricalSignoffEngine",
             operations: [
-                operation("electrical.standard-layout-import", artifacts: ["electrical-standard-physical-snapshot"]),
-                operation("electrical.signoff", artifacts: ["electrical-signoff-report"]),
-                operation("electrical.corpus", artifacts: ["electrical-corpus-report"]),
+                operation("electrical-signoff.standard-layout-import", artifacts: ["electrical-standard-physical-snapshot"]),
+                operation("electrical-signoff", artifacts: ["electrical-signoff-report"]),
+                operation("electrical-signoff.corpus", artifacts: ["electrical-corpus-report"]),
+                operation("electrical-signoff.repair-revision", artifacts: ["electrical-repair-revision"]),
             ]
         )
     }
@@ -143,10 +213,90 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
             id: "release",
             owner: "ReleaseEngine",
             operations: [
+                operation("release.evidence-assembly", artifacts: ["release-evidence-bundle"]),
                 operation("release.authorization", artifacts: ["release-authorization-decision"]),
                 operation("release.signoff", artifacts: ["signoff-bundle"]),
                 operation("release.tapeout", artifacts: ["tapeout-release"]),
             ]
+        )
+    }
+
+    private func candidateMutationDomains() -> [XcircuiteActionDomain] {
+        var operationsByDomain: [
+            String: [XcircuiteActionDomainOperation]
+        ] = [:]
+        for registration in operationRegistry.mutationRegistrations {
+            operationsByDomain[
+                registration.registration.key.domainID,
+                default: []
+            ].append(candidateMutationOperation(
+                operationID: registration.registration.key.operationID,
+                inputSchemaID: registration.inputSchemaID,
+                requirements: registration.requiredVerification,
+                importsStageResult: false
+            ))
+        }
+        for registration in operationRegistry.stageThenImportRegistrations {
+            operationsByDomain[
+                registration.registration.key.domainID,
+                default: []
+            ].append(candidateMutationOperation(
+                operationID: registration.registration.key.operationID,
+                inputSchemaID: registration.inputSchemaID,
+                requirements: registration.requiredVerification,
+                importsStageResult: true
+            ))
+        }
+        return operationsByDomain.map { domainID, operations in
+            XcircuiteActionDomain(
+                domainID: domainID,
+                ownerPackages: ["DesignDatabase", "Xcircuite"],
+                operations: operations.sorted {
+                    $0.operationID < $1.operationID
+                }
+            )
+        }.sorted { $0.domainID < $1.domainID }
+    }
+
+    private func candidateMutationOperation(
+        operationID: String,
+        inputSchemaID: String,
+        requirements: [XcircuiteVerificationRequirement],
+        importsStageResult: Bool
+    ) -> XcircuiteActionDomainOperation {
+        XcircuiteActionDomainOperation(
+            operationID: operationID,
+            maturity: .planned,
+            inputRefs: [inputSchemaID],
+            preconditions: [
+                "exact-edit-scope",
+                "typed-mutation-input",
+                "content-identity-verified",
+            ],
+            effects: importsStageResult
+                ? [
+                    "stage-result-imported",
+                    "candidate-revision-created",
+                    "protected-reference-unchanged",
+                ]
+                : [
+                    "candidate-revision-created",
+                    "protected-reference-unchanged",
+                ],
+            producedArtifacts: importsStageResult
+                ? [
+                    "flow-stage-result",
+                    "design-mutation-plan",
+                    "design-commit-receipt",
+                    "candidate-revision",
+                ]
+                : [
+                    "design-mutation-plan",
+                    "design-commit-receipt",
+                    "candidate-revision",
+                ],
+            verificationGates: requirements.map(\.requirementID).sorted(),
+            reversible: true
         )
     }
 
@@ -164,7 +314,7 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
     ) -> XcircuiteActionDomainOperation {
         XcircuiteActionDomainOperation(
             operationID: id,
-            maturity: .implemented,
+            maturity: .planned,
             inputRefs: ["artifact-reference", "execution-provenance"],
             preconditions: ["input-artifact-integrity", "tool-qualification"],
             effects: ["persist-stage-result"],

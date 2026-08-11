@@ -100,8 +100,8 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
     private func makeAudit(
         reports: [XcircuiteGeneratedLayoutFailureLadderReport],
         policy: XcircuiteGeneratedLayoutFailureLadderCoverageAuditPolicy,
-        policyArtifact: ArtifactReference?,
-        auditArtifact: ArtifactReference?
+        policyArtifact: FlowArtifactBinding?,
+        auditArtifact: FlowArtifactBinding?
     ) -> XcircuiteGeneratedLayoutFailureLadderCoverageAudit {
         let reportCases = reports.map(reportCase).sorted { left, right in
             if left.firstFailingFamily?.rawValue != right.firstFailingFamily?.rawValue {

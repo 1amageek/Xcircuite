@@ -311,10 +311,9 @@ private extension XcircuiteFlowStageExecutorSpec {
                     stageID: spec.stageID,
                     field: "geometricXOR.qualificationInput"
                 )
-                guard geometricXOR.reportOutput.location.storage == .workspaceRelative,
-                      geometricXOR.reportOutput.role == .output,
-                      geometricXOR.reportOutput.kind == .report,
-                      geometricXOR.reportOutput.format == .json else {
+                guard geometricXOR.reportOutput.descriptor.role == .output,
+                      geometricXOR.reportOutput.descriptor.kind == .report,
+                      geometricXOR.reportOutput.descriptor.format == .json else {
                     throw XcircuiteFlowRuntimeSpecError.invalidExecutorConfiguration(
                         stageID: spec.stageID,
                         reason: "geometricXOR.reportOutput must be a workspace-relative output report in JSON format"
@@ -713,13 +712,19 @@ private extension XcircuiteFlowStageExecutorSpec {
     }
 
     func validateQualificationRecord(
-        _ record: ArtifactReference?,
+        _ record: FlowArtifactBinding?,
         stageID: String
     ) throws {
         guard let record else { return }
         guard record.format == .json,
-              record.locator.location.storage == .workspaceRelative,
               record.producer != nil else {
+            throw XcircuiteFlowRuntimeSpecError.invalidQualificationRecord(
+                toolID: stageID,
+                reason: "record must be a producer-bound workspace-relative JSON artifact"
+            )
+        }
+        guard case .local(_, let rootID, _) = record.availability,
+              rootID == XcircuiteWorkspaceStore.workspaceArtifactRootID else {
             throw XcircuiteFlowRuntimeSpecError.invalidQualificationRecord(
                 toolID: stageID,
                 reason: "record must be a producer-bound workspace-relative JSON artifact"

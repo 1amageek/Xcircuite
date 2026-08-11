@@ -856,18 +856,15 @@ at least one `ToolEvidence` with:
 
 ```json
 {
+  "evidenceID": "corpus-evidence",
   "kind": "corpus",
   "artifact": {
-    "id": "corpus-result",
-    "locator": {
-      "location": { "storage": "workspaceRelative", "value": "qualification/corpus.json" },
+    "id": "<canonical ArtifactID encoding>",
+    "descriptor": {
       "role": "output",
       "kind": "evidence",
       "format": "json"
-    },
-    "digest": { "algorithm": "sha256", "hexadecimalValue": "<64 lowercase hexadecimal characters>" },
-    "byteCount": 1,
-    "producer": { "kind": "engine", "identifier": "qualification-runner", "version": "1" }
+    }
   },
   "checkedAt": "<ISO 8601 timestamp>"
 }
@@ -875,7 +872,10 @@ at least one `ToolEvidence` with:
 
 The referenced bytes must decode canonically as a passing
 `ToolCorpusQualificationResult` for the selected tool and must carry the same
-issuer and timestamp. A structurally valid reference alone is insufficient.
+issuer and timestamp. Its exact `FlowArtifactBinding` supplies availability and
+producer identity in the retained run ledger; neither location nor producer is
+part of the content-only `ArtifactReference`. A structurally valid reference
+alone is insufficient.
 
 Otherwise the flow blocks at the `tool-trust` gate and writes the rejected
 decision to:

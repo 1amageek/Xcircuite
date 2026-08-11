@@ -6,17 +6,17 @@ public struct XcircuiteSymbolicPlannerProofValidation: Codable, Sendable, Hashab
     public var status: String
     public var runID: String
     public var toolID: String
-    public var proofArtifact: ArtifactReference
-    public var domainArtifact: ArtifactReference?
-    public var problemArtifact: ArtifactReference?
-    public var pddlExportArtifact: ArtifactReference?
-    public var solverPlanArtifact: ArtifactReference?
+    public var proofArtifact: FlowArtifactBinding
+    public var domainArtifact: FlowArtifactBinding?
+    public var problemArtifact: FlowArtifactBinding?
+    public var pddlExportArtifact: FlowArtifactBinding?
+    public var solverPlanArtifact: FlowArtifactBinding?
     public var proofCheckerExecutablePath: String
     public var proofCheckerArguments: [String]
     public var proofCheckerTimeoutSeconds: Double
     public var workingDirectoryPath: String
-    public var standardOutputArtifact: ArtifactReference?
-    public var standardErrorArtifact: ArtifactReference?
+    public var standardOutputArtifact: FlowArtifactBinding?
+    public var standardErrorArtifact: FlowArtifactBinding?
     public var exitCode: Int32?
     public var didTimeout: Bool
     public var didCancel: Bool
@@ -29,17 +29,17 @@ public struct XcircuiteSymbolicPlannerProofValidation: Codable, Sendable, Hashab
         status: String,
         runID: String,
         toolID: String,
-        proofArtifact: ArtifactReference,
-        domainArtifact: ArtifactReference? = nil,
-        problemArtifact: ArtifactReference? = nil,
-        pddlExportArtifact: ArtifactReference? = nil,
-        solverPlanArtifact: ArtifactReference? = nil,
+        proofArtifact: FlowArtifactBinding,
+        domainArtifact: FlowArtifactBinding? = nil,
+        problemArtifact: FlowArtifactBinding? = nil,
+        pddlExportArtifact: FlowArtifactBinding? = nil,
+        solverPlanArtifact: FlowArtifactBinding? = nil,
         proofCheckerExecutablePath: String,
         proofCheckerArguments: [String],
         proofCheckerTimeoutSeconds: Double,
         workingDirectoryPath: String,
-        standardOutputArtifact: ArtifactReference? = nil,
-        standardErrorArtifact: ArtifactReference? = nil,
+        standardOutputArtifact: FlowArtifactBinding? = nil,
+        standardErrorArtifact: FlowArtifactBinding? = nil,
         exitCode: Int32?,
         didTimeout: Bool,
         didCancel: Bool,

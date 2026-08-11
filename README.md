@@ -5,17 +5,35 @@
 `XcircuiteWorkspaceStore` is the concrete filesystem boundary for the
 project-local `.xcircuite` directory. Each actor instance is bound to exactly
 one normalized project root; protocol calls carrying another root fail with a
-typed error. Persisted `ArtifactReference` locations use project-relative
-`.xcircuite/...` paths, while DesignFlowKernel remains unaware of the concrete
-directory. The store rejects traversal, absolute artifact locations, workspace
-symlinks and intermediate symlink escapes. Immutable artifacts and revisioned
-run-ledger compare-and-swap updates are serialized by an atomic file lock.
+typed error. `ArtifactReference` is a location-independent content identity;
+`FlowArtifactBinding` carries the exact `ArtifactAvailability` used to resolve
+project-relative `.xcircuite/...` paths. DesignFlowKernel remains unaware of the
+concrete directory. The store rejects traversal, absolute artifact locations,
+workspace symlinks and intermediate symlink escapes. Immutable artifacts and
+revisioned run-ledger compare-and-swap updates are serialized by an atomic file lock.
 Flow lifecycle and approval semantics remain in `DesignFlowKernel`.
 Routine lifecycle reads load validated ledger metadata without forcing a
 whole-run artifact scan. Resume, approval authentication, release
 authorization, and explicit audit paths use `loadAttestedRunLedger(runID:)`,
 which first recovers pending transactions and then verifies canonical
 projections, decision projections, and every retained artifact.
+
+`.xcircuite` does not store DesignDatabase revision pages, semantic indexes,
+transaction state, WAL records, checkpoints, or recovery metadata. It stores
+workspace composition, availability, run evidence, actions, approvals, and
+resume metadata. Project-manifest schema version 4 persists a canonical,
+secret-free DesignDatabase mount configuration. `XcircuiteWorkspaceRuntime`
+resolves an immutable host provider registry, opens required mounts through
+`DesignDatabaseRuntime`, preserves optional-mount failures as typed resolution
+evidence, and returns an owning `XcircuiteWorkspaceSession`. The first host profile,
+`XcircuiteManagedLocalSQLiteContainerProvider`, constructs managed-local SQLite only
+through the fixed framework's public `DBContainer.sqlite` API. It keeps framework
+security enabled and admits the dedicated DesignDatabaseRuntime storage role; caller
+authorization remains the separate typed grant/subject-scope policy checked by
+DesignDatabaseRuntime. Partial-open and session-shutdown cleanup failures retain the
+exact provider-profile identity and underlying close reason through Runtime errors and
+database-bound CLI diagnostics. Exact dependency-graph
+resolution, effective-grant evidence, and ledger binding remain P0 work.
 
 Terminal run evidence is immutable. Human-review and planning work performed
 after completion is retained as action-owned artifacts: content is prepared
@@ -43,6 +61,218 @@ before `PDKKit` validates the typed result.
 CircuiteFoundation's open `ArtifactRole` token. Package discovery therefore
 shares the same validated semantic role contract as every persisted
 `ArtifactReference`; raw strings are not a parallel artifact schema.
+
+## Target DesignDatabase workspace composition
+
+An Xcircuite project is a workspace, not a DesignDatabase. A workspace can
+mount multiple independently owned databases and immutable artifact providers.
+Every mutating child operation names exactly one writable target database and
+one exact base revision. Other mounts are used to open exact read-only dependency
+snapshots for that operation.
+
+```mermaid
+flowchart LR
+  Workspace["Xcircuite workspace"]
+  Workspace --> Mounts["Mount catalog and availability"]
+  Workspace --> Ledger["Run / action / approval ledger"]
+  Workspace --> Target["One writable target database"]
+  Workspace --> Dependencies["Exact read-only dependencies"]
+  Target --> Candidate["Candidate revision"]
+  Dependencies --> Lock["Canonical direct dependency lock"]
+  Lock --> Candidate
+  Candidate --> Evidence["Diff / receipt / verification evidence"]
+  Evidence --> Ledger
+```
+
+| Layer | Owns | Does not own |
+|---|---|---|
+| Xcircuite workspace | mount aliases, provider-profile references, logical availability references, command admission, run ledger | credential material, live sessions, design pages, semantic indexes, revision identity, database recovery |
+| Xcircuite host provider | runtime-only credential resolution and destruction, composition from a provider profile to the fixed framework public `Database` facade, and a ready container/session | persisted credentials, canonical identity, DesignDatabase semantics, direct `storage-kit` access |
+| DesignDatabase | one independent revision/permission/retention authority, exact dependency lock, candidate commits, named-reference CAS | multi-database orchestration, workspace paths, credentials, release policy |
+| Domain package and adapter | domain semantics, canonical facet schema, validation, projection contribution | generic storage, workspace composition |
+| ReleaseEngine | immutable multi-database release bundle and release-authorization policy | mutable design state or general candidate approval |
+
+Each `DesignDatabaseRuntimeProvider` owns the framework containers it opens. The
+workspace session owns those providers and mounted handles; shutdown closes providers
+in reverse profile-open order, and Runtime drains their handles and exact snapshots
+before closing each container. Required-mount partial-open failures use the same reverse
+cleanup and report failed profile cleanup as typed error data. Page/operation draining,
+cleanup persistence in the run ledger, and provider qualification remain required before
+the complete target lifetime contract is satisfied.
+
+Xcircuite constructs the Runtime registration bundle exactly once from immutable schema
+integration contributions; callers cannot inject a completed bundle into
+`XcircuiteWorkspaceRuntime`. The bundle contains nine canonical domain contributions and
+one compatibility-only OpenDB identity-binding contribution. Compatibility state never
+replaces canonical domain state and is not exposed to the planner as a canonical mutation.
+The executable mutation registry is built separately from the nine canonical contributions
+and currently projects eleven concrete single-facet mutation handlers. An immutable
+schema-and-facet compiler-factory registry selects the real domain compiler without a
+hard-coded facet switch in the canonical builder; the three Logic facets now use the
+object-aware Logic compiler v3, while facets whose object mapping has not migrated remain
+on the bounded canonical paged-import compiler.
+A database-bound candidate plan carries one exact mutation-input `FlowArtifactBinding`
+and an explicit payload budget. The canonical paged-import compiler reads that artifact
+through an injected bounded reader and verifies its content identity. The candidate
+executor opens and validates the exact base snapshot once, lends it to the selected
+mutation compiler or stage-import planner for the duration of compilation, and closes it
+on both success and failure. Compilers may query that exact snapshot but cannot select a
+different revision, retain it beyond the call, or own its close. This permits domain-aware
+compilers such as Logic to preserve stable object identities in one single-facet
+`DesignMutationPlan`. Domain adapters remain responsible for decoding, exact-before-state
+revalidation, and semantic validation before atomic candidate publication. The executor
+returns the complete mutation plan together with the commit execution instead of
+discarding the plan after submission. Before accepting either the initial submit result
+or a reconciled status result, it rebinds the outcome to the handle's exact database and
+authorization-subject scope, the submitted operation and request digest, and the plan's
+base revision, schema, dependency root, and semantic graph. A foreign receipt or unknown
+outcome fails typed and is never persisted. `XcircuiteCandidateMutationExecutionStore`
+independently validates the detached plan/receipt linkage, including the schema digest,
+then requires a committed result to carry the bounded `DesignRevisionDiff` returned by
+`DesignDatabaseHandle` for the exact base/candidate pair. It persists the mutation plan,
+commit execution, and revision diff as separate immutable artifacts for verification,
+human review, and lineage assembly. Rejected or unresolved outcomes cannot publish a
+revision diff. If diff retrieval fails after a successful commit, the typed error retains
+the exact committed operation, request digest, and candidate revision so callers do not
+misclassify the durable commit outcome.
+
+Stage-then-import execution accepts only a non-decodable
+`XcircuiteVerifiedImportStageResult` capability issued by the workspace resolver.
+Its retained evidence pairs the unique succeeded result binding from one exact,
+terminal source run with its decoded value and source-run identity. The resolver
+verifies terminality, result identity, exact local result location, content bytes,
+aggregate edit budget, and every referenced artifact against that source run. The
+execution store replays those checks and persists a candidate-local typed bridge
+artifact as the candidate action input. Agent-loop lineage schema version 7 retains
+the bridge, source run, exact stage result, and referenced artifacts. The lineage
+auditor re-opens the immutable source manifest, recomputes the location-independent
+source-evidence digest, and requires all exact content identities in release
+retention. Regular mutation lineages reject import-stage evidence.
+
+Database-bound candidate verification is dispatched only through
+`XcircuiteFlowRunning`, which `XcircuiteFlowRuntime` implements. The dispatcher
+re-reads the persisted commit execution, requires a committed candidate, matches
+typed verification requirements to the same immutable operation registry, and
+requires exact candidate/graph-bound stage inputs. Each retained stage result must
+carry a content-addressed `FlowCandidateStageAttestation`; the extractor checks its
+run, candidate revision, semantic graph, commit receipt, exact input sequence, canonical-result
+logical ID, output set, status, and evidence type before building
+`FlowCandidateEvidenceBinding`. `XcircuiteVerificationEvidenceStore` validates the
+commit-execution reference and retains that binding as a separate immutable artifact;
+it does not own or duplicate `FlowRunResult` lifecycle.
+
+The database-backed numeric-repair fixture now covers both common-verification outcomes:
+one candidate uses an independently persisted matching layout netlist and requires exact
+CoreSpice/LVS evidence binding, while another uses an independently persisted mismatched
+layout netlist and requires a typed failed-flow rejection artifact. These fixture bodies
+execute behaviorally together with the missing-parameter terminalization path. The
+accepted path publishes an exact candidate while leaving `main` unchanged; the rejected
+path retains a typed common-verification failure.
+
+```mermaid
+flowchart LR
+  Commit["Candidate commit receipt"] --> Dispatch["FlowRuntime verification dispatcher"]
+  Dispatch --> Context["Exact candidate context artifact"]
+  Context --> Consume["Executor input-consumption check"]
+  Consume --> Attestation["Typed stage attestations"]
+  Attestation --> Evidence["Exact candidate evidence binding"]
+  Evidence --> Policy["DesignFlowKernel decision / authorization"]
+  Policy --> CAS["Xcircuite grant check and reference CAS"]
+  CAS --> Ledger["Promotion ledger record"]
+```
+
+The common dispatcher and generic attestation extractor are implemented.
+`FlowRunPlan` persists generic per-stage input bindings, and Xcircuite decorates runtime
+executors to emit an attestation only after a stage-specific input-consumption receipt
+matches the exact context and the current typed execution-attempt ID. Candidate
+verification-context schema version 2 distinguishes an already materialized exact
+artifact identity from a prior-stage output selector. A selector must name a concrete
+artifact logical ID and a preceding stage; the runtime resolves it only from a retained,
+succeeded stage result, verifies the selected content, and records the resulting exact
+identity in the consumption receipt and attestation. The dispatcher independently
+replays the same selection against the completed run before accepting the evidence.
+DRC, LVS, PEX,
+and CoreSpice simulation now validate their
+resolved engine inputs through this contract. The remaining production executors and
+installed-tool qualification still keep production readiness blocked; no legacy direct
+verification path is used as a fallback. The required behavioral corpus fixtures route
+every verification family through this same runtime and attestation boundary.
+DesignFlowKernel
+issues policy authorization only;
+`XcircuiteCandidatePromotionExecutor` remains the owner of provider-grant validation,
+reference CAS, outcome reconciliation, and ledger persistence. It requires both
+`promoteReference` and caller-owned outcome-inspection authority before issuing the CAS,
+validates every returned operation/request binding, reconciles unknown outcomes without
+reissuing the mutation, and persists the initial plus final status as one immutable
+promotion record through the workspace store. DesignFlowKernel decisions and
+authorizations bind the retained exact design-diff identity and are retained separately by
+`XcircuiteCandidatePromotionPolicyArtifactStore`, while validated
+`ReleaseExactBundle` values produced by
+`DefaultReleaseExactBundleBuilder` are retained without changing ReleaseEngine
+inventory or policy by `XcircuiteReleaseExactBundleStore`.
+`DefaultXcircuiteAgentLoopLineageAssembler`
+resolves the concrete operation registration and joins these owner-issued values and
+bindings into one validator-checked, content-addressed lineage artifact; it does not
+execute mutations, verification, policy, CAS, or release authorization.
+`XcircuiteAgentLoopLineageStore` verifies every referenced artifact before publication.
+References not already retained by the target run are copied into an immutable
+run-local availability as inputs of an explicit capture action; the lineage artifact is
+then retained as the output of a separate lineage action. This preserves content identity
+while keeping produced outputs and captured external inputs as distinct ownership roles.
+
+Hosts update the persisted mount catalog through
+`upsertDatabaseMount(_:)`, `removeDatabaseMount(_:)`, or
+`replaceDatabaseMounts(_:)`. Each operation re-reads and validates the current
+manifest while holding the cross-process workspace lock, changes only the mount
+field, and atomically replaces the manifest. There is no public whole-manifest
+save operation that can overwrite independently committed run, artifact, or
+identity updates.
+
+Mount aliases are local conveniences and never enter canonical design state.
+The candidate manifest stores the exact direct dependency set by database and
+revision or by location-independent artifact content identity. `latest`,
+workspace paths, credentials, and mutable mount names are prohibited as
+canonical dependency selectors. There is no cross-database transaction or
+distributed named-reference CAS.
+
+Xcircuite emits two different graph artifacts. The semantic dependency graph contains
+only exact targets, roles, schema/feature constraints, interface digests, and immutable
+retention-contract identities; its digest is stable across provider/location changes.
+Separate resolution evidence records mounts, providers, effective authorization grants,
+opaque non-secret authorization subject-scope IDs, exact revisions consumed per mount,
+bounded artifact access/close receipts, interface-verifier receipts,
+retention-authority receipts, budgets, and provenance. Resolution-evidence schema version
+4 derives aggregate artifact byte, page, work-unit, and elapsed-time accounting from the
+retained access receipts and rejects accounting that exceeds the one-resolution budget.
+The workspace resolver traverses
+exact direct locks recursively, rejects cycles, missing mounts, schema/capability
+mismatches, budget overruns, lock-root tamper, and stored semantic-digest mismatch. Domain
+interface semantics and retention authority remain injected protocols; the resolver
+records their exact receipts but does not own either policy. Resolution evidence is
+auditable input evidence but never revision or release semantic identity.
+
+Database operations are identified by database + stable authenticated subject scope +
+local operation ID. Xcircuite records the complete returned reference. A mutation request
+cannot choose a scope, same local IDs across scopes do not collide or disclose, and
+caller-owned commit/reference/retention status requires the exact scope plus
+outcome-inspection authority.
+
+One database is the correct unit when logical, physical, parasitic, timing, DFT,
+photonic, optical-mode/material, or release-coupled multi-physics facets must
+preserve one atomic design invariant and release lifecycle.
+Separate databases are used when ownership, permissions, release cadence, or
+retention authority are independent, such as a PDK, reusable IP, standard-cell
+library, child block, package assembly, or top-level integration design.
+
+Retention policy remains in Xcircuite/ReleaseEngine, while DesignDatabase executes
+operation-identified retain and exact revision+claim-generation release transitions.
+Claim IDs are never reused, unknown outcomes are reconciled before policy advances, and
+release does not directly delete a revision.
+
+Numeric loops and late ECO workflows may orchestrate several databases, but
+each mutating iteration is a separately receipted single-database child
+operation. A parent update that consumes a changed child must explicitly repin
+the child's new exact revision before producing another candidate.
 
 ## License
 
@@ -323,6 +553,82 @@ execution provenance, and stage gates are required. The
 provided by fixture or blocked-stage tests, so local smoke execution cannot be
 reported as production-ready.
 
+Operation readiness is derived from the executable registry and verified retained
+evidence. Callers cannot promote an operation by supplying operation-key sets.
+`XcircuiteOperationReadinessEvidenceVerifier` re-reads the behavioral execution
+artifact and every supporting artifact, verifies byte count and content digest,
+and binds the result to the exact handler identity and version before the immutable
+registry can project `behaviorallyVerified`. `productionQualified` additionally
+requires a replayed canonical `ToolQualificationRecord` whose capability matches
+the operation and whose process qualification is current and production eligible.
+
+```mermaid
+flowchart LR
+  Registration["Concrete registration\nhandler + version"] --> Behavioral["Behavior execution artifact"]
+  Behavioral --> Integrity["Bounded byte and digest verification"]
+  Integrity --> Registry["Immutable operation registry"]
+  Qualification["ToolQualification record\nPDK + independent oracle"] --> Registry
+  Registry --> Projection["declared / registered / behaviorallyVerified / productionQualified / blocked"]
+```
+
+Agent-loop lineage schema version 7 retains the exact base-to-candidate
+`DesignRevisionDiff` alongside the mutation plan and commit receipt, separates
+qualification records from their supporting corpus, health, identity, and oracle
+artifacts, and retains exact dependency content plus interface/retention verification
+artifacts. A stage-then-import lineage additionally retains a candidate-local bridge
+to one exact terminal source run, its succeeded stage result, and every referenced
+artifact, while a regular mutation rejects that edge. The lineage auditor reconstructs
+and re-hashes the direct dependency lock and transitive semantic graph, matches every
+edge to resolution evidence,
+re-reads the typed diff artifact, requires its revision pair to match the committed
+candidate, requires release content to retain it, replays ToolQualification validation,
+and decodes and checks human approvals against
+the exact candidate evidence and exact retained diff binding, verifies the
+decision-bound diff content identity, and reports whether the verified lineage is only
+behavioral or is production qualified. Arbitrary JSON, a test identifier, or an
+artifact inventory cannot establish either state.
+
+The `agent-operable-design-loop` readiness milestone additionally requires one
+unambiguous audited lineage for each canonical acceptance corpus. The
+`sky130A-open-reference-v1` lineage must retain successful Logic synthesis,
+CoreSpice simulation, layout command, native DRC, LVS, PEX, STA, and electrical-signoff
+stage evidence. The `sky130A-open-reference-dft-v1` lineage must retain successful
+RTL lint, Logic synthesis and equivalence, DFT oracle correlation, physical review,
+and STA evidence. Release authorization, exact reference CAS, release content, and
+retention remain mandatory lineage edges rather than synthetic stage IDs. A missing
+corpus, more than one accepted lineage for one corpus identity, or incomplete stage
+coverage is a typed readiness error. The acceptance suite now constructs both independent
+database-bound lineages. The DFT corpus seeds coherent PDK, standard-cell-library, RTL,
+and gate facets, imports a terminal scan-insertion result through the production DFT
+import planner into `dft.design`, verifies the candidate, records human approval, performs
+provider-authorized CAS, retains the revision, builds the exact release bundle, and
+re-opens the complete lineage. Both corpus fixtures use the security-enabled managed-local
+provider and reject any public authorizer callback that inherits the Runtime's internal
+storage-administrator role. Deterministic corpus executors can establish only
+`behaviorallyVerified`; installed tools, a real PDK, and independent oracle evidence are
+still required for `productionQualified`. The combined fixture's bounded behavioral test
+executes both corpus lineages in this worktree through planning,
+registered candidate mutation, common verification, approval, provider-authorized CAS,
+exact release/retention, persisted-lineage reload, and readiness assessment. Both audited
+corpus identities clear the behavioral readiness diagnostics; this does not qualify the
+installed production toolchain.
+
+Canonical circuit and layout mutations now expose cross-facet coherence through the
+same immutable registry used by the planner and dispatcher. A circuit mutation requires
+CoreSpice plus LVS evidence, and a layout mutation requires DRC plus LVS evidence. LVS
+is not reimplemented by the candidate executor: the existing FlowRuntime stage consumes
+the exact declared inputs and emits the candidate-bound attestation used by the common
+verification dispatcher.
+
+Canonical RTL mutations similarly require both RTL lint and Logic synthesis. The
+synthesis executor resolves the request and every design, library, constraint, PDK, and
+optional power-intent prerequisite back to one exact retained availability binding,
+verifies each binding, and records that complete consumed-input sequence before the
+runtime decorator can emit candidate evidence. Equivalence remains a separate
+candidate-bound operation, but it can now attest its exact generated request, mapped
+design, and synthesis-provenance inputs through retained prior-stage selectors without
+inventing future artifact identities during planning.
+
 Engines emit raw `ObservationRecord` values. Domain-specific assessors derive
 typed assessments from those observations. `ToolQualification` independently
 verifies the retained observations and assessments before issuing a canonical
@@ -395,13 +701,50 @@ Planning commands operate directly on `.xcircuite/runs/<run-id>/planning/`
 artifacts. They provide the Agent-facing repair/improvement surface without
 introducing an Agent wrapper.
 
+`initialize-workspace` is the idempotent project lifecycle entrypoint. It creates
+or validates the canonical schema-v4 manifest before any database mount is created,
+and returns the same schema-v1 secret-free projection used by mount inspection.
+
+Database-bound commands accept `--database-host-config <path>` in the standalone
+executable. The schema-v1 host document contains one opaque authorization-subject
+scope, provider-side available grants, a project artifact-root identity, and a
+canonically ordered set of managed-local SQLite profiles with absolute storage roots.
+The composition root constructs `XcircuiteWorkspaceRuntime`, injects the same host into
+the typed commands, and closes the artifact-root owner on success and failure. Provider
+roots under `.xcircuite` are rejected, and the host document is never copied into the
+workspace manifest or canonical design state. Trusted applications may instead inject
+the same protocols directly.
+
+The standalone executable has directly completed initialization, security-enabled
+managed-local creation, identical-request replay, mount inspection, and exact reopen in
+a separate process with matching database, genesis/`main`, and schema-bundle identities.
+This smoke confirms the production composition path; it does not replace retained
+concurrency, crash, migration, or qualification evidence.
+
 | Command | Writes |
 |---|---|
+| `initialize-workspace` | Idempotently creates or validates `.xcircuite/project.json` through `XcircuiteWorkspaceStore`, then returns the canonical secret-free mount projection. It does not select a provider, create a database, or persist host authorization. |
+| `create-database` | Schema-v1 lifecycle request/response surface. An injected `XcircuiteFlowCLIDatabaseCreating` host binds the exact project root, selects the declared provider profile, creates the registration-bound database, verifies database/genesis/`main` identity, exact requested authorization, and every required capability, and only then atomically persists the secret-free mount. An unknown create outcome returns the original scoped operation and request digest without changing the manifest; a post-create mount-persistence failure reports the durable database identity and request digest for exact replay. |
+| `open-database-mount` | Read-only schema-v1 mount-open surface. An injected authenticated host opens the canonical manifest, selects one exact mount, requires the exact requested authorization and every required capability, opens the exact `main` revision retained by that workspace session, returns the complete semantic snapshot descriptor, schema, dependency lock, projection semantics, and materialization bindings, then closes snapshot and session in ownership order. It does not resolve `main` a second time. |
+| `inspect-database-mounts` | Read-only schema-v1 JSON projection of the canonical schema-v4 workspace database mounts and project identity. It does not open providers or claim availability, effective authorization, or resolved revision evidence. |
+| `resolve-database-edit-context` | Read-only schema-v1 request/response surface. An injected authenticated host resolves one exact base revision under caller-fixed edit and dependency budgets, operation identity, and timestamp. It returns a location-independent dependency graph, separate availability/authority evidence, and the exact one-database edit scope without mutating canonical state. |
+| `query-database-snapshot` | Read-only schema-v1 request/response surface. An injected authenticated host opens one exact mount and immutable revision, requires the effective read grant, forwards the bounded `DesignQueryRequest`, verifies the returned page against the snapshot, and returns its exact keyset continuation. It never resolves `main` or implicit `latest`. |
+| `serve-database` | Binary standard-I/O service surface for one exact authenticated mount. A schema-v1 request fixes the target mount, service/session count, wire-frame, binary query-page, and timeout budgets. Xcircuite composes the provider and subject scope; DesignDatabaseService owns typed sessions and frames. EOF or typed shutdown closes service sessions, the handle, workspace providers, and the artifact root in order. A real child-process fixture passes negotiation, exact main resolution, snapshot open, binary query, shutdown, process exit, and exact reopen. |
+| `diff-database-revisions` | Read-only schema-v1 request/response surface. An injected authenticated host opens one exact mount, requires the effective read grant, delegates one bounded `DesignRevisionDiffRequest` to `DesignDatabaseHandle`, and rejects a result for any other exact revision pair. |
+| `assess-database-disjoint-merge` | Read-only schema-v1 request/response surface. An injected authenticated host opens one exact mount, requires the effective read grant, delegates one bounded deterministic `DesignDisjointMergeRequest`, and verifies the returned revision set and resource budget. It returns either a typed conflict or a candidate requiring domain semantic validation and never publishes a merged revision. |
+| `publish-database-disjoint-merge` | Schema-v1 validated merge-publication surface. An injected authenticated host selects one exact mount, requires candidate-publication plus caller-owned outcome-inspection grants, and submits a candidate bound to one exact persisted validation commit and validated-state revision. An unknown result is reconciled through the same scoped operation and request digest without mutation reissue; the CLI verifies the receipt's validation operation, request, and plan identities. It does not update a named reference or bypass later review/promotion policy. |
+| `export-database-revision` | Read-only schema-v1 canonical export surface. An injected authenticated host opens one exact immutable revision and dispatches only to an immutable registered exporter under the caller's page budget. Xcircuite closes the snapshot and workspace session before retaining one content-addressed JSON artifact in the selected run. The canonical registry covers logic, PDK, standard-cell library, circuit, layout, physical, parasitic, timing, and DFT state; named references and database mutation are not accepted. |
+| `retain-database-revision` | Schema-v1 exact retention activation. It validates the mounted database and canonical receipt identity; unknown outcomes are reconciled through `retentionStatus` using the same scoped operation and request digest without mutation reissue. |
+| `release-database-retention` | Schema-v1 exact claim-generation CAS release. It validates the released revision, state, operation, and canonical outcome digest; unknown outcomes use the same status-only reconciliation path. |
+| `inspect-database-retention` | Read-only schema-v1 caller-owned outcome inspection. The database, authorization subject scope, operation identity, request digest, and canonical terminal outcome are checked without issuing retain or release. |
+| `inspect-release-bundle` | Read-only schema-v1 exact release-bundle inspection. It requires the selected run to retain the requested bundle binding, verifies that artifact, delegates bundle semantics to `ReleaseEngine`, then requires and integrity-verifies a retained run binding for every declared content identity. It does not issue approval, qualification, retention, or release authorization. |
+| `promote-candidate-reference` | Policy-authorized schema-v1 request/response surface. It re-reads and verifies retained DesignFlowKernel decision, authorization, candidate-evidence, exact typed base-to-candidate design diff, and approval bindings; rejects a foreign revision pair before opening the provider; selects one exact mounted handle; and calls `XcircuiteCandidatePromotionExecutor` for grant-checked CAS, exact unknown-outcome reconciliation, and immutable promotion-ledger persistence. It does not expose raw reference CAS. |
+| `reconcile-candidate-reference-promotion` | Status-only schema-v1 reconciliation for one retained `outcomeUnknown` promotion record. It verifies the exact record and DesignFlowKernel authorization, queries `referenceStatus` with the original scoped operation and canonical request digest, validates the canonical terminal outcome digest, and retains a new immutable record without reissuing CAS. |
 | `inspect-platform-capabilities` | JSON readiness report for platform milestones: standalone local signoff, Agent-operable design loop, human review/audit, standard-format grounding, and post-layout improvement planning; each milestone lists required domains, operations, artifacts, verification gates, regression test evidence, missing items, planned/partial operations, and next actions. Persisted evidence without an in-process runner receipt cannot promote itself to passed; `--test-evidence` accepts either a test evidence array or a previous readiness report, `--execute-tests` executes and verifies declarations, and `--out` atomically retains the report from that invocation. |
-| `generate-planning-problem` | `planning/problem.json` from DRC/LVS/PEX summary inputs with generated assumptions, risk classifications, objectives, constraints, candidate actions, verification gates, and resume contract |
+| `generate-planning-problem` | `planning/problem.json` from typed intent or diagnostic inputs. Translators produce source-traceable objectives, constraints, risks, verification requirements, and resume state without fabricating actions; only concrete mutation or stage-then-import registrations may add candidate actions. Before publishing the problem, the command retains the same registry projection as its exact action-domain snapshot and verifies every proposed action against registration kind, handler version, and handler identity. Missing or mismatched executable registration fails typed without publishing the problem. |
 | `audit-problem-translation` | `planning/problem-translation-audit.json` with source-to-objective/action/constraint/goal/gate coverage, uncovered source refs, orphan problem elements, blocking diagnostics, and next actions before planner execution |
 | `validate-planning-problem` | `planning/problem-validation.json` with schema/reference, assumption/risk, objective/action-domain, verification-gate, and freshly refreshed translation-audit diagnostics before planner execution |
-| `generate-candidate-plan` | Immutable, content-addressed `planning/generated-candidate-plans/<sha256>.json` and `planning/generated-symbolic-planner-traces/<sha256>.json` artifacts from typed planning problems with selected-step assumptions and risk classifications for review; blocks when the freshly refreshed translation audit is blocking |
+| `generate-candidate-plan` | Immutable, content-addressed `planning/generated-candidate-plans/<sha256>.json` and `planning/generated-symbolic-planner-traces/<sha256>.json` artifacts from typed planning problems and their exact retained registry projections. Missing, integrity-invalid, or unexecutable action-domain bindings fail typed; selected-step assumptions and risk classifications remain available for review. |
 | `symbolic-planner-feature-matrix` | symbolic planner coverage matrix with required corpus validation tags, implemented/planned coverage tags, evidence refs, and remaining work; corpus assessment validates suite and case coverage tags against implemented matrix entries |
 | `export-symbolic-planner-problem` | `planning/symbolic-planner/domain.pddl`, `planning/symbolic-planner/problem.pddl`, and `planning/symbolic-planner/pddl-export.json` for external symbolic planners; blocks when the freshly refreshed translation audit is blocking |
 | `run-symbolic-planner-solver` | `planning/symbolic-planner/solver-run.json`, `solver-stdout.txt`, `solver-stderr.txt`, `solver-plan.txt`, and imported `planning/candidate-plan.json` from a timeout-bounded external PDDL solver process |
@@ -411,40 +754,55 @@ introducing an Agent wrapper.
 | `generate-parameter-candidates` | `planning/parameter-candidates.jsonl` and `planning/parameter-candidate-search-trace.json` from bounded `parameterBounds` hints, including `adaptive-bounded-refinement` and `feedback-aware-bounded-refinement` ordering |
 | `synthesize-parameter-candidate-plan` | risk-projected `planning/candidate-plan.json` from a selected bounded parameter candidate, skipping rejected candidates from `planning/rejected-plans.jsonl` unless explicitly included and returning a `costModel`-weighted feedback selection trace |
 | `approve-candidate-plan-risk` | `.xcircuite/runs/<run-id>/approvals/<approval-id>.json` using the shared `FlowApprovalRecord` schema |
-| `execute-candidate-plan` | Immutable `planning/plan-execution/<sha256>.json`, produced layout/netlist artifacts, `design-diffs/<sha256>.json`, and `actions.jsonl`; approval-required risk blocks before design mutation unless the required approval record is approved |
-| `verify-candidate-plan` | Immutable `planning/plan-verification/<sha256>.json` with symbolic state, gate results, `riskReviews`, approval review state, `planning/rejected-plans.jsonl` for rejected/blocked plans, plus post-execution DRC/LVS/PEX/simulation metric artifacts when inputs exist |
-| `run-numeric-repair-loop` | `planning/numeric-repair-loop.json` plus per-iteration snapshots under `planning/numeric-repair-loop/iterations/` while generating candidates, synthesizing edits, executing, verifying, and feeding rejected candidates into the next iteration |
+| `execute-candidate-plan` | With an injected authenticated database host, reads one exact schema-v2 candidate-plan binding and runtime spec, selects the plan's exact target mount, executes the registered compiler through `DesignDatabaseHandle`, reconciles the commit outcome, requests one bounded exact base-to-candidate diff after a successful commit, and retains immutable mutation-plan, commit-execution, and `.designDiff` artifacts plus one idempotent run-action edge. A stage-then-import registration requires `--import-source-run-id`, resolves its unique succeeded result and all referenced artifacts from that separate terminal source run, and retains a candidate-local typed bridge as the action input while preserving the exact source bindings in lineage. The standalone executable obtains the same host through `--database-host-config`; omission remains a typed unavailable result. |
+| `verify-candidate-plan` | Requires one exact `XcircuiteVerificationDispatchRequest` and runtime spec, dispatches every typed requirement through `XcircuiteVerificationDispatcher` and `XcircuiteFlowRuntime`, and retains the exact dispatch result plus content-addressed evidence. It does not read a schema-v1 workspace candidate or invoke an Engine directly. |
+| `run-numeric-repair-loop` | Requires an authenticated database host, one exact edit-context request, one runtime spec, and one integrity-verified SPICE source binding. It generates bounded candidates, gives every mutating iteration a deterministic child run and independent scoped database operation against the same exact base, compiles a registered schema-v2 mutation plan, submits and reconciles it through `DesignDatabaseHandle`, and dispatches CoreSpice plus LVS only through the common FlowRuntime. It retains an immutable project-level candidate set and loop record containing exact plan, receipt, candidate-diff, verification, and diagnostic bindings. Candidate preparation and verification-dispatch failures terminalize the child ledger instead of leaving a created run or reporting success. |
 | `assess-verified-improvement-corpus` | `.xcircuite/assessments/verified-improvement/<suite-id>/corpus-suite.json` and `corpus-report.json` with typed DRC/LVS/PEX/numeric-loop outcome assessment; it does not issue tool qualification |
-| `run-selected-suggested-action` | loads the latest ready `review.selectSuggestedAction` record, validates its run binding, then projects the typed semantic operation into this project's `xcircuite-flow --project-root` invocation and dispatches through the typed CLI handler; the parent next-action ID and nested suggested-action ID remain distinct ledger identities |
+| `run-selected-suggested-action` | Resolves a ready `review.selectSuggestedAction` record and validates its run binding. Semantic verification selections cannot fabricate exact candidate, revision, graph, or runtime artifacts and therefore fail typed; mutation and verification proceed only through the explicit schema-v2 database and dispatch commands. |
 
 `XcircuiteFlowCLISupport` is also published as a library product for trusted
 local hosts such as circuit-studio. A host resolves
 `XcircuiteResolvedSuggestedAction` once and calls
-`XcircuiteFlowCLICommand.dispatchResolvedSuggestedAction(_:)`; operation
+`XcircuiteFlowCLICommand.dispatchResolvedSuggestedAction(_:context:)`, or calls
+`XcircuiteFlowCLICommand.run(arguments:context:)` directly with an
+`XcircuiteFlowCLIDatabaseCreating` and/or
+`XcircuiteFlowCLIDatabaseHosting` implementation. The supplied
+`XcircuiteFlowCLIWorkspaceRuntimeHost` binds both protocols to one standardized
+project root and one `XcircuiteWorkspaceRuntime`; it does not choose credentials,
+authorization policy, or provider configuration. The standalone composition root
+constructs this host only from an explicit schema-v1 host configuration and keeps
+omission or malformed configuration as typed failure. Operation
 selection and artifact persistence remain owned by Xcircuite instead of being
 copied into the UI layer.
 
-The latest retained platform-capability execution is
-[`ci-artifacts/platform-capability/current-platform-capability-readiness.json`](ci-artifacts/platform-capability/current-platform-capability-readiness.json).
-All 15 declared test lanes passed receipt, artifact-integrity, provenance, and
-exit-status validation. Agent-operable design, standard-format grounding, and
-post-layout improvement are passed for the tested local scope. Standalone
-production signoff and human review remain blocked only by the external
-`production-qualified-release-flow` evidence; this report does not convert
-native or synthetic execution into production qualification.
+Shared-service transport does not introduce an Xcircuite service facade.
+`DesignDatabaseService` owns exact leased database sessions, bounded in-flight work,
+snapshot IDs, disconnect draining, and commit/reference/retention status
+reconciliation. Xcircuite remains responsible for workspace federation, provider
+selection, exact mount resolution, and the run ledger around those single-database
+sessions.
 
-`execute-candidate-plan` and `verify-candidate-plan` use the sole retained
-generated candidate when selection is unambiguous, then fall back to the
-canonical `planning/candidate-plan.json`. If multiple immutable generated
-candidates exist, callers must select one with `--candidate-plan-artifact-id`
-or `--candidate-plan-path`; no implicit latest-candidate fallback is applied.
+The former pre-DesignDatabase platform-capability report is not retained as
+current evidence because its locator-bearing artifact schema predates the
+content-identity and availability split. A replacement report must be produced
+from schema-current declarations and exact Agent-loop lineage. Until that report
+and external `production-qualified-release-flow` evidence exist, current platform
+readiness remains blocked; historical native or synthetic execution cannot be
+promoted into current production qualification.
 
-`approve-candidate-plan-risk` first attests every retained run artifact. It then
-selects the latest `planning.verify-candidate-plan` action output whose action
-input is the exact candidate reference recorded by that verification. The
-approval is bound to that decoded candidate plan and verification artifact;
-an unrelated file with a familiar artifact ID, a stale verification, or a
-tampered retained artifact cannot authorize the candidate.
+The deprecated pre-DesignDatabase execution and verification paths can still use
+the fixed `planning/candidate-plan.json` compatibility path. The database-bound
+CLI path does not use that selector: it requires an exact retained schema-v2
+binding, target database and mount, base revision, dependency-lock root, semantic
+graph digest, handler version, and runtime registry. Ambiguous, missing, stale,
+cross-run, or tampered input fails typed.
+
+The current pre-DesignDatabase `approve-candidate-plan-risk` path first attests
+retained run artifacts and then searches retained verification actions. The
+target contract removes time-relative selection: approval names the exact
+candidate, verification action, verification artifact, database/base revision,
+and dependency graph. An unrelated file, stale verification, changed
+dependency, or tampered artifact cannot authorize the candidate.
 
 Default platform-readiness test evidence uses exact Xcode test identifiers,
 including the `()` suffix for Swift Testing methods. Every evidence command is

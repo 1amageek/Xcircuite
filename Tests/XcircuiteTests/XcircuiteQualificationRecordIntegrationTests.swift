@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import DesignFlowKernel
 import Foundation
 import Testing
 import ToolQualification
@@ -132,21 +133,33 @@ struct XcircuiteQualificationRecordIntegrationTests {
         ])
     }
 
-    private func recordReference(id: String, path: String) throws -> ArtifactReference {
-        ArtifactReference(
-            id: try ArtifactID(rawValue: id),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
+    private func recordReference(id: String, path: String) throws -> FlowArtifactBinding {
+        let reference = try ArtifactReference(
+            digest: ContentDigest(
+                algorithm: .sha256,
+                hexadecimalValue: String(
+                    repeating: id == "record-a" ? "a" : "b",
+                    count: 64
+                )
+            ),
+            byteCount: 1,
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .report,
                 format: .json
+            )
+        )
+        return try FlowArtifactBinding(
+            logicalID: id,
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID,
+                relativePath: ArtifactRelativePath(
+                    segments: path.split(separator: "/").map(String.init)
+                )
             ),
-            digest: try ContentDigest(
-                algorithm: .sha256,
-                hexadecimalValue: String(repeating: id == "record-a" ? "a" : "b", count: 64)
-            ),
-            byteCount: 1,
-            producer: try ProducerIdentity(
+            producer: ProducerIdentity(
                 kind: .engine,
                 identifier: "tool-qualification",
                 version: "1"

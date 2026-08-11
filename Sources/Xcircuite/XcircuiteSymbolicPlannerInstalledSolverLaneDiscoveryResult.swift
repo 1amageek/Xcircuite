@@ -2,14 +2,13 @@ import DesignFlowKernel
 
 public struct XcircuiteSymbolicPlannerInstalledSolverLaneDiscoveryResult: Codable, Sendable, Hashable {
     public var lane: XcircuiteSymbolicPlannerInstalledSolverLane
-    public var laneArtifact: ArtifactReference
+    public var laneArtifact: FlowArtifactBinding
 
     public init(
         lane: XcircuiteSymbolicPlannerInstalledSolverLane,
-        laneArtifact: ArtifactReference
+        laneArtifact: FlowArtifactBinding
     ) {
         self.lane = lane
         self.laneArtifact = laneArtifact
     }
 }
-import CircuiteFoundation

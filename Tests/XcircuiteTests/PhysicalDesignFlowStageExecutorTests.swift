@@ -15,24 +15,12 @@ struct PhysicalDesignFlowStageExecutorTests {
         let root = try makeRoot(name: "physical-design-adapter")
         defer { removeRoot(root) }
         let runID = "physical-design-adapter"
-        let request = PhysicalDesignRequest(
+        let request = try makeRequest(
+            root: root,
             runID: runID,
-            inputs: [],
-            design: LogicDesignReference(
-                artifact: try fixtureReference(path: "inputs/design.json", kind: .netlist, format: .json),
-                topDesignName: "adapter_top",
-                designDigest: String(repeating: "b", count: 64)
-            ),
-            constraints: try fixtureReference(path: "inputs/constraints.sdc", kind: .constraint, format: .sdc),
-            requestedModeIDs: ["func"],
-            pdk: PDKReference(
-                manifest: try fixtureReference(path: "inputs/pdk.json", kind: .technology, format: .json),
-                processID: "fixture-130nm",
-                version: "1",
-                digest: String(repeating: "c", count: 64)
-            ),
+            topDesignName: "adapter_top",
             stage: .floorplan,
-            initialSnapshot: PhysicalDesignSnapshot(
+            snapshot: PhysicalDesignSnapshot(
                 topCell: "adapter_top",
                 cells: [PhysicalDesignSnapshot.Cell(id: "U1", master: "BUF_X1")]
             )
@@ -66,7 +54,7 @@ struct PhysicalDesignFlowStageExecutorTests {
         #expect(result.artifacts.contains { $0.artifactID == "physical.floorplan-request" })
         #expect(result.artifacts.contains { $0.artifactID == "physical.floorplan-domain-result" })
         #expect(result.gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
-        #expect(result.artifacts.allSatisfy { FileManager.default.fileExists(atPath: root.appending(path: $0.path).path) })
+        await expectVerified(result.artifacts, using: context.infrastructure)
     }
 
     @Test("adapter blocks a request sent to the wrong physical stage")
@@ -74,24 +62,12 @@ struct PhysicalDesignFlowStageExecutorTests {
         let root = try makeRoot(name: "physical-design-stage-mismatch")
         defer { removeRoot(root) }
         let runID = "physical-design-stage-mismatch"
-        let request = PhysicalDesignRequest(
+        let request = try makeRequest(
+            root: root,
             runID: runID,
-            inputs: [],
-            design: LogicDesignReference(
-                artifact: try fixtureReference(path: "inputs/design.json", kind: .netlist, format: .json),
-                topDesignName: "adapter_top",
-                designDigest: String(repeating: "b", count: 64)
-            ),
-            constraints: try fixtureReference(path: "inputs/constraints.sdc", kind: .constraint, format: .sdc),
-            requestedModeIDs: ["func"],
-            pdk: PDKReference(
-                manifest: try fixtureReference(path: "inputs/pdk.json", kind: .technology, format: .json),
-                processID: "fixture-130nm",
-                version: "1",
-                digest: String(repeating: "c", count: 64)
-            ),
+            topDesignName: "adapter_top",
             stage: .placement,
-            initialSnapshot: PhysicalDesignSnapshot(topCell: "adapter_top")
+            snapshot: PhysicalDesignSnapshot(topCell: "adapter_top")
         )
         let requestURL = root.appending(path: "request.json")
         try JSONEncoder().encode(request).write(to: requestURL, options: [.atomic])
@@ -124,24 +100,12 @@ struct PhysicalDesignFlowStageExecutorTests {
         let root = try makeRoot(name: "physical-design-review-resume")
         defer { removeRoot(root) }
         let runID = "physical-design-review-resume"
-        let request = PhysicalDesignRequest(
+        let request = try makeRequest(
+            root: root,
             runID: runID,
-            inputs: [],
-            design: LogicDesignReference(
-                artifact: try fixtureReference(path: "inputs/design.json", kind: .netlist, format: .json),
-                topDesignName: "review_top",
-                designDigest: String(repeating: "b", count: 64)
-            ),
-            constraints: try fixtureReference(path: "inputs/constraints.sdc", kind: .constraint, format: .sdc),
-            requestedModeIDs: ["func"],
-            pdk: PDKReference(
-                manifest: try fixtureReference(path: "inputs/pdk.json", kind: .technology, format: .json),
-                processID: "fixture-130nm",
-                version: "1",
-                digest: String(repeating: "c", count: 64)
-            ),
+            topDesignName: "review_top",
             stage: .floorplan,
-            initialSnapshot: PhysicalDesignSnapshot(
+            snapshot: PhysicalDesignSnapshot(
                 topCell: "review_top",
                 cells: [PhysicalDesignSnapshot.Cell(id: "U1", master: "BUF_X1")]
             )
@@ -236,6 +200,99 @@ struct PhysicalDesignFlowStageExecutorTests {
         #expect(resumed.summary.approvalCount == 1)
     }
 
+    private func makeRequest(
+        root: URL,
+        runID: String,
+        topDesignName: String,
+        stage: PhysicalDesignStage,
+        snapshot: PhysicalDesignSnapshot
+    ) throws -> PhysicalDesignRequest {
+        let design = try writeFixture(
+            Data("{\"topDesignName\":\"\(topDesignName)\"}".utf8),
+            path: "inputs/design.json",
+            artifactID: "physical-design-logic-input",
+            kind: .netlist,
+            format: .json,
+            root: root
+        )
+        let constraints = try writeFixture(
+            Data("create_clock -name func".utf8),
+            path: "inputs/constraints.sdc",
+            artifactID: "physical-design-constraints-input",
+            kind: .constraint,
+            format: .sdc,
+            root: root
+        )
+        let pdk = try writeFixture(
+            Data("{\"processID\":\"fixture-130nm\",\"version\":\"1\"}".utf8),
+            path: "inputs/pdk.json",
+            artifactID: "physical-design-pdk-input",
+            kind: .technology,
+            format: .json,
+            root: root
+        )
+        let designBinding = try PhysicalDesignArtifactBinding(flowBinding: design)
+        let constraintsBinding = try PhysicalDesignArtifactBinding(flowBinding: constraints)
+        let pdkBinding = try PhysicalDesignArtifactBinding(flowBinding: pdk)
+        return PhysicalDesignRequest(
+            runID: runID,
+            inputBindings: [designBinding, constraintsBinding, pdkBinding],
+            design: LogicDesignReference(
+                artifact: design.reference,
+                topDesignName: topDesignName,
+                designDigest: design.digest.hexadecimalValue
+            ),
+            constraints: constraintsBinding,
+            requestedModeIDs: ["func"],
+            pdk: PDKReference(
+                manifest: pdk.reference,
+                manifestLocator: try pdk.localLocator(),
+                processID: "fixture-130nm",
+                version: "1",
+                digest: pdk.digest.hexadecimalValue
+            ),
+            stage: stage,
+            initialSnapshot: snapshot
+        )
+    }
+
+    private func writeFixture(
+        _ data: Data,
+        path: String,
+        artifactID: String,
+        kind: ArtifactKind,
+        format: ArtifactFormat,
+        root: URL
+    ) throws -> FlowArtifactBinding {
+        let url = root.appending(path: path)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try data.write(to: url, options: .atomic)
+        return try StageArtifactReferenceBuilder().reference(
+            for: url,
+            projectRoot: root,
+            artifactID: artifactID,
+            role: .input,
+            kind: kind,
+            format: format
+        )
+    }
+
+    private func expectVerified(
+        _ artifacts: [FlowArtifactBinding],
+        using infrastructure: any FlowRunInfrastructure
+    ) async {
+        for artifact in artifacts {
+            let integrity = await infrastructure.verifyArtifact(artifact)
+            #expect(
+                integrity.isVerified,
+                "Expected exact artifact verification for \(artifact.logicalID); issues: \(integrity.issues)"
+            )
+        }
+    }
+
     private func makeRoot(name: String) throws -> URL {
         let root = FileManager.default.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -250,31 +307,4 @@ struct PhysicalDesignFlowStageExecutorTests {
         }
     }
 
-    private func fixtureLocator(
-        path: String,
-        kind: ArtifactKind,
-        format: ArtifactFormat
-    ) throws -> ArtifactLocator {
-        try ArtifactLocator(
-            location: ArtifactLocation(workspaceRelativePath: path),
-            role: .input,
-            kind: kind,
-            format: format
-        )
-    }
-
-    private func fixtureReference(
-        path: String,
-        kind: ArtifactKind,
-        format: ArtifactFormat
-    ) throws -> ArtifactReference {
-        try ArtifactReference(
-            locator: fixtureLocator(path: path, kind: kind, format: format),
-            digest: ContentDigest(
-                algorithm: .sha256,
-                hexadecimalValue: String(repeating: "0", count: 64)
-            ),
-            byteCount: 0
-        )
-    }
 }

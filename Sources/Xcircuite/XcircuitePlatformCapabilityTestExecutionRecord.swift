@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import DesignFlowKernel
 import Foundation
 
 public struct XcircuitePlatformCapabilityTestExecutionRecord: Codable, Sendable, Hashable {
@@ -11,7 +12,7 @@ public struct XcircuitePlatformCapabilityTestExecutionRecord: Codable, Sendable,
     public var startedAt: Date
     public var completedAt: Date
     public var exitStatus: Int32
-    public var transcriptArtifact: ArtifactReference
+    public var transcriptArtifact: FlowArtifactBinding
 
     public init(
         evidenceID: String,
@@ -20,7 +21,7 @@ public struct XcircuitePlatformCapabilityTestExecutionRecord: Codable, Sendable,
         startedAt: Date,
         completedAt: Date,
         exitStatus: Int32,
-        transcriptArtifact: ArtifactReference
+        transcriptArtifact: FlowArtifactBinding
     ) {
         self.schemaVersion = Self.currentSchemaVersion
         self.evidenceID = evidenceID
@@ -61,7 +62,7 @@ public struct XcircuitePlatformCapabilityTestExecutionRecord: Codable, Sendable,
         self.completedAt = try container.decode(Date.self, forKey: .completedAt)
         self.exitStatus = try container.decode(Int32.self, forKey: .exitStatus)
         self.transcriptArtifact = try container.decode(
-            ArtifactReference.self,
+            FlowArtifactBinding.self,
             forKey: .transcriptArtifact
         )
         guard completedAt >= startedAt else {

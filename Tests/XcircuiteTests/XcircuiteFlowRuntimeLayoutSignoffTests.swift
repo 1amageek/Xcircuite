@@ -82,35 +82,36 @@ extension XcircuiteFlowRuntimeTests {
         let layoutStage = try #require(result.stages.first { $0.stageID == "006-layout" })
         let drcStage = try #require(result.stages.first { $0.stageID == "007-drc" })
         let drcInputArtifact = try #require(layoutStage.artifacts.first {
-            $0.artifactID == "drc-layout"
+            $0.logicalID == "drc-layout"
         })
         #expect(drcInputArtifact.kind == .layout)
         #expect(drcInputArtifact.format == .json)
-        #expect(drcInputArtifact.digest.hexadecimalValue.isEmpty == false)
+        #expect(drcInputArtifact.reference.digest.hexadecimalValue.isEmpty == false)
         #expect(drcInputArtifact.producer?.identifier == "layout-command")
         #expect(drcInputArtifact.producer?.version == "2")
-        #expect(drcInputArtifact.locator.location.storage == .workspaceRelative)
         let layoutResultArtifact = try #require(layoutStage.artifacts.first {
-            $0.artifactID == "layout-command-result"
+            $0.logicalID == "layout-command-result"
         })
         let layoutManifestArtifact = try #require(layoutStage.artifacts.first {
-            $0.artifactID == "layout-command-manifest"
+            $0.logicalID == "layout-command-manifest"
         })
         #expect(layoutResultArtifact.producer == drcInputArtifact.producer)
         #expect(layoutManifestArtifact.producer == drcInputArtifact.producer)
-        #expect(layoutResultArtifact.locator.location.storage == .workspaceRelative)
-        #expect(layoutManifestArtifact.locator.location.storage == .workspaceRelative)
-        let persistedLedger = try await XcircuiteWorkspaceStore(projectRoot: root)
-            .loadRunLedger(runID: "run-1")
+        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
+        for binding in [drcInputArtifact, layoutResultArtifact, layoutManifestArtifact] {
+            #expect(binding.availability.artifactID == binding.reference.id)
+            #expect(try binding.requireLocalRootID() == workspaceStore.artifactRootID)
+            _ = try await workspaceStore.verify(binding)
+        }
+        let persistedLedger = try await workspaceStore.loadRunLedger(runID: "run-1")
         let persistedLayoutResult = try #require(persistedLedger.artifacts.first {
-            $0.artifactID == "layout-command-result"
+            $0.logicalID == "layout-command-result"
         })
         #expect(persistedLayoutResult == layoutResultArtifact)
         #expect(persistedLayoutResult.producer == drcInputArtifact.producer)
         #expect(drcStage.gates.contains { $0.gateID == "drc" && $0.status == .passed })
 
-        let drcInputURL = root.appending(path: drcInputArtifact.path)
-        let data = try Data(contentsOf: drcInputURL)
+        let data = try await workspaceStore.loadArtifactContent(for: drcInputArtifact)
         let layout = try JSONDecoder().decode(NativeDRCLayout.self, from: data)
         #expect(layout.topCell == "top")
         #expect(layout.technologyID == "flow-test")
@@ -148,8 +149,8 @@ extension XcircuiteFlowRuntimeTests {
         })
     }
 
-    @Test func layoutCommandExecutorRejectsRunnerResultPathMismatch() async throws {
-        let root = try makeTemporaryRoot("layout-command-result-path-mismatch")
+    @Test func layoutCommandExecutorRejectsRunnerOutputDescriptorMismatch() async throws {
+        let root = try makeTemporaryRoot("layout-command-output-descriptor-mismatch")
         defer { removeTemporaryRoot(root) }
         try await writeLayoutCommandRequest(root: root)
         let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -158,7 +159,7 @@ extension XcircuiteFlowRuntimeTests {
         let executor = LayoutCommandFlowStageExecutor(
             stageID: "006-layout",
             requestURL: root.appending(path: "layout-command-request.json"),
-            runner: InProjectMismatchedLayoutCommandRunner()
+            runner: DescriptorMismatchLayoutCommandRunner()
         )
 
         let result = try await executor.execute(
@@ -174,8 +175,7 @@ extension XcircuiteFlowRuntimeTests {
 
         #expect(result.status == .failed)
         #expect(result.diagnostics.contains {
-            $0.code == "LAYOUT_COMMAND_RESULT_PATH_MISMATCH"
-                && $0.message.contains("outputArtifact.path")
+            $0.code == "LAYOUT_COMMAND_OUTPUT_REFERENCE_INVALID"
         })
     }
 
@@ -242,8 +242,8 @@ extension XcircuiteFlowRuntimeTests {
         })
     }
 
-    @Test func layoutCommandExecutorRejectsProducerMismatchBetweenResultAndEvidence() async throws {
-        let root = try makeTemporaryRoot("layout-command-producer-mismatch")
+    @Test func layoutCommandExecutorRejectsResultArtifactMissingFromEvidence() async throws {
+        let root = try makeTemporaryRoot("layout-command-result-evidence-mismatch")
         defer { removeTemporaryRoot(root) }
         try await writeLayoutCommandRequest(root: root)
         let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -252,7 +252,7 @@ extension XcircuiteFlowRuntimeTests {
         let executor = LayoutCommandFlowStageExecutor(
             stageID: "006-layout",
             requestURL: root.appending(path: "layout-command-request.json"),
-            runner: ProducerMismatchLayoutCommandRunner()
+            runner: MissingEvidenceArtifactLayoutCommandRunner()
         )
 
         let result = try await executor.execute(
@@ -269,7 +269,7 @@ extension XcircuiteFlowRuntimeTests {
         #expect(result.status == .failed)
         #expect(result.artifacts.isEmpty)
         #expect(result.diagnostics.contains {
-            $0.code == "LAYOUT_COMMAND_PRODUCER_MISMATCH"
+            $0.code == "LAYOUT_COMMAND_EVIDENCE_ARTIFACT_MISSING"
         })
     }
 
@@ -364,10 +364,12 @@ extension XcircuiteFlowRuntimeTests {
         #expect(drcStage.gates.contains { $0.gateID == "drc" && $0.status == .passed })
 
         let drcInputArtifact = try #require(layoutStage.artifacts.first {
-            $0.artifactID == "drc-layout"
+            $0.logicalID == "drc-layout"
         })
-        let drcInputURL = root.appending(path: drcInputArtifact.path)
-        let data = try Data(contentsOf: drcInputURL)
+        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
+        #expect(drcInputArtifact.availability.artifactID == drcInputArtifact.reference.id)
+        #expect(try drcInputArtifact.requireLocalRootID() == workspaceStore.artifactRootID)
+        let data = try await workspaceStore.loadArtifactContent(for: drcInputArtifact)
         let layout = try JSONDecoder().decode(NativeDRCLayout.self, from: data)
         #expect(layout.rectangles.count == 3)
         #expect(Set(layout.rectangles.map(\.layer)) == ["M1", "M2", "VIA1"])
@@ -553,12 +555,19 @@ extension XcircuiteFlowRuntimeTests {
         #expect(result.status == .succeeded)
         let layoutStage = try #require(result.stages.first { $0.stageID == "006-layout" })
         let lvsStage = try #require(result.stages.first { $0.stageID == "008-lvs" })
-        let gdsArtifact = try #require(layoutStage.artifacts.first { $0.artifactID == "layout-gds" })
+        let gdsArtifact = try #require(layoutStage.artifacts.first { $0.logicalID == "layout-gds" })
         #expect(gdsArtifact.kind == .layout)
         #expect(gdsArtifact.format == .gdsii)
-        #expect(!gdsArtifact.digest.hexadecimalValue.isEmpty)
+        #expect(!gdsArtifact.reference.digest.hexadecimalValue.isEmpty)
+        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
+        #expect(gdsArtifact.availability.artifactID == gdsArtifact.reference.id)
+        #expect(try gdsArtifact.requireLocalRootID() == workspaceStore.artifactRootID)
+        _ = try await workspaceStore.verify(gdsArtifact)
         #expect(lvsStage.gates.contains { $0.gateID == "lvs" && $0.status == .passed })
-        #expect(lvsStage.artifacts.contains { $0.path.contains("lvs-report") })
+        let lvsArtifactPaths = try lvsStage.artifacts.map {
+            try $0.requireLocalRelativePath().stringValue
+        }
+        #expect(lvsArtifactPaths.contains { $0.contains("lvs-report") })
     }
 
     @Test func runtimeFeedsLayoutCommandStandardMaskExportsIntoLVSStage() async throws {
@@ -650,15 +659,19 @@ extension XcircuiteFlowRuntimeTests {
             )
             let layoutStage = try #require(result.stages.first { $0.stageID == "006-layout" })
             let lvsStage = try #require(result.stages.first { $0.stageID == "008-lvs" })
-            let layoutArtifact = try #require(layoutStage.artifacts.first { $0.artifactID == layoutCase.artifactID })
+            let layoutArtifact = try #require(layoutStage.artifacts.first { $0.logicalID == layoutCase.artifactID })
             #expect(layoutArtifact.kind == .layout)
             #expect(layoutArtifact.format.rawValue.lowercased() == artifactFormat.rawValue.lowercased())
-            #expect(layoutArtifact.path.hasSuffix(layoutCase.fileSuffix))
-            #expect(layoutArtifact.digest.hexadecimalValue.isEmpty == false)
-            #expect(layoutArtifact.byteCount > 0)
+            #expect(try layoutArtifact.requireLocalRelativePath().stringValue.hasSuffix(layoutCase.fileSuffix))
+            #expect(layoutArtifact.reference.digest.hexadecimalValue.isEmpty == false)
+            #expect(layoutArtifact.reference.byteCount > 0)
+            let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
+            #expect(layoutArtifact.availability.artifactID == layoutArtifact.reference.id)
+            #expect(try layoutArtifact.requireLocalRootID() == workspaceStore.artifactRootID)
+            _ = try await workspaceStore.verify(layoutArtifact)
             #expect(lvsStage.gates.contains { $0.gateID == "lvs" && $0.status == .passed })
             #expect(lvsStage.gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
-            #expect(lvsStage.artifacts.contains { $0.artifactID == "lvs-summary" })
+            #expect(lvsStage.artifacts.contains { $0.logicalID == "lvs-summary" })
         }
     }
 
@@ -790,11 +803,15 @@ extension XcircuiteFlowRuntimeTests {
         #expect(result.status == .blocked)
         let layoutStage = try #require(result.stages.first { $0.stageID == "006-layout" })
         let pexStage = try #require(result.stages.first { $0.stageID == "009-pex" })
-        let gdsArtifact = try #require(layoutStage.artifacts.first { $0.artifactID == "layout-gds" })
-        #expect(!gdsArtifact.digest.hexadecimalValue.isEmpty)
+        let gdsArtifact = try #require(layoutStage.artifacts.first { $0.logicalID == "layout-gds" })
+        #expect(!gdsArtifact.reference.digest.hexadecimalValue.isEmpty)
+        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
+        #expect(gdsArtifact.availability.artifactID == gdsArtifact.reference.id)
+        #expect(try gdsArtifact.requireLocalRootID() == workspaceStore.artifactRootID)
+        _ = try await workspaceStore.verify(gdsArtifact)
         #expect(pexStage.gates.contains { $0.gateID == "pex" && $0.status == .blocked })
         #expect(pexStage.diagnostics.contains { $0.code == "PEX_BACKEND_UNAVAILABLE" })
-        #expect(!pexStage.artifacts.contains { $0.artifactID == "pex-summary" })
+        #expect(!pexStage.artifacts.contains { $0.logicalID == "pex-summary" })
     }
 
     @Test func runtimeBlocksProductionPEXWhenMagicIsUnavailableAfterOASISExport() async throws {
@@ -876,26 +893,35 @@ extension XcircuiteFlowRuntimeTests {
         #expect(result.status == .blocked)
         let layoutStage = try #require(result.stages.first { $0.stageID == "006-layout" })
         let pexStage = try #require(result.stages.first { $0.stageID == "009-pex" })
-        let oasisArtifact = try #require(layoutStage.artifacts.first { $0.artifactID == "layout-oasis" })
+        let oasisArtifact = try #require(layoutStage.artifacts.first { $0.logicalID == "layout-oasis" })
         #expect(oasisArtifact.kind == .layout)
         #expect(oasisArtifact.format == .oasis)
-        #expect(oasisArtifact.path.hasSuffix(".oas"))
-        #expect(!oasisArtifact.digest.hexadecimalValue.isEmpty)
-        #expect(oasisArtifact.byteCount > 0)
+        #expect(try oasisArtifact.requireLocalRelativePath().stringValue.hasSuffix(".oas"))
+        #expect(!oasisArtifact.reference.digest.hexadecimalValue.isEmpty)
+        #expect(oasisArtifact.reference.byteCount > 0)
+        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
+        #expect(oasisArtifact.availability.artifactID == oasisArtifact.reference.id)
+        #expect(try oasisArtifact.requireLocalRootID() == workspaceStore.artifactRootID)
+        _ = try await workspaceStore.verify(oasisArtifact)
         #expect(pexStage.gates.contains { $0.gateID == "pex" && $0.status == .blocked })
         #expect(pexStage.diagnostics.contains { $0.code == "PEX_BACKEND_UNAVAILABLE" })
-        #expect(!pexStage.artifacts.contains { $0.artifactID == "pex-summary" })
+        #expect(!pexStage.artifacts.contains { $0.logicalID == "pex-summary" })
     }
 
     private struct OutsideProjectLayoutCommandRunner: LayoutCommandRunning {
         func run(request: LayoutCommandRequest, baseURL: URL) throws -> LayoutCommandResult {
-            LayoutCommandResult(
+            let outputDirectory = URL(filePath: request.outputDocumentPath)
+                .deletingLastPathComponent()
+            try FileManager.default.removeItem(at: outputDirectory)
+            try FileManager.default.createSymbolicLink(
+                at: outputDirectory,
+                withDestinationURL: FileManager.default.temporaryDirectory
+            )
+            return LayoutCommandResult(
                 status: "passed",
                 commandCount: request.commands.count,
                 appliedCommands: [],
                 outputArtifact: try XcircuiteFlowRuntimeTests.outputArtifact(
-                    at: FileManager.default.temporaryDirectory
-                        .appending(path: "external-layout-document.json"),
                     sha256: String(repeating: "0", count: 64),
                     byteCount: 0
                 ),
@@ -908,22 +934,26 @@ extension XcircuiteFlowRuntimeTests {
         }
     }
 
-    private struct InProjectMismatchedLayoutCommandRunner: LayoutCommandRunning {
+    private struct DescriptorMismatchLayoutCommandRunner: LayoutCommandRunning {
         func run(request: LayoutCommandRequest, baseURL: URL) throws -> LayoutCommandResult {
-            LayoutCommandResult(
-                status: "passed",
-                commandCount: request.commands.count,
-                appliedCommands: [],
-                outputArtifact: try XcircuiteFlowRuntimeTests.outputArtifact(
-                    at: baseURL.appending(path: "mismatched-layout-document.json"),
-                    sha256: String(repeating: "0", count: 64),
-                    byteCount: 0
+            let result = try LayoutCommandRunner().run(request: request, baseURL: baseURL)
+            return LayoutCommandResult(
+                status: result.status,
+                commandCount: result.commandCount,
+                appliedCommands: result.appliedCommands,
+                outputArtifact: ArtifactReference(
+                    id: result.outputArtifact.id,
+                    descriptor: ArtifactDescriptor(
+                        role: .input,
+                        kind: result.outputArtifact.kind,
+                        format: result.outputArtifact.format
+                    )
                 ),
-                cellCount: 0,
-                shapeCount: 0,
-                viaCount: 0,
-                labelCount: 0,
-                netCount: 0
+                cellCount: result.cellCount,
+                shapeCount: result.shapeCount,
+                viaCount: result.viaCount,
+                labelCount: result.labelCount,
+                netCount: result.netCount
             )
         }
     }
@@ -942,7 +972,6 @@ extension XcircuiteFlowRuntimeTests {
                 commandCount: request.commands.count,
                 appliedCommands: [],
                 outputArtifact: try XcircuiteFlowRuntimeTests.outputArtifact(
-                    at: outputURL,
                     sha256: String(repeating: "0", count: 64),
                     byteCount: UInt64(outputData.count)
                 ),
@@ -972,31 +1001,28 @@ extension XcircuiteFlowRuntimeTests {
         }
     }
 
-    private struct ProducerMismatchLayoutCommandRunner: LayoutCommandRunning {
+    private struct MissingEvidenceArtifactLayoutCommandRunner: LayoutCommandRunning {
         func run(request: LayoutCommandRequest, baseURL: URL) throws -> LayoutCommandResult {
             let result = try LayoutCommandRunner().run(request: request, baseURL: baseURL)
-            let mismatchedArtifact = ArtifactReference(
-                id: result.outputArtifact.id,
-                locator: result.outputArtifact.locator,
-                digest: result.outputArtifact.digest,
-                byteCount: result.outputArtifact.byteCount,
-                producer: try ProducerIdentity(
-                    kind: .tool,
-                    identifier: "different-layout-command",
-                    version: "2"
-                )
+            guard let artifactManifestPath = request.artifactManifestPath else {
+                throw LayoutSignoffTestFixtureError.missingArtifactManifestPath
+            }
+            let artifactManifestURL = URL(filePath: artifactManifestPath)
+            let decoder = JSONDecoder()
+            let manifest = try decoder.decode(
+                EvidenceManifest.self,
+                from: Data(contentsOf: artifactManifestURL)
             )
-            return LayoutCommandResult(
-                status: result.status,
-                commandCount: result.commandCount,
-                appliedCommands: result.appliedCommands,
-                outputArtifact: mismatchedArtifact,
-                cellCount: result.cellCount,
-                shapeCount: result.shapeCount,
-                viaCount: result.viaCount,
-                labelCount: result.labelCount,
-                netCount: result.netCount
+            let missingOutputArtifact = EvidenceManifest(
+                id: manifest.id,
+                schemaVersion: manifest.schemaVersion,
+                provenance: manifest.provenance,
+                artifacts: manifest.artifacts.filter { $0 != result.outputArtifact }
             )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(missingOutputArtifact).write(to: artifactManifestURL, options: [.atomic])
+            return result
         }
     }
 
@@ -1008,21 +1034,22 @@ extension XcircuiteFlowRuntimeTests {
     }
 
     private static func outputArtifact(
-        at url: URL,
         sha256: String,
         byteCount: UInt64
     ) throws -> ArtifactReference {
-        ArtifactReference(
-            id: try ArtifactID(rawValue: "layout-command-output"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(fileURL: url),
+        try ArtifactReference(
+            digest: try ContentDigest(algorithm: .sha256, hexadecimalValue: sha256),
+            byteCount: byteCount,
+            descriptor: ArtifactDescriptor(
                 role: try ArtifactRole(validatingRawValue: "output-layout-document"),
                 kind: .layout,
                 format: .json
-            ),
-            digest: try ContentDigest(algorithm: .sha256, hexadecimalValue: sha256),
-            byteCount: byteCount
+            )
         )
     }
 
+}
+
+private enum LayoutSignoffTestFixtureError: Error {
+    case missingArtifactManifestPath
 }

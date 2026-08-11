@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import DesignFlowKernel
 import Foundation
 
 public struct ReleaseSignoffEvidenceAssemblyRequest: Sendable, Hashable, Codable {
@@ -6,15 +7,15 @@ public struct ReleaseSignoffEvidenceAssemblyRequest: Sendable, Hashable, Codable
 
     public var schemaVersion: Int
     public var runID: String
-    public var designArtifact: ArtifactReference
-    public var pdkArtifact: ArtifactReference
+    public var designArtifact: FlowArtifactBinding
+    public var pdkArtifact: FlowArtifactBinding
     public var sources: [ReleaseSignoffEvidenceSource]
     public var evaluatedAt: Date
 
     public init(
         runID: String,
-        designArtifact: ArtifactReference,
-        pdkArtifact: ArtifactReference,
+        designArtifact: FlowArtifactBinding,
+        pdkArtifact: FlowArtifactBinding,
         sources: [ReleaseSignoffEvidenceSource],
         evaluatedAt: Date
     ) {

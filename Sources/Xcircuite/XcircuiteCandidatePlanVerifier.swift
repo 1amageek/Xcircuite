@@ -1,67 +1,40 @@
 import Foundation
-import DRCEngine
-import LayoutCore
-import LayoutIO
-import LVSEngine
-import PEXEngine
 import DesignFlowKernel
 import CircuiteFoundation
 
 public struct XcircuiteCandidatePlanVerifier: Sendable {
     let workspaceStore: XcircuiteWorkspaceStore
     let artifactStore: XcircuitePlanningArtifactStore
-    let artifactBuilder: StageArtifactReferenceBuilder
-    let layoutDocumentSerializer: LayoutDocumentSerializer
     let symbolicPlannerContract: XcircuiteSymbolicPlannerContract
-    let artifactVerifier: LocalArtifactVerifier
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        artifactStore: XcircuitePlanningArtifactStore
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
-        self.artifactBuilder = StageArtifactReferenceBuilder()
-        self.layoutDocumentSerializer = LayoutDocumentSerializer()
         self.symbolicPlannerContract = XcircuiteSymbolicPlannerContract()
-        self.artifactVerifier = artifactVerifier
     }
 
     public func verifyCandidatePlan(
         request: XcircuiteCandidatePlanVerificationRequest,
         projectRoot: URL
     ) async throws -> XcircuiteCandidatePlanVerificationResult {
+        guard request.verificationMode != "post-execution" else {
+            throw XcircuiteCandidatePlanVerificationError
+                .databaseBoundVerificationRequired
+        }
         try FlowIdentifierValidator().validate(request.runID, kind: .runID)
         let ledger = try await workspaceStore.loadAttestedRunLedger(runID: request.runID)
         let manifest = ledger.runManifest
-        let expectedCandidatePlanArtifactID: String?
-        if let artifactID = request.candidatePlanArtifactID {
-            expectedCandidatePlanArtifactID = artifactID
-        } else if request.candidatePlanPath == nil {
-            let generatedReferences = XcircuitePlanningArtifactStore
-                .generatedCandidatePlanReferences(in: manifest)
-            guard generatedReferences.count <= 1 else {
-                throw XcircuiteCandidatePlanVerificationError.invalidArtifactReference(
-                    path: XcircuitePlanningArtifactStore.generatedCandidatePlanDirectory,
-                    reason: "multiple generated candidate plans are retained; specify an artifact ID or path."
-                )
-            }
-            expectedCandidatePlanArtifactID = generatedReferences.first?.artifactID
-                ?? XcircuitePlanningArtifactStore.candidatePlanArtifactID
-        } else {
-            expectedCandidatePlanArtifactID = nil
-        }
-        let currentCandidatePlanRef = try requiredCandidatePlanReference(
-            explicitPath: request.candidatePlanPath,
-            artifactID: expectedCandidatePlanArtifactID,
+        let currentCandidatePlanRef = try await requiredCandidatePlanBinding(
+            explicitBinding: request.candidatePlanArtifact,
             manifest: manifest,
-            runID: request.runID,
-            projectRoot: projectRoot
+            runID: request.runID
         )
-        let plan: XcircuiteCandidatePlan = try await decodeRetainedArtifact(
+        let plan: XcircuitePlanningCandidateDraft = try await decodeRetainedArtifact(
             currentCandidatePlanRef,
-            as: XcircuiteCandidatePlan.self
+            as: XcircuitePlanningCandidateDraft.self
         )
         guard plan.runID == request.runID else {
             throw XcircuiteCandidatePlanVerificationError.runMismatch(
@@ -69,11 +42,12 @@ public struct XcircuiteCandidatePlanVerifier: Sendable {
                 actual: plan.runID
             )
         }
-        let candidatePlanRef = try await artifactStore.persistCandidatePlanSnapshot(
+        let candidatePlanBinding = try await artifactStore.persistCandidatePlanSnapshot(
             plan,
             runID: request.runID,
             projectRoot: projectRoot
         )
+        let candidatePlanRef = candidatePlanBinding.reference
         let planningProblem = try await loadPlanningProblem(
             for: plan,
             manifest: manifest
@@ -86,38 +60,23 @@ public struct XcircuiteCandidatePlanVerifier: Sendable {
             for: plan,
             candidatePlanReference: candidatePlanRef
         )
-        let actionDomainContext = try await loadOrPersistActionDomainSnapshot(
+        let actionDomainContext = try await loadRequiredActionDomainSnapshot(
             manifest: manifest,
             runID: request.runID,
             projectRoot: projectRoot
         )
 
-        let verification: XcircuitePlanVerification
-        if request.verificationMode == "post-execution" {
-            verification = try await makePostExecutionPlanVerification(
-                plan: plan,
-                candidatePlanRef: candidatePlanRef,
-                actionDomainSnapshotRef: actionDomainContext.reference,
-                actionDomainSnapshot: actionDomainContext.snapshot,
-                planningProblemValidationRef: planningProblemValidationRef,
-                planningProblem: planningProblem,
-                approvals: approvals,
-                manifest: manifest,
-                projectRoot: projectRoot
-            )
-        } else {
-            verification = makePlanVerification(
-                plan: plan,
-                candidatePlanRef: candidatePlanRef,
-                actionDomainSnapshotRef: actionDomainContext.reference,
-                actionDomainSnapshot: actionDomainContext.snapshot,
-                planningProblemValidationRef: planningProblemValidationRef,
-                planningProblem: planningProblem,
-                approvals: approvals,
-                verificationMode: request.verificationMode,
-                projectRoot: projectRoot
-            )
-        }
+        let verification = await makePlanVerification(
+            plan: plan,
+            candidatePlanArtifact: candidatePlanBinding,
+            actionDomainSnapshotArtifact: actionDomainContext.reference,
+            actionDomainSnapshot: actionDomainContext.snapshot,
+            planningProblemValidationArtifact: planningProblemValidationRef,
+            planningProblem: planningProblem,
+            approvals: approvals,
+            verificationMode: request.verificationMode,
+            projectRoot: projectRoot
+        )
         let verificationRef = try await artifactStore.persistPlanVerification(
             verification,
             runID: request.runID,
@@ -134,7 +93,7 @@ public struct XcircuiteCandidatePlanVerifier: Sendable {
         try await appendActionRecord(
             verification: verification,
             candidatePlanRef: candidatePlanRef,
-            verificationRef: verificationRef
+            verificationRef: verificationRef.reference
         )
 
         return XcircuiteCandidatePlanVerificationResult(
@@ -143,7 +102,7 @@ public struct XcircuiteCandidatePlanVerifier: Sendable {
             problemID: plan.problemID,
             planID: plan.planID,
             accepted: verification.accepted,
-            candidatePlanPath: candidatePlanRef.path,
+            candidatePlanPath: candidatePlanBinding.path,
             planVerificationArtifact: verificationRef,
             rejectedPlansArtifact: rejectedPlansRef,
             nextActions: verification.nextActions
@@ -151,16 +110,16 @@ public struct XcircuiteCandidatePlanVerifier: Sendable {
     }
 
     public func makePlanVerification(
-        plan: XcircuiteCandidatePlan,
-        candidatePlanRef: ArtifactReference,
-        actionDomainSnapshotRef: ArtifactReference? = nil,
+        plan: XcircuitePlanningCandidateDraft,
+        candidatePlanArtifact: FlowArtifactBinding,
+        actionDomainSnapshotArtifact: FlowArtifactBinding? = nil,
         actionDomainSnapshot: XcircuitePlanningActionDomainSnapshot? = nil,
-        planningProblemValidationRef: ArtifactReference? = nil,
+        planningProblemValidationArtifact: FlowArtifactBinding? = nil,
         planningProblem: XcircuiteCircuitPlanningProblem? = nil,
         approvals: [FlowApprovalRecord] = [],
         verificationMode: String = "preflight",
         projectRoot: URL? = nil
-    ) -> XcircuitePlanVerification {
+    ) async -> XcircuitePlanVerification {
         let symbolicSummary = symbolicVerificationSummary(
             for: plan,
             actionDomainSnapshot: actionDomainSnapshot,
@@ -174,17 +133,15 @@ public struct XcircuiteCandidatePlanVerifier: Sendable {
         let missingGoalAtoms = missingGoalAtomRefs(from: goalCoverage)
         let riskReviewer = XcircuiteCandidatePlanRiskReviewer()
         let riskReviews = riskReviewer.riskReviews(for: plan, approvals: approvals)
-        let artifactReferences = uniqueArtifactReferences(
-            [candidatePlanRef]
-            + [actionDomainSnapshotRef, planningProblemValidationRef].compactMap { $0 }
+        let artifactBindings = uniqueArtifactBindings(
+            [candidatePlanArtifact]
+            + [actionDomainSnapshotArtifact, planningProblemValidationArtifact].compactMap { $0 }
         )
-        let planningProblemValidationArtifact = planningProblemValidationRef
-        let actionDomainSnapshotArtifact = actionDomainSnapshotRef
-        let gateResults = makeGateResults(
+        let gateResults = await makeGateResults(
             plan: plan,
             stepResults: stepResults,
             riskReviews: riskReviews,
-            artifactRefs: artifactReferences,
+            artifactBindings: artifactBindings,
             projectRoot: projectRoot
         )
         let diagnostics = planDiagnostics(for: plan, stepResults: stepResults)
@@ -207,15 +164,13 @@ public struct XcircuiteCandidatePlanVerifier: Sendable {
             && plan.unresolvedObjectives.isEmpty
         let correctnessGateResults = makeCorrectnessGateResults(
             plan: plan,
-            candidatePlanArtifact: candidatePlanRef,
-            verificationMode: verificationMode,
+            candidatePlanArtifact: candidatePlanArtifact.reference,
             planningProblem: planningProblem,
-            planningProblemValidationArtifact: planningProblemValidationArtifact,
-            actionDomainSnapshotArtifact: actionDomainSnapshotArtifact,
+            planningProblemValidationArtifact: planningProblemValidationArtifact?.reference,
+            actionDomainSnapshotArtifact: actionDomainSnapshotArtifact?.reference,
             stepResults: stepResults,
             gateResults: gateResults,
             goalCoverage: goalCoverage,
-            artifactReferences: artifactReferences,
             diagnostics: diagnostics,
             accepted: accepted,
             nextActions: nextActions
@@ -226,12 +181,12 @@ public struct XcircuiteCandidatePlanVerifier: Sendable {
             planID: plan.planID,
             runID: plan.runID,
             verificationMode: verificationMode,
-            candidatePlanRef: candidatePlanRef,
+            candidatePlanRef: candidatePlanArtifact.reference,
             stepResults: stepResults,
             gateResults: gateResults,
             correctnessGateResults: correctnessGateResults,
             riskReviews: riskReviews,
-            artifactRefs: artifactReferences,
+            artifactBindings: artifactBindings,
             initialSymbolicState: symbolicSummary.initialSymbolicState,
             finalSymbolicState: symbolicSummary.finalSymbolicState,
             goalCoverageStatus: goalCoverageStatus(from: goalCoverage),

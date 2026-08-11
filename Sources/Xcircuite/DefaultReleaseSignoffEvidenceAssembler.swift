@@ -57,7 +57,10 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                 )
                 try await qualificationValidator.validate(
                     qualification,
-                    reading: QualificationArtifactReader(persistence: artifacts),
+                    reading: QualificationArtifactReader(
+                        persistence: artifacts,
+                        bindings: source.allArtifacts
+                    ),
                     at: request.evaluatedAt
                 )
             } catch {
@@ -98,7 +101,7 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                     qualificationID: qualification.qualificationID
                 ),
                 axis: source.axis,
-                artifact: source.resultArtifact,
+                artifact: source.resultArtifact.reference,
                 designDigest: request.designArtifact.digest.hexadecimalValue,
                 pdkDigest: request.pdkArtifact.digest.hexadecimalValue,
                 toolID: qualification.toolID,
@@ -238,7 +241,7 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
         let declaredInputs = source.executionInputs + source.derivedInputs
         guard !declaredInputs.isEmpty,
               Set(declaredInputs).count == declaredInputs.count,
-              Set(declaredInputs) == Set(provenance.inputs) else {
+              Set(declaredInputs.map(\.reference)) == Set(provenance.inputs) else {
             throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
                 "declared execution and derived inputs do not exactly match execution provenance"
             )
@@ -247,7 +250,7 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
 
     private func validate(
         _ qualification: ToolProcessQualificationEvidence,
-        pdkArtifact: ArtifactReference
+        pdkArtifact: FlowArtifactBinding
     ) throws {
         guard qualification.scope.pdkDigest?.caseInsensitiveCompare(
             pdkArtifact.digest.hexadecimalValue
@@ -260,10 +263,10 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
 
     private func validateOperationalProvenance(
         _ provenance: ExecutionProvenance,
-        resultArtifact: ArtifactReference,
+        resultArtifact: FlowArtifactBinding,
         qualification: ToolProcessQualificationEvidence,
-        designArtifact: ArtifactReference,
-        pdkArtifact: ArtifactReference,
+        designArtifact: FlowArtifactBinding,
+        pdkArtifact: FlowArtifactBinding,
         evaluatedAt: Date
     ) throws {
         let qualifiedImplementation = [provenance.producer] + provenance.supportingTools
@@ -279,15 +282,15 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             )
         }
         guard provenance.inputs.contains(where: {
-            matchesImmutableArtifact($0, designArtifact)
+            matchesImmutableArtifact($0, designArtifact.reference)
         }), provenance.inputs.contains(where: {
-            matchesImmutableArtifact($0, pdkArtifact)
+            matchesImmutableArtifact($0, pdkArtifact.reference)
         }) else {
             throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
                 "execution provenance does not bind the exact release design and PDK artifacts"
             )
         }
-        guard provenance.completedAt <= evaluatedAt else {
+        guard executionDate(provenance.completedAt) <= evaluatedAt else {
             throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
                 "execution completed after the release evidence evaluation time"
             )
@@ -326,7 +329,11 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             let result = try decode(LogicSimulationResult.self, from: data)
             try requireRunID(result.runID, expected: runID)
             try requireExactInputs(request.inputs, provenance: result.provenance)
-            try await verify(result.artifacts, reading: artifacts)
+            try await verify(
+                result.artifacts,
+                bindings: source.allArtifacts,
+                reading: artifacts
+            )
             return EvaluatedEvidence(
                 evaluation: executionEvaluation(
                     result.status,
@@ -357,7 +364,12 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                 )
             }
             if let proofArtifact = evidence.proofArtifact {
-                _ = try await artifacts.loadArtifactContent(for: proofArtifact)
+                _ = try await artifacts.loadArtifactContent(
+                    for: try requireBinding(
+                        for: proofArtifact,
+                        in: source.allArtifacts
+                    )
+                )
             }
             let acceptance = NativeLogicSynthesisAcceptanceEvaluator().evaluate(
                 request: request,
@@ -380,7 +392,11 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             try requireRunID(result.runID, expected: runID)
             try requireRTLAnalysis(result.payload.analysis, for: source.axis)
             try requireExactInputs(request.executionInputArtifacts, provenance: result.provenance)
-            try await verify(result.artifacts, reading: artifacts)
+            try await verify(
+                result.artifacts,
+                bindings: source.allArtifacts,
+                reading: artifacts
+            )
             let hasSignoffFinding = result.payload.findings.contains {
                 $0.severity == .error || $0.severity == .warning
             }
@@ -413,7 +429,11 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             try requireRunID(result.runID, expected: runID)
             try DFTResultValidator().validate(result, for: request)
             try requireExactInputs(request.executionInputArtifacts, provenance: result.provenance)
-            try await verify(result.artifacts, reading: artifacts)
+            try await verify(
+                result.artifacts,
+                bindings: source.allArtifacts,
+                reading: artifacts
+            )
             let semanticPass: Bool
             if result.status == .completed,
                !result.diagnostics.contains(where: { $0.severity == .error }) {
@@ -441,8 +461,22 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             try requireRunID(request.runID, expected: runID)
             let result = try decode(PowerIntentParsingResult.self, from: data)
             try requireRunID(result.runID, expected: runID)
-            try requireExactInputs(request.inputs, provenance: result.provenance)
-            try await verify(result.artifacts, reading: artifacts)
+            try requireExactInputs(
+                try request.inputs.map { input in
+                    guard let reference = input.reference else {
+                        throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
+                            "power-intent request input lacks an exact content identity"
+                        )
+                    }
+                    return reference
+                },
+                provenance: result.provenance
+            )
+            try await verify(
+                result.artifacts,
+                bindings: source.allArtifacts,
+                reading: artifacts
+            )
             guard result.status != .completed
                 || result.payload.reference != nil
                     && result.payload.intent != nil
@@ -476,7 +510,11 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             try requireRunID(result.runID, expected: runID)
             let provenance = result.evidence.provenance
             try requireExactInputs(request.inputs, provenance: provenance)
-            try await verify(result.artifacts, reading: artifacts)
+            try await verify(
+                result.artifacts,
+                bindings: source.allArtifacts,
+                reading: artifacts
+            )
             try await ReleaseSignoffRawEvidenceValidator().validateTiming(
                 provenance: provenance,
                 resultArtifacts: result.artifacts,
@@ -505,7 +543,11 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             try requireRunID(result.runID, expected: runID)
             let provenance = result.evidence.provenance
             try requireExactInputs(request.inputs, provenance: provenance)
-            try await verify(result.artifacts, reading: artifacts)
+            try await verify(
+                result.artifacts,
+                bindings: source.allArtifacts,
+                reading: artifacts
+            )
             try await ReleaseSignoffRawEvidenceValidator().validateTiming(
                 provenance: provenance,
                 resultArtifacts: result.artifacts,
@@ -596,10 +638,14 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             let result = try decode(PEXRunResult.self, from: data)
             let provenance = result.provenance
             try requireExactInputs(
-                source.executionInputs + source.derivedInputs,
+                (source.executionInputs + source.derivedInputs).map(\.reference),
                 provenance: provenance
             )
-            try await verify(result.artifacts, reading: artifacts)
+            try await verify(
+                result.artifacts,
+                bindings: source.allArtifacts,
+                reading: artifacts
+            )
             try await ReleaseSignoffRawEvidenceValidator().validatePEX(
                 result,
                 qualificationScope: qualification.scope,
@@ -637,8 +683,15 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             try requirePhysicalStage(request.stage, for: source.axis)
             let result = try decode(PhysicalDesignResult.self, from: data)
             try requireRunID(result.runID, expected: runID)
-            try requireExactInputs(request.inputs, provenance: result.provenance)
-            try await verify(result.artifacts, reading: artifacts)
+            try requireExactInputs(
+                request.inputs,
+                provenance: result.provenance
+            )
+            try await verify(
+                result.artifacts,
+                bindings: source.allArtifacts,
+                reading: artifacts
+            )
             return EvaluatedEvidence(
                 evaluation: try await physicalDesignEvaluation(
                     result,
@@ -669,7 +722,11 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                 )
             }
             try requireExactInputs(request.executionInputArtifacts, provenance: result.provenance)
-            try await verify(result.artifacts, reading: artifacts)
+            try await verify(
+                result.artifacts,
+                bindings: source.allArtifacts,
+                reading: artifacts
+            )
             return EvaluatedEvidence(
                 evaluation: try electricalEvaluation(result, axis: source.axis),
                 provenance: result.provenance
@@ -738,7 +795,7 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
         request: PhysicalDesignRequest,
         axis: ReleaseSignoffAxis,
         qualification: ToolProcessQualificationEvidence,
-        supportingArtifacts: [ArtifactReference],
+        supportingArtifacts: [FlowArtifactBinding],
         reading artifacts: any FlowArtifactPersisting
     ) async throws -> Evaluation {
         switch result.status {
@@ -748,16 +805,25 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                   let completionReference = result.payload.stageCompletionEvidence,
                   request.executionIntent == .productionImplementation,
                   result.payload.claims.geometry == .verified,
-                  result.artifacts.contains(manifestReference),
-                  result.artifacts.contains(completionReference),
-                  supportingArtifacts.contains(manifestReference),
-                  supportingArtifacts.contains(completionReference) else {
+                  result.artifactBindings.contains(manifestReference),
+                  result.artifactBindings.contains(completionReference),
+                  supportingArtifacts.contains(where: {
+                      $0.reference == manifestReference.reference
+                  }),
+                  supportingArtifacts.contains(where: {
+                      $0.reference == completionReference.reference
+                  }) else {
                 return Evaluation(
                     disposition: .blocked,
                     reason: "Physical-design execution completed without a verified canonical layout and retained run manifest."
                 )
             }
-            let manifestData = try await artifacts.loadArtifactContent(for: manifestReference)
+            let manifestData = try await artifacts.loadArtifactContent(
+                for: try requireBinding(
+                    for: manifestReference.reference,
+                    in: supportingArtifacts
+                )
+            )
             let manifest: PhysicalDesignRunManifest
             do {
                 manifest = try PhysicalDesignJSONCodec().decode(
@@ -779,14 +845,19 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                   let productionConfiguration = manifest.productionConfiguration,
                   productionConfiguration == request.productionConfiguration,
                   let processEvidenceReference = manifest.processEvidence,
-                  result.artifacts.contains(processEvidenceReference),
-                  supportingArtifacts.contains(processEvidenceReference) else {
+                  result.artifactBindings.contains(processEvidenceReference),
+                  supportingArtifacts.contains(where: {
+                      $0.reference == processEvidenceReference.reference
+                  }) else {
                 throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
                     "physical-design run manifest does not match the request and canonical result"
                 )
             }
             let processEvidenceData = try await artifacts.loadArtifactContent(
-                for: processEvidenceReference
+                for: try requireBinding(
+                    for: processEvidenceReference.reference,
+                    in: supportingArtifacts
+                )
             )
             let processEvidence: PhysicalDesignProcessEvidence
             do {
@@ -809,9 +880,9 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                   processEvidence.environment == result.provenance.environment,
                   processEvidence.termination == .completed,
                   processEvidence.exitCode == 0,
-                  processEvidence.startedAt >= result.provenance.startedAt,
-                  processEvidence.completedAt <= result.provenance.completedAt,
-                  processEvidence.outputs.contains(completionReference),
+                  processEvidence.startedAt >= executionDate(result.provenance.startedAt),
+                  processEvidence.completedAt <= executionDate(result.provenance.completedAt),
+                  processEvidence.outputs.contains(completionReference.reference),
                   qualification.scope.implementationID == productionConfiguration.executable.toolID,
                   qualification.scope.toolVersion == processEvidence.observedVersion,
                   qualification.scope.binaryDigest.caseInsensitiveCompare(
@@ -822,7 +893,10 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                 )
             }
             let completionData = try await artifacts.loadArtifactContent(
-                for: completionReference
+                for: try requireBinding(
+                    for: completionReference.reference,
+                    in: supportingArtifacts
+                )
             )
             let completion: PhysicalDesignStageCompletionEvidence
             do {
@@ -838,9 +912,9 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             guard completion.isValid,
                   completion.runID == result.runID,
                   completion.stage == request.stage,
-                  completion.outputLayout == physicalDesign.layoutArtifact,
+                  completion.outputLayout == physicalDesign.layoutArtifact.reference,
                   completion.metrics == result.payload.metrics,
-                  completion.completedAt <= result.provenance.completedAt else {
+                  completion.completedAt <= executionDate(result.provenance.completedAt) else {
                 throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
                     "physical-design completion evidence does not match the result stage, output, metrics, or execution interval"
                 )
@@ -1111,15 +1185,35 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
 
     private func verify(
         _ references: [ArtifactReference],
+        bindings: [FlowArtifactBinding],
         reading artifacts: any FlowArtifactPersisting
     ) async throws {
         for reference in Set(references) {
-            _ = try await artifacts.loadArtifactContent(for: reference)
+            _ = try await artifacts.loadArtifactContent(
+                for: try requireBinding(for: reference, in: bindings)
+            )
         }
     }
 
+    private func requireBinding(
+        for reference: ArtifactReference,
+        in bindings: [FlowArtifactBinding]
+    ) throws -> FlowArtifactBinding {
+        let matches = Array(Set(bindings.filter { $0.reference == reference }))
+        guard matches.count == 1, let binding = matches.first else {
+            throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
+                "expected one exact availability binding for \(reference.id.description), found \(matches.count)"
+            )
+        }
+        return binding
+    }
+
+    private func executionDate(_ timestamp: ExecutionTimestamp) -> Date {
+        Date(timeIntervalSince1970: timestamp.secondsSinceUnixEpoch)
+    }
+
     private func uniqueArtifacts(_ artifacts: [ArtifactReference]) -> [ArtifactReference] {
-        Array(Set(artifacts)).sorted { $0.id.rawValue < $1.id.rawValue }
+        Array(Set(artifacts)).sorted { $0.id.description < $1.id.description }
     }
 
     private func evidenceID(
@@ -1127,7 +1221,7 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
         source: ReleaseSignoffEvidenceSource,
         qualificationID: String
     ) -> String {
-        "\(runID).\(source.axis.rawValue).\(source.resultArtifact.id.rawValue).\(qualificationID)"
+        "\(runID).\(source.axis.rawValue).\(source.resultArtifact.reference.id.description).\(qualificationID)"
     }
 }
 
@@ -1135,8 +1229,14 @@ private extension DefaultReleaseSignoffEvidenceAssembler {
     struct DFTArtifactReader: DFTArtifactReading {
         let persistence: any FlowArtifactPersisting
 
-        func data(for reference: ArtifactReference) async throws -> Data {
-            try await persistence.loadArtifactContent(for: reference)
+        func data(for binding: DFTArtifactBinding) async throws -> Data {
+            try await persistence.loadArtifactContent(
+                for: FlowArtifactBinding(
+                    logicalID: binding.logicalID,
+                    reference: binding.reference,
+                    availability: binding.availability
+                )
+            )
         }
     }
 
@@ -1152,9 +1252,16 @@ private extension DefaultReleaseSignoffEvidenceAssembler {
 
     struct QualificationArtifactReader: ToolQualificationArtifactReading {
         let persistence: any FlowArtifactPersisting
+        let bindings: [FlowArtifactBinding]
 
         func verifiedData(for reference: ArtifactReference) async throws -> Data {
-            try await persistence.loadArtifactContent(for: reference)
+            let matches = Array(Set(bindings.filter { $0.reference == reference }))
+            guard matches.count == 1, let binding = matches.first else {
+                throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
+                    "expected one qualification binding for \(reference.id.description), found \(matches.count)"
+                )
+            }
+            return try await persistence.loadArtifactContent(for: binding)
         }
     }
 }

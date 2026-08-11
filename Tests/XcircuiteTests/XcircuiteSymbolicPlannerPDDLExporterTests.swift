@@ -84,6 +84,34 @@ struct XcircuiteSymbolicPlannerPDDLExporterTests {
         #expect(manifest.artifacts.contains { $0.artifactID == XcircuitePlanningArtifactStore.problemTranslationAuditArtifactID })
     }
 
+    @Test func exporterExcludesUnregisteredCandidateMutation() throws {
+        let root = try makeTemporaryRoot("pddl-unregistered")
+        defer { removeTemporaryRoot(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
+        var snapshot = makeActionDomainSnapshot(runID: "run-pddl")
+        snapshot.domains[0].operations[0].candidateMutationExecutable = false
+        snapshot.domains[0].operations[0].readinessState = .declared
+        snapshot.domains[0].operations[0].registrationKind = nil
+        snapshot.domains[0].operations[0].handlerVersion = nil
+        snapshot.domains[0].operations[0].handlerIdentity = nil
+
+        let export = XcircuiteSymbolicPlannerPDDLExporter(
+            workspaceStore: store,
+            artifactStore: artifactStore
+        ).makePDDLExport(
+            problem: makePlanningProblem(runID: "run-pddl"),
+            actionDomainSnapshot: snapshot
+        )
+
+        let mapping = try #require(export.actionMappings.first)
+        #expect(mapping.included == false)
+        #expect(mapping.diagnostics.contains {
+            $0.code == "candidate-action-not-registered-mutation"
+        })
+        #expect(!export.domainPDDL.contains("(:action a-fix-m1-width"))
+    }
+
     @Test func exportSymbolicPlannerProblemCLIWritesPDDLArtifacts() async throws {
         let root = try makeTemporaryRoot("symbolic-pddl-cli")
         defer { removeTemporaryRoot(root) }
@@ -324,16 +352,17 @@ struct XcircuiteSymbolicPlannerPDDLExporterTests {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         _ = try await store.persistArtifact(
             content: encoder.encode(makeActionDomainSnapshot(runID: runID)),
-            id: ArtifactID(rawValue: XcircuitePlanningArtifactStore.actionDomainArtifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: ".xcircuite/runs/\(runID)/planning/action-domain-snapshot.json"
-                ),
+            logicalID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "runs", runID, "planning", "action-domain-snapshot.json",
+            ]),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .other,
                 format: .json
             ),
             runID: runID,
+            producer: nil,
             mode: .replaceable
         )
     }
@@ -426,7 +455,12 @@ struct XcircuiteSymbolicPlannerPDDLExporterTests {
                             effects: ["drc-width-fixed"],
                             producedArtifacts: ["drc-summary"],
                             verificationGates: ["native-drc"],
-                            reversible: true
+                            reversible: true,
+                            readinessState: .behaviorallyVerified,
+                            registrationKind: .mutation,
+                            handlerVersion: "drc-repair-v1",
+                            handlerIdentity: "xcircuite.drc.repair-width",
+                            candidateMutationExecutable: true
                         ),
                     ]
                 ),

@@ -1,5 +1,7 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationFileSystem
+import CircuiteFoundationFoundation
 import DesignFlowKernel
 
 /// Concrete persistence boundary for the project-local `.xcircuite` directory.
@@ -9,6 +11,7 @@ import DesignFlowKernel
 public actor XcircuiteWorkspaceStore {
     public nonisolated let projectRoot: URL
     public nonisolated let workspaceRoot: URL
+    public nonisolated let artifactRootID: ArtifactRootID
 
     let pathBoundary = ProjectPathBoundary()
     let fileManager = FileManager.default
@@ -27,6 +30,7 @@ public actor XcircuiteWorkspaceStore {
 
         self.projectRoot = normalizedRoot
         self.workspaceRoot = normalizedRoot.appending(path: ".xcircuite", directoryHint: .isDirectory)
+        self.artifactRootID = Self.workspaceArtifactRootID
         self.transactionFault = nil
     }
 
@@ -46,6 +50,7 @@ public actor XcircuiteWorkspaceStore {
 
         self.projectRoot = normalizedRoot
         self.workspaceRoot = normalizedRoot.appending(path: ".xcircuite", directoryHint: .isDirectory)
+        self.artifactRootID = Self.workspaceArtifactRootID
         self.transactionFault = transactionFault
     }
 
@@ -176,33 +181,23 @@ public actor XcircuiteWorkspaceStore {
         }
     }
 
-    /// Re-verifies a Foundation artifact reference against the project boundary.
-    ///
-    /// Both the recorded byte count and content digest are checked on every
-    /// invocation. Artifact locations are constrained to the project boundary
-    /// before verification so an absolute location or symlink cannot bypass
-    /// project-local persistence.
     @discardableResult
-    public func verify(_ reference: ArtifactReference) throws -> ArtifactIntegrity {
-        let relativePath = try validatedArtifactPath(for: reference)
-        try ensureWorkspace()
-        let lockURL = workspaceRoot.appending(path: ".workspace.lock")
-        return try XcircuiteWorkspaceFileLock.withExclusiveLock(at: lockURL) {
-            try transactionCoordinator.recoverPendingTransactions()
-            let integrity = LocalArtifactVerifier().verify(
-                reference,
-                relativeTo: projectRoot
-            )
-            guard !integrity.issues.contains(where: { $0.code == .missingFile }) else {
-                throw XcircuiteWorkspaceStoreError.missingArtifact(relativePath)
-            }
-            guard integrity.isVerified else {
-                throw XcircuiteWorkspaceStoreError.artifactIntegrityFailed(
-                    path: relativePath,
-                    issues: integrity.issues
-                )
-            }
-            return integrity
+    public func verify(_ binding: FlowArtifactBinding) async throws -> ArtifactIntegrity {
+        _ = try await loadArtifactContent(for: binding)
+        return ArtifactIntegrity()
+    }
+
+    /// Reads and decodes JSON through an exact identity-to-availability binding.
+    public func readJSON<Value: Decodable & Sendable>(
+        _ type: Value.Type,
+        from binding: FlowArtifactBinding
+    ) async throws -> Value {
+        do {
+            return try JSONDecoder().decode(type, from: await loadArtifactContent(for: binding))
+        } catch let error as XcircuiteWorkspaceStoreError {
+            throw error
+        } catch {
+            throw XcircuiteWorkspaceStoreError.decodeFailed(error.localizedDescription)
         }
     }
 
@@ -293,18 +288,13 @@ public actor XcircuiteWorkspaceStore {
         }
     }
 
-    private func validatedArtifactPath(for reference: ArtifactReference) throws -> String {
-        switch reference.locator.location.storage {
-        case .workspaceRelative:
-            let projectRelativePath = reference.locator.location.value
-            _ = try XcircuiteWorkspaceLayout(projectRoot: projectRoot)
-                .url(forProjectRelativePath: projectRelativePath)
-            return projectRelativePath
-        case .absoluteFileURL:
-            let value = reference.locator.location.value
-            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(value)
+    static let workspaceArtifactRootID: ArtifactRootID = {
+        do {
+            return try ArtifactRootID(rawValue: "xcircuite-project")
+        } catch {
+            preconditionFailure("The static Xcircuite artifact root ID is invalid: \(error)")
         }
-    }
+    }()
 
     public func configurationURL(named fileName: String) throws -> URL {
         try XcircuiteWorkspaceLayout(projectRoot: projectRoot).configurationURL(named: fileName)
@@ -316,10 +306,7 @@ public actor XcircuiteWorkspaceStore {
         let lockURL = workspaceRoot.appending(path: ".project.lock")
         try XcircuiteWorkspaceFileLock.withExclusiveLock(at: lockURL) {
             if fileManager.fileExists(atPath: manifestURL.path(percentEncoded: false)) {
-                _ = try readJSON(
-                    XcircuiteProjectManifest.self,
-                    from: ".xcircuite/\(XcircuiteWorkspaceLayout.manifestFileName)"
-                )
+                _ = try loadManifest()
                 return
             }
             let displayName = projectRoot.lastPathComponent.isEmpty ? "Untitled" : projectRoot.lastPathComponent
@@ -340,31 +327,164 @@ public actor XcircuiteWorkspaceStore {
     }
 
     public func loadManifest() throws -> XcircuiteProjectManifest {
-        try readJSON(
-            XcircuiteProjectManifest.self,
-            from: ".xcircuite/\(XcircuiteWorkspaceLayout.manifestFileName)"
+        try decodeProjectManifest(
+            read(
+                from: ".xcircuite/\(XcircuiteWorkspaceLayout.manifestFileName)"
+            )
         )
     }
 
-    public func saveManifest(_ manifest: XcircuiteProjectManifest) throws {
-        try manifest.validate()
-        try writeJSON(
-            manifest,
-            to: ".xcircuite/\(XcircuiteWorkspaceLayout.manifestFileName)"
-        )
+    /// Atomically adds or replaces one database mount while preserving every
+    /// independently updated project-manifest field.
+    @discardableResult
+    public func upsertDatabaseMount(
+        _ mount: XcircuiteDesignDatabaseMount
+    ) throws -> XcircuiteProjectManifest {
+        try updateProjectManifest { manifest in
+            var mounts = manifest.databaseMounts.filter {
+                $0.mountID != mount.mountID
+            }
+            mounts.append(mount)
+            manifest.databaseMounts = mounts.sorted { $0.mountID < $1.mountID }
+        }
     }
 
-    public func makeArtifactReference(
+    /// Atomically removes one database mount.
+    @discardableResult
+    public func removeDatabaseMount(
+        _ mountID: XcircuiteDatabaseMountID
+    ) throws -> XcircuiteProjectManifest {
+        try updateProjectManifest { manifest in
+            guard manifest.databaseMounts.contains(where: {
+                $0.mountID == mountID
+            }) else {
+                throw XcircuiteDatabaseMountManifestError.mountNotFound(mountID)
+            }
+            manifest.databaseMounts.removeAll { $0.mountID == mountID }
+        }
+    }
+
+    /// Atomically replaces the mount catalog and canonicalizes its order.
+    @discardableResult
+    public func replaceDatabaseMounts(
+        _ mounts: [XcircuiteDesignDatabaseMount]
+    ) throws -> XcircuiteProjectManifest {
+        try updateProjectManifest { manifest in
+            manifest.databaseMounts = mounts.sorted { $0.mountID < $1.mountID }
+        }
+    }
+
+    @discardableResult
+    func updateProjectManifest(
+        _ update: (inout XcircuiteProjectManifest) throws -> Void
+    ) throws -> XcircuiteProjectManifest {
+        try ensureWorkspace()
+        let manifestURL = try url(
+            for: ".xcircuite/\(XcircuiteWorkspaceLayout.manifestFileName)"
+        )
+        let lockURL = workspaceRoot.appending(path: ".workspace.lock")
+        return try XcircuiteWorkspaceFileLock.withExclusiveLock(at: lockURL) {
+            try transactionCoordinator.recoverPendingTransactions()
+            let currentData: Data
+            do {
+                currentData = try Data(
+                    contentsOf: manifestURL,
+                    options: [.mappedIfSafe]
+                )
+            } catch {
+                throw XcircuiteWorkspaceStoreError.readFailed(
+                    error.localizedDescription
+                )
+            }
+            var manifest = try decodeProjectManifest(currentData)
+            try update(&manifest)
+            try manifest.validate()
+
+            let encoded: Data
+            do {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                encoded = try encoder.encode(manifest)
+            } catch let error as XcircuiteDatabaseMountManifestError {
+                throw error
+            } catch let error as XcircuiteWorkspaceStoreError {
+                throw error
+            } catch {
+                throw XcircuiteWorkspaceStoreError.encodeFailed(
+                    error.localizedDescription
+                )
+            }
+            do {
+                try encoded.write(to: manifestURL, options: [.atomic])
+            } catch {
+                throw XcircuiteWorkspaceStoreError.writeFailed(
+                    error.localizedDescription
+                )
+            }
+            return manifest
+        }
+    }
+
+    private func decodeProjectManifest(
+        _ data: Data
+    ) throws -> XcircuiteProjectManifest {
+        do {
+            return try JSONDecoder().decode(
+                XcircuiteProjectManifest.self,
+                from: data
+            )
+        } catch let error as XcircuiteDatabaseMountManifestError {
+            throw error
+        } catch let error as XcircuiteWorkspaceStoreError {
+            throw error
+        } catch {
+            if let mountError = Self.databaseMountManifestError(from: error) {
+                throw mountError
+            }
+            throw XcircuiteWorkspaceStoreError.decodeFailed(
+                error.localizedDescription
+            )
+        }
+    }
+
+    private static func databaseMountManifestError(
+        from error: any Error
+    ) -> XcircuiteDatabaseMountManifestError? {
+        if let mountError = error as? XcircuiteDatabaseMountManifestError {
+            return mountError
+        }
+        let context: DecodingError.Context
+        switch error {
+        case DecodingError.dataCorrupted(let value):
+            context = value
+        case DecodingError.keyNotFound(_, let value):
+            context = value
+        case DecodingError.typeMismatch(_, let value):
+            context = value
+        case DecodingError.valueNotFound(_, let value):
+            context = value
+        default:
+            return nil
+        }
+        guard let underlyingError = context.underlyingError else {
+            return nil
+        }
+        return databaseMountManifestError(from: underlyingError)
+    }
+
+    public func makeArtifactBinding(
         forProjectRelativePath path: String,
-        artifactID: String? = nil,
+        logicalID: String? = nil,
         role: ArtifactRole = .output,
         kind: ArtifactKind,
         format: ArtifactFormat
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         try XcircuiteWorkspaceLayout.validateProjectRelativePath(path)
-        let projectRelativePath = path
+        let relativePath = try ArtifactRelativePath(
+            segments: path.split(separator: "/").map(String.init)
+        )
         let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: projectRelativePath),
+            location: try ArtifactLocation(workspaceRelativePath: path),
             role: role,
             kind: kind,
             format: format
@@ -373,24 +493,26 @@ public actor XcircuiteWorkspaceStore {
             locator,
             relativeTo: projectRoot
         )
-        return ArtifactReference(
-            id: try artifactID.map { try ArtifactID(rawValue: $0) },
-            locator: captured.locator,
-            digest: captured.digest,
-            byteCount: captured.byteCount,
-            producer: captured.producer
+        return try FlowArtifactBinding(
+            logicalID: logicalID ?? "project-artifact-\(String(captured.digest.hexadecimalValue.prefix(32)))",
+            reference: captured,
+            availability: .local(
+                artifactID: captured.id,
+                rootID: artifactRootID,
+                relativePath: relativePath
+            )
         )
     }
 
-    public func makeArtifactReference(
+    public func makeArtifactBinding(
         forProjectRelativePath path: String,
-        artifactID: String? = nil,
+        logicalID: String? = nil,
         kind: ArtifactKind,
         format: ArtifactFormat
-    ) throws -> ArtifactReference {
-        try makeArtifactReference(
+    ) throws -> FlowArtifactBinding {
+        try makeArtifactBinding(
             forProjectRelativePath: path,
-            artifactID: artifactID,
+            logicalID: logicalID,
             role: .output,
             kind: kind,
             format: format

@@ -9,14 +9,12 @@ public struct XcircuiteSymbolicPlannerSolverFamilySelector: Sendable {
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        artifactStore: XcircuitePlanningArtifactStore
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
         self.artifactReferenceResolver = XcircuiteSymbolicPlannerArtifactReferenceResolver(
-            workspaceStore: workspaceStore,
-            artifactVerifier: artifactVerifier
+            workspaceStore: workspaceStore
         )
     }
 
@@ -150,7 +148,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilySelector: Sendable {
     private func makeCandidate(
         index: Int,
         validation: XcircuiteSymbolicPlannerSolverValidationResult,
-        fallbackValidationArtifact: ArtifactReference?
+        fallbackValidationArtifact: FlowArtifactBinding?
     ) -> XcircuiteSymbolicPlannerSolverFamilyCandidateResult {
         let missingExpectedActionIDs = missingExpectedActions(validation)
         let evaluatedCost = evaluatedCost(validation)
@@ -417,7 +415,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilySelector: Sendable {
     }
 
     private struct ValidationInput {
-        var reference: ArtifactReference?
+        var reference: FlowArtifactBinding?
         var validation: XcircuiteSymbolicPlannerSolverValidationResult
     }
 }

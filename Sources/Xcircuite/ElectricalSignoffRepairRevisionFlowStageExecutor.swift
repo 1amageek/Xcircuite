@@ -64,8 +64,8 @@ public struct ElectricalSignoffRepairRevisionFlowStageExecutor: FlowStageExecuto
                     message: diagnostic.summary + detail
                 )
             }
-            let committed = persisted.committedNewRevision
-            if result.status == .completed && !committed {
+            let producedDistinctLayoutDigest = persisted.producedDistinctLayoutDigest
+            if result.status == .completed && !producedDistinctLayoutDigest {
                 diagnostics.append(FlowDiagnostic(
                     severity: .error,
                     code: "ELECTRICAL_SIGNOFF_REPAIR_NO_NEW_REVISION",
@@ -75,7 +75,7 @@ public struct ElectricalSignoffRepairRevisionFlowStageExecutor: FlowStageExecuto
             let gateStatus: FlowGateStatus
             let stageStatus: FlowStageStatus
             switch result.status {
-            case .completed where committed:
+            case .completed where producedDistinctLayoutDigest:
                 gateStatus = .passed
                 stageStatus = .succeeded
             case .blocked:
@@ -88,7 +88,10 @@ public struct ElectricalSignoffRepairRevisionFlowStageExecutor: FlowStageExecuto
                 gateStatus = .failed
                 stageStatus = .failed
             }
-            let artifacts = unique(result.artifacts + [wrapperReference])
+            let resultArtifacts = try result.artifactBindings.map {
+                try $0.flowBinding(producer: result.provenance.producer)
+            }
+            let artifacts = unique(resultArtifacts + [wrapperReference])
             return FlowStageResult(
                 stageID: stage.stageID,
                 status: stageStatus,
@@ -199,7 +202,7 @@ public struct ElectricalSignoffRepairRevisionFlowStageExecutor: FlowStageExecuto
     private func persist(
         _ result: XcircuiteElectricalRepairRevisionResult,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await context.persistJSONArtifact(
             result,
             artifactID: "electrical-signoff-repair-revision",
@@ -210,9 +213,9 @@ public struct ElectricalSignoffRepairRevisionFlowStageExecutor: FlowStageExecuto
         )
     }
 
-    private func unique(_ references: [ArtifactReference]) -> [ArtifactReference] {
-        var paths = Set<String>()
-        return references.filter { paths.insert($0.path).inserted }
+    private func unique(_ bindings: [FlowArtifactBinding]) -> [FlowArtifactBinding] {
+        var seen = Set<FlowArtifactBinding>()
+        return bindings.filter { seen.insert($0).inserted }
     }
 
     private func failureResult(stageID: String, code: String, message: String) -> FlowStageResult {

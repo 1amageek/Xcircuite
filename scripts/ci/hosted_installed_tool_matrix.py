@@ -3296,6 +3296,7 @@ def run_lane(args: argparse.Namespace) -> int:
         "lane": lane_name,
         "package": {"repository": None, "revision": None},
         "profileIdentitySHA256": None,
+        "realizationIdentitySHA256": None,
         "toolchainManifestSHA256": None,
         "process": None,
         "tools": None,
@@ -3319,6 +3320,9 @@ def run_lane(args: argparse.Namespace) -> int:
         extract_archive(archive, toolchain_root)
         manifest, manifest_digest = verify_toolchain(lock, toolchain_root)
         evidence["profileIdentitySHA256"] = manifest["profileIdentitySHA256"]
+        evidence["realizationIdentitySHA256"] = manifest[
+            "realizationIdentitySHA256"
+        ]
         evidence["toolchainManifestSHA256"] = manifest_digest
         evidence["process"] = manifest["process"]
         evidence["tools"] = manifest["tools"]
@@ -3928,6 +3932,7 @@ def finalize(args: argparse.Namespace) -> int:
     lanes: list[dict[str, Any]] = []
     diagnostics: list[dict[str, str]] = []
     profile_digests: set[str] = set()
+    realization_digests: set[str] = set()
     manifest_digests: set[str] = set()
     all_evidence_paths = list(input_root.glob("**/lane-evidence.json"))
     parsed_evidence: list[tuple[Path, dict[str, Any]]] = []
@@ -3956,6 +3961,7 @@ def finalize(args: argparse.Namespace) -> int:
         raw_status = lane_evidence.get("status")
         status = "passed" if raw_status == "passed" else "blocked"
         profile_digest = lane_evidence.get("profileIdentitySHA256")
+        realization_digest = lane_evidence.get("realizationIdentitySHA256")
         digest = lane_evidence.get("toolchainManifestSHA256")
         design_identity = lane_evidence.get("designInputIdentity")
         design_digest = design_identity.get("sha256") if isinstance(design_identity, dict) else None
@@ -4041,6 +4047,11 @@ def finalize(args: argparse.Namespace) -> int:
             "status": status,
             "evidence": str(evidence_path.relative_to(input_root)),
             "profileIdentitySHA256": profile_digest if isinstance(profile_digest, str) else None,
+            "realizationIdentitySHA256": (
+                realization_digest
+                if isinstance(realization_digest, str)
+                else None
+            ),
             "toolchainManifestSHA256": digest if isinstance(digest, str) else None,
         }
         if isinstance(lane_evidence.get("package"), dict):
@@ -4056,9 +4067,24 @@ def finalize(args: argparse.Namespace) -> int:
                     "Inspect its retained diagnostics and rerun after correction.",
                 ).diagnostic()
             )
+        if (
+            isinstance(realization_digest, str)
+            and re.fullmatch(r"[0-9a-f]{64}", realization_digest) is not None
+        ):
+            realization_digests.add(realization_digest)
+        else:
+            lane_record["status"] = "blocked"
+            diagnostics.append(
+                MatrixFailure(
+                    "lane_realization_identity_invalid",
+                    f"Hosted lane {lane_name} has no valid realization identity.",
+                    "Rerun the lane from the exact acquired tool and process bytes.",
+                ).diagnostic()
+            )
         if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None:
             manifest_digests.add(digest)
         else:
+            lane_record["status"] = "blocked"
             diagnostics.append(
                 MatrixFailure(
                     "lane_toolchain_digest_invalid",
@@ -4072,6 +4098,7 @@ def finalize(args: argparse.Namespace) -> int:
         ):
             profile_digests.add(profile_digest)
         else:
+            lane_record["status"] = "blocked"
             diagnostics.append(
                 MatrixFailure(
                     "lane_profile_digest_invalid",
@@ -4095,12 +4122,26 @@ def finalize(args: argparse.Namespace) -> int:
                 "Run every lane from the same acquired toolchain artifact.",
             ).diagnostic()
         )
+    if len(realization_digests) != 1:
+        diagnostics.append(
+            MatrixFailure(
+                "realization_identity_not_uniform",
+                "Expected one realization identity across all lanes, "
+                f"found {len(realization_digests)}.",
+                "Run every lane from the same acquired executable, dependency, and process bytes.",
+            ).diagnostic()
+        )
     report = {
         "schemaVersion": SCHEMA_VERSION,
         "kind": "hosted-installed-tool-publication-readiness",
         "status": "passed" if not diagnostics else "blocked",
         "generatedAt": utc_now(),
         "profileIdentitySHA256": next(iter(profile_digests)) if len(profile_digests) == 1 else None,
+        "realizationIdentitySHA256": (
+            next(iter(realization_digests))
+            if len(realization_digests) == 1
+            else None
+        ),
         "toolchainManifestSHA256": next(iter(manifest_digests)) if len(manifest_digests) == 1 else None,
         "lanes": lanes,
         "diagnostics": diagnostics,

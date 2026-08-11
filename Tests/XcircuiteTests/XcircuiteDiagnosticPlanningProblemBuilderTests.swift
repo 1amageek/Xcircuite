@@ -1,4 +1,6 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
+import DesignDatabaseCore
 import DRCEngine
 import Foundation
 import LVSEngine
@@ -9,6 +11,100 @@ import DesignFlowKernel
 
 @Suite("Xcircuite diagnostic planning problem builder")
 struct XcircuiteDiagnosticPlanningProblemBuilderTests {
+    @Test func diagnosticTranslatorsProduceObjectiveOnlyDrafts() async throws {
+        let drcSummaryData = try JSONEncoder().encode(makeDRCSummary())
+        let drcSummaryBinding = try exactSummaryBinding(
+            logicalID: "drc-summary",
+            data: drcSummaryData
+        )
+        let drcDraft = try await XcircuiteDRCPlanningTranslator().translate(
+            XcircuitePlanningTranslationContext(
+                request: XcircuitePlanningProblemGenerationRequest(
+                    runID: "run-drc-draft",
+                    source: .drcSummary
+                ),
+                summaryPath: "reports/drc-summary.json",
+                summaryData: drcSummaryData,
+                layoutPath: "layout/top.gds",
+                technologyPath: nil,
+                repairHintPath: nil,
+                repairHintData: nil,
+                metricReportData: nil,
+                actionDomainPath: "planning/action-domain.json",
+                summaryArtifact: drcSummaryBinding
+            )
+        )
+        let lvsSummaryData = try JSONEncoder().encode(makeLVSSummary())
+        let lvsSummaryBinding = try exactSummaryBinding(
+            logicalID: "lvs-summary",
+            data: lvsSummaryData
+        )
+        let lvsDraft = try await XcircuiteLVSPlanningTranslator().translate(
+            XcircuitePlanningTranslationContext(
+                request: XcircuitePlanningProblemGenerationRequest(
+                    runID: "run-lvs-draft",
+                    source: .lvsSummary
+                ),
+                summaryPath: "reports/lvs-summary.json",
+                summaryData: lvsSummaryData,
+                layoutPath: "layout/top.gds",
+                technologyPath: nil,
+                repairHintPath: nil,
+                repairHintData: nil,
+                metricReportData: nil,
+                actionDomainPath: "planning/action-domain.json",
+                summaryArtifact: lvsSummaryBinding
+            )
+        )
+
+        for draft in [drcDraft, lvsDraft] {
+            #expect(!draft.objectives.isEmpty)
+            #expect(!draft.constraints.isEmpty)
+            #expect(draft.problem.candidateActions.isEmpty)
+            #expect(draft.problem.actionDomainRefs.isEmpty)
+            #expect(!draft.problem.riskClassifications.isEmpty)
+            let risksAreObjectiveOnly = draft.problem.riskClassifications.allSatisfy {
+                $0.affectedActionIDs.isEmpty
+            }
+            #expect(risksAreObjectiveOnly)
+            #expect(!draft.problem.verificationGates.isEmpty)
+        }
+        #expect(
+            drcDraft.sourceReferences.first { $0.refID == "drc-summary" }?
+                .artifactID == drcSummaryBinding.reference.id.description
+        )
+        #expect(
+            lvsDraft.sourceReferences.first { $0.refID == "lvs-summary" }?
+                .artifactID == lvsSummaryBinding.reference.id.description
+        )
+    }
+
+    @Test func diagnosticTranslatorRejectsMissingExactSummaryArtifact() async throws {
+        do {
+            _ = try await XcircuiteDRCPlanningTranslator().translate(
+                XcircuitePlanningTranslationContext(
+                    request: XcircuitePlanningProblemGenerationRequest(
+                        runID: "run-drc-missing-identity",
+                        source: .drcSummary
+                    ),
+                    summaryPath: "reports/drc-summary.json",
+                    summaryData: try JSONEncoder().encode(makeDRCSummary()),
+                    layoutPath: nil,
+                    technologyPath: nil,
+                    repairHintPath: nil,
+                    repairHintData: nil,
+                    metricReportData: nil,
+                    actionDomainPath: nil
+                )
+            )
+            Issue.record("A path-only diagnostic source must not be translated.")
+        } catch let error as XcircuiteExactDiagnosticSourceBindingError {
+            #expect(error == .missingExactSummaryArtifact(source: .drcSummary))
+        } catch {
+            Issue.record("Unexpected error type: \(String(reflecting: error))")
+        }
+    }
+
     @Test func drcSummaryBecomesPlanningProblemAndRunArtifact() async throws {
         let root = try makeTemporaryRoot("drc-planning")
         defer { removeTemporaryRoot(root) }
@@ -101,7 +197,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         })
         let loaded = try await store.readJSON(
             XcircuiteCircuitPlanningProblem.self,
-            from: reference.path
+            from: reference
         )
         #expect(loaded == problem)
         try expectValidPlanningProblem(problem, problemPath: reference.path)
@@ -834,7 +930,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         }
     }
 
-    @Test func generatePlanningProblemCLIReadsDRCSummaryFromRunManifest() async throws {
+    @Test func generatePlanningProblemUsesExecutableRegistryForDRCSummary() async throws {
         let root = try makeTemporaryRoot("drc-planning-cli")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -870,27 +966,42 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
             runID: "run-1"
         )
 
-        let json = try await XcircuiteFlowCLICommand.run(
-            arguments: [
-                "generate-planning-problem",
-                "--project-root",
-                root.path(percentEncoded: false),
-                "--run-id",
-                "run-1",
-                "--source",
-                "drc-summary",
-                "--layout-artifact-id",
-                "layout-gds",
-                "--repair-hint-artifact-id",
-                "drc-repair-hints",
-                "--layout-netlist-path",
-                "circuits/layout.spice",
-                "--schematic-netlist-path",
-                "circuits/schematic.spice",
-            ]
+        let registration = XcircuiteMutationRegistration(
+            domainID: "layout-edit",
+            operationID: "layout.resize-shape",
+            handlerVersion: "fixture-v1",
+            handlerIdentity: "fixture.layout.resize-shape",
+            inputSchemaID: "fixture.layout.resize-shape.v1",
+            targetFacetIDs: [try DesignFacetID(rawValue: "layout.physical")],
+            requiredVerification: [],
+            compiler: DRCPlanningMutationCompiler(),
+            proposer: DRCPlanningActionProposer()
         )
-        let data = try #require(json.data(using: .utf8))
-        let result = try JSONDecoder().decode(XcircuitePlanningProblemGenerationResult.self, from: data)
+        let operationRegistry = try XcircuiteOperationRegistry(
+            registrations: [],
+            mutationRegistrations: [registration]
+        )
+        let artifactStore = XcircuitePlanningArtifactStore(
+            workspaceStore: store,
+            snapshotBuilder: XcircuiteActionDomainSnapshotBuilder(
+                operationRegistry: operationRegistry
+            )
+        )
+        let result = try await XcircuitePlanningProblemGenerator(
+            workspaceStore: store,
+            artifactStore: artifactStore,
+            operationRegistry: operationRegistry
+        ).generateRepairProblem(
+            request: XcircuitePlanningProblemGenerationRequest(
+                runID: "run-1",
+                source: .drcSummary,
+                layoutArtifactID: "layout-gds",
+                layoutNetlistPath: "circuits/layout.spice",
+                schematicNetlistPath: "circuits/schematic.spice",
+                repairHintArtifactID: "drc-repair-hints"
+            ),
+            projectRoot: root
+        )
 
         #expect(result.status == "generated")
         #expect(result.runID == "run-1")
@@ -903,10 +1014,26 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         #expect(result.schematicNetlistPath == "circuits/schematic.spice")
         #expect(result.problemArtifact.artifactID == XcircuitePlanningArtifactStore.problemArtifactID)
         #expect(result.problemArtifact.byteCount > 0)
+        #expect(result.actionDomainPath == ".xcircuite/runs/run-1/planning/action-domain-snapshot.json")
+
+        let manifest = try await store.loadRunManifest(runID: "run-1")
+        let actionDomainBinding = try #require(manifest.artifacts.first {
+            $0.logicalID == XcircuitePlanningArtifactStore.actionDomainArtifactID
+        })
+        let actionDomainSnapshot = try await store.readJSON(
+            XcircuitePlanningActionDomainSnapshot.self,
+            from: actionDomainBinding
+        )
+        let resizeOperation = try #require(actionDomainSnapshot.domains
+            .first { $0.domainID == "layout-edit" }?
+            .operations
+            .first { $0.operationID == "layout.resize-shape" })
+        #expect(resizeOperation.candidateMutationExecutable)
+        #expect(resizeOperation.handlerVersion == "fixture-v1")
 
         let problem = try await store.readJSON(
             XcircuiteCircuitPlanningProblem.self,
-            from: result.problemArtifact.path
+            from: result.problemArtifact
         )
         #expect(problem.sourceRefs.first?.path == summaryPath)
         #expect(problem.sourceRefs.contains {
@@ -973,7 +1100,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         }
     }
 
-    @Test func artifactRegistrationPreservesDistinctLocatorsAndRejectsAmbiguousPlanningInput() async throws {
+    @Test func artifactRegistrationPreservesDistinctBindingsAndRejectsAmbiguousPlanningInput() async throws {
         let root = try makeTemporaryRoot("drc-planning-duplicate-artifact")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -1001,9 +1128,11 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
             runID: "run-duplicate"
         )
         let ledger = try await store.loadRunLedger(runID: "run-duplicate")
-        let retained = ledger.artifacts.filter { $0.id.rawValue == "drc-summary" }
+        let retained = ledger.artifacts.filter { $0.logicalID == "drc-summary" }
         #expect(retained.count == 2)
         #expect(Set(retained.map(\.path)) == Set([summaryPath, duplicatePath]))
+        #expect(Set(retained.map(\.reference)).count == 1)
+        #expect(Set(retained.map(\.availability)).count == 2)
 
         let generator = XcircuitePlanningProblemGenerator(
             workspaceStore: store,
@@ -1024,7 +1153,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         }
     }
 
-    @Test func generatePlanningProblemCLIReadsLVSSummaryFromExplicitPath() async throws {
+    @Test func generatePlanningProblemCLIRejectsMissingExecutableRegistry() async throws {
         let root = try makeTemporaryRoot("lvs-planning-cli")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -1034,51 +1163,27 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         try await store.writeJSON(makeLVSSummary(), to: summaryPath)
         try await store.writeJSON(makeLVSPolicyRepairHints(), to: repairHintPath)
 
-        let json = try await XcircuiteFlowCLICommand.run(
-            arguments: [
-                "generate-planning-problem",
-                "--project-root",
-                root.path(percentEncoded: false),
-                "--run-id",
-                "run-2",
-                "--source",
-                "lvs-summary",
-                "--summary-path",
-                summaryPath,
-                "--repair-hint-path",
-                repairHintPath,
-                "--schematic-netlist-path",
-                "circuits/top.spice",
-                "--pretty",
-            ]
-        )
-        let data = try #require(json.data(using: .utf8))
-        let result = try JSONDecoder().decode(XcircuitePlanningProblemGenerationResult.self, from: data)
-
-        #expect(result.status == "generated")
-        #expect(result.source == .lvsSummary)
-        #expect(result.problemID == "run-2-lvs-repair-problem")
-        #expect(result.summaryPath == summaryPath)
-        #expect(result.repairHintPath == repairHintPath)
-        #expect(result.schematicNetlistPath == "circuits/top.spice")
-
-        let problem = try await store.readJSON(
-            XcircuiteCircuitPlanningProblem.self,
-            from: result.problemArtifact.path
-        )
-        #expect(problem.sourceRefs.first?.path == summaryPath)
-        #expect(problem.initialStateRefs.contains {
-            $0.refID == "schematic-netlist-ref" && $0.path == "circuits/top.spice"
-        })
-        #expect(problem.sourceRefs.contains {
-            $0.refID == "lvs-repair-hints" && $0.path == repairHintPath
-        })
-        #expect(problem.objectives.first?.evidence["sourceEngineOperation"] == .text("lvs.export-repair-hints"))
-        #expect(problem.objectives.first?.evidence["sourceRepairHintID"] == .text("lvs-repair-0-LVS_MODEL_MISMATCH"))
-        #expect(problem.candidateActions.contains {
-            $0.operationID == "lvs.policy-repair"
-                && $0.parameterHints["sourceRepairHintID"] == .text("lvs-repair-0-LVS_MODEL_MISMATCH")
-        })
+        await #expect(throws: XcircuitePlanningProblemGenerationError
+            .noExecutableCandidateActions(source: "lvs-summary")) {
+            _ = try await XcircuiteFlowCLICommand.run(
+                arguments: [
+                    "generate-planning-problem",
+                    "--project-root",
+                    root.path(percentEncoded: false),
+                    "--run-id",
+                    "run-2",
+                    "--source",
+                    "lvs-summary",
+                    "--summary-path",
+                    summaryPath,
+                    "--repair-hint-path",
+                    repairHintPath,
+                    "--schematic-netlist-path",
+                    "circuits/top.spice",
+                    "--pretty",
+                ]
+            )
+        }
     }
 
     private func makeTemporaryRoot(_ name: String) throws -> URL {
@@ -1415,14 +1520,17 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         encoder.outputFormatting = [.sortedKeys]
         _ = try await store.persistArtifact(
             content: encoder.encode(value),
-            id: ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
+            logicalID: artifactID,
+            relativePath: try ArtifactRelativePath(
+                segments: path.split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .input,
                 kind: kind,
                 format: format
             ),
             runID: runID,
+            producer: nil,
             mode: .replaceable
         )
     }
@@ -1438,15 +1546,98 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
     ) async throws {
         _ = try await store.persistArtifact(
             content: data,
-            id: ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
+            logicalID: artifactID,
+            relativePath: try ArtifactRelativePath(
+                segments: path.split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .input,
                 kind: kind,
                 format: format
             ),
             runID: runID,
+            producer: nil,
             mode: .replaceable
         )
     }
+}
+
+private struct DRCPlanningActionProposer: XcircuiteCandidateActionProposalMaking {
+    func proposeCandidateActions(
+        for draft: XcircuitePlanningProblemDraft,
+        operation: XcircuiteOperationRegistration
+    ) async throws -> [XcircuitePlanningCandidateAction] {
+        let sourceRepairHintID = draft.objectives.first?
+            .evidence["sourceRepairHintID"] ?? .text("unknown-repair-hint")
+        return [
+            XcircuitePlanningCandidateAction(
+                actionID: "registered-layout-resize-shape",
+                domainID: operation.key.domainID,
+                operationID: operation.key.operationID,
+                maturity: .planned,
+                reason: "Use the registered layout resize mutation.",
+                sourceObjectiveIDs: draft.objectives.map(\.objectiveID),
+                requiredInputRefs: [
+                    "layout-ref",
+                    "layout-netlist-ref",
+                    "schematic-netlist-ref",
+                ],
+                verificationGates: [
+                    "artifact-integrity",
+                    "native-drc",
+                    "native-lvs",
+                ],
+                parameterHints: [
+                    "sourceRepairHintID": sourceRepairHintID,
+                    "lvsInputs": .lvsInputs(PlanningLVSInputs(
+                        layoutNetlistReferenceID: "layout-netlist-ref",
+                        schematicNetlistReferenceID: "schematic-netlist-ref",
+                        topCell: "TOP"
+                    )),
+                ]
+            ),
+        ]
+    }
+}
+
+private struct DRCPlanningMutationCompiler: XcircuiteMutationPlanCompiling {
+    func compileMutationPlan(
+        _ request: XcircuiteMutationPlanCompilationRequest,
+        baseSnapshot: DesignReadSnapshotView
+    ) async throws -> DesignMutationPlan {
+        _ = request
+        _ = baseSnapshot
+        throw DRCPlanningMutationCompilerError.notInvoked
+    }
+}
+
+private enum DRCPlanningMutationCompilerError: Error {
+    case notInvoked
+}
+
+private func exactSummaryBinding(
+    logicalID: String,
+    data: Data
+) throws -> FlowArtifactBinding {
+    let reference = try ArtifactReference(
+        digest: SHA256ContentDigester().digest(data: data),
+        byteCount: UInt64(data.count),
+        descriptor: ArtifactDescriptor(
+            role: .input,
+            kind: .report,
+            format: .json
+        )
+    )
+    return try FlowArtifactBinding(
+        logicalID: logicalID,
+        reference: reference,
+        availability: .local(
+            artifactID: reference.id,
+            rootID: ArtifactRootID(rawValue: "diagnostic-planning-test-root"),
+            relativePath: ArtifactRelativePath(segments: [
+                "reports",
+                "\(logicalID).json",
+            ])
+        )
+    )
 }

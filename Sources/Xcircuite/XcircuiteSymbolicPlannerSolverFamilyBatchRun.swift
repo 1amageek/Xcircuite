@@ -11,8 +11,8 @@ public struct XcircuiteSymbolicPlannerSolverFamilyBatchRun: Codable, Sendable, H
     public var passedCandidateCount: Int
     public var failedCandidateCount: Int
     public var candidates: [XcircuiteSymbolicPlannerSolverFamilyBatchCandidateResult]
-    public var comparisonArtifact: ArtifactReference
-    public var promotionArtifact: ArtifactReference?
+    public var comparisonArtifact: FlowArtifactBinding
+    public var promotionArtifact: FlowArtifactBinding?
     public var diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
 
     public init(
@@ -25,8 +25,8 @@ public struct XcircuiteSymbolicPlannerSolverFamilyBatchRun: Codable, Sendable, H
         passedCandidateCount: Int,
         failedCandidateCount: Int,
         candidates: [XcircuiteSymbolicPlannerSolverFamilyBatchCandidateResult],
-        comparisonArtifact: ArtifactReference,
-        promotionArtifact: ArtifactReference?,
+        comparisonArtifact: FlowArtifactBinding,
+        promotionArtifact: FlowArtifactBinding?,
         diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic] = []
     ) {
         self.schemaVersion = schemaVersion

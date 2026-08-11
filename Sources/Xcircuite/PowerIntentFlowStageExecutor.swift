@@ -70,10 +70,10 @@ public struct PowerIntentFlowStageExecutor: FlowStageExecutor {
                 kind: ArtifactKind.technology,
                 format: ArtifactFormat.json
             )
-            let sourceURL = try sourceReference.locator.location.resolvedFileURL(relativeTo: projectRoot)
-            let designURL = try designReference.locator.location.resolvedFileURL(relativeTo: projectRoot)
-            let source = try String(contentsOf: sourceURL, encoding: .utf8)
-            let snapshot = try LogicDesignSnapshotCodec.decode(Data(contentsOf: designURL))
+            let sourceData = try await context.infrastructure.loadArtifactContent(for: sourceReference)
+            let designData = try await context.infrastructure.loadArtifactContent(for: designReference)
+            let source = String(decoding: sourceData, as: UTF8.self)
+            let snapshot = try LogicDesignSnapshotCodec.decode(designData)
             let designDigest: String
             if let snapshotDigest = snapshot.designDigest {
                 designDigest = snapshotDigest
@@ -82,15 +82,32 @@ public struct PowerIntentFlowStageExecutor: FlowStageExecutor {
             }
             let request = PowerIntentParsingRequest(
                 runID: context.runID,
-                inputs: [sourceReference, designReference, pdkReference],
+                inputs: try [sourceReference, designReference, pdkReference].map { binding in
+                    try LogicArtifactInput(
+                        path: binding.path,
+                        kind: binding.kind,
+                        format: binding.format,
+                        reference: binding.reference
+                    )
+                },
                 design: LogicDesignReference(
-                    artifact: designReference,
+                    artifact: designReference.reference,
                     topDesignName: topDesignName,
                     designDigest: designDigest
                 ),
                 format: format,
                 sources: [PowerIntentSourceUnit(path: sourceReference.path, source: source, format: format)]
             )
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: [
+                        sourceReference.reference,
+                        designReference.reference,
+                        pdkReference.reference,
+                    ],
+                    stageID: stage.stageID,
+                    context: context
+                )
             let requestArtifact = try await context.persistJSONArtifact(
                 request,
                 artifactID: "power-intent-request",
@@ -116,10 +133,10 @@ public struct PowerIntentFlowStageExecutor: FlowStageExecutor {
                 )
                 var payload = result.payload
                 payload.reference = PowerIntentReference(
-                    artifact: intentReference,
+                    artifact: intentReference.reference,
                     designDigest: designDigest
                 )
-                persistedResult = PowerIntentParsingResult(
+                persistedResult = try PowerIntentParsingResult(
                     schemaVersion: result.schemaVersion,
                     runID: result.runID,
                     status: result.status,
@@ -150,7 +167,7 @@ public struct PowerIntentFlowStageExecutor: FlowStageExecutor {
     private func persistResult(
         _ result: PowerIntentParsingResult,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await context.persistJSONArtifact(
             result,
             artifactID: "\(stageID)-domain-result",
@@ -164,8 +181,8 @@ public struct PowerIntentFlowStageExecutor: FlowStageExecutor {
 
     private func makeStageResult(
         result: PowerIntentParsingResult,
-        resultArtifact: ArtifactReference,
-        artifacts: [ArtifactReference],
+        resultArtifact: FlowArtifactBinding,
+        artifacts: [FlowArtifactBinding],
         context: FlowExecutionContext
     ) throws -> FlowStageResult {
         let diagnostics = result.diagnostics.map { diagnostic in

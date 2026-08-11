@@ -11,29 +11,24 @@ public struct XcircuiteProblemTranslationAuditor: Sendable {
 
     private let workspaceStore: XcircuiteWorkspaceStore
     private let artifactStore: XcircuitePlanningArtifactStore
-    private let artifactVerifier: LocalArtifactVerifier
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        artifactStore: XcircuitePlanningArtifactStore
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
-        self.artifactVerifier = artifactVerifier
     }
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        actionDomainSnapshotBuilder: XcircuiteActionDomainSnapshotBuilder,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        actionDomainSnapshotBuilder: XcircuiteActionDomainSnapshotBuilder
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = XcircuitePlanningArtifactStore(
             workspaceStore: workspaceStore,
             snapshotBuilder: actionDomainSnapshotBuilder
         )
-        self.artifactVerifier = artifactVerifier
     }
 
     public func auditProblemTranslation(
@@ -42,16 +37,17 @@ public struct XcircuiteProblemTranslationAuditor: Sendable {
     ) async throws -> XcircuiteProblemTranslationAuditResult {
         try FlowIdentifierValidator().validate(request.runID, kind: .runID)
         let manifest = try await loadRunManifest(runID: request.runID)
-        let problemPath = try await requiredPath(
+        let problemBinding = try await requiredProblemBinding(
             explicitPath: request.problemPath,
             artifactID: request.problemArtifactID ?? XcircuitePlanningArtifactStore.problemArtifactID,
             manifest: manifest,
             runID: request.runID,
             projectRoot: projectRoot
         )
+        let problemPath = problemBinding.path
         let problem = try await workspaceStore.readJSON(
             XcircuiteCircuitPlanningProblem.self,
-            from: problemPath
+            from: problemBinding
         )
         guard problem.runID == request.runID else {
             throw XcircuiteProblemTranslationAuditError.runMismatch(
@@ -60,7 +56,7 @@ public struct XcircuiteProblemTranslationAuditor: Sendable {
             )
         }
 
-        let actionDomainSnapshot = try await loadOrPersistActionDomainSnapshot(
+        let actionDomainSnapshot = try await loadRequiredActionDomainSnapshot(
             manifest: manifest,
             runID: request.runID,
             projectRoot: projectRoot
@@ -874,28 +870,27 @@ public struct XcircuiteProblemTranslationAuditor: Sendable {
         return try await workspaceStore.loadRunManifest(runID: runID)
     }
 
-    private func loadOrPersistActionDomainSnapshot(
+    private func loadRequiredActionDomainSnapshot(
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
     ) async throws -> XcircuitePlanningActionDomainSnapshot {
         try await XcircuiteActionDomainSnapshotResolver(
-            workspaceStore: workspaceStore,
-            artifactStore: artifactStore
-        ).loadDefaultOrPersist(
+            workspaceStore: workspaceStore
+        ).loadRequiredDefault(
             manifest: manifest,
             runID: runID,
             projectRoot: projectRoot
         ).snapshot
     }
 
-    private func requiredPath(
+    private func requiredProblemBinding(
         explicitPath: String?,
         artifactID: String?,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> String {
+    ) async throws -> FlowArtifactBinding {
         if let explicitPath {
             return try await verifiedExplicitProblemPath(
                 explicitPath,
@@ -903,12 +898,12 @@ public struct XcircuiteProblemTranslationAuditor: Sendable {
                 manifest: manifest,
                 runID: runID,
                 projectRoot: projectRoot
-            ).path
+            )
         }
         guard let artifactID else {
             throw XcircuiteProblemTranslationAuditError.missingProblemReference
         }
-        guard let reference = try verifiedManifestProblemReference(
+        guard let binding = try await verifiedManifestProblemBinding(
             artifactID: artifactID,
             manifest: manifest,
             runID: runID,
@@ -919,7 +914,7 @@ public struct XcircuiteProblemTranslationAuditor: Sendable {
                 artifactID: artifactID
             )
         }
-        return reference.path
+        return binding
     }
 
     private func verifiedExplicitProblemPath(
@@ -928,7 +923,7 @@ public struct XcircuiteProblemTranslationAuditor: Sendable {
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let matches = manifest.artifacts.filter { $0.path == explicitPath }
         guard matches.count <= 1 else {
             throw XcircuiteProblemTranslationAuditError.invalidArtifactReference(
@@ -936,32 +931,31 @@ public struct XcircuiteProblemTranslationAuditor: Sendable {
                 reason: "multiple manifest artifacts reference the same explicit path."
             )
         }
-        let reference: ArtifactReference
+        let binding: FlowArtifactBinding
         if let existing = matches.first {
-            reference = existing
+            binding = existing
         } else {
-            reference = try await workspaceStore.makeArtifactReference(
+            binding = try await workspaceStore.makeArtifactBinding(
                 forProjectRelativePath: explicitPath,
-                artifactID: artifactID,
+                logicalID: artifactID,
                 kind: .other,
                 format: .json
             )
         }
-        try validateProblemReference(
-            reference,
+        try await validateProblemBinding(
+            binding,
             expectedArtifactID: artifactID,
-            runID: runID,
-            projectRoot: projectRoot
+            runID: runID
         )
-        return reference
+        return binding
     }
 
-    private func verifiedManifestProblemReference(
+    private func verifiedManifestProblemBinding(
         artifactID: String,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         let matches = manifest.artifacts.filter { $0.artifactID == artifactID }
         guard !matches.isEmpty else {
             return nil
@@ -972,38 +966,36 @@ public struct XcircuiteProblemTranslationAuditor: Sendable {
                 reason: "run manifest contains \(matches.count) artifacts with the same artifact ID."
             )
         }
-        let reference = matches[0]
-        try validateProblemReference(
-            reference,
+        let binding = matches[0]
+        try await validateProblemBinding(
+            binding,
             expectedArtifactID: artifactID,
-            runID: runID,
-            projectRoot: projectRoot
+            runID: runID
         )
-        return reference
+        return binding
     }
 
-    private func validateProblemReference(
-        _ reference: ArtifactReference,
+    private func validateProblemBinding(
+        _ binding: FlowArtifactBinding,
         expectedArtifactID: String?,
-        runID: String,
-        projectRoot: URL
-    ) throws {
-        if let expectedArtifactID, reference.artifactID != expectedArtifactID {
+        runID: String
+    ) async throws {
+        if let expectedArtifactID, binding.logicalID != expectedArtifactID {
             throw XcircuiteProblemTranslationAuditError.invalidArtifactReference(
-                path: reference.path,
+                path: binding.path,
                 reason: "artifactID does not match requested \(expectedArtifactID)."
             )
         }
-        guard reference.kind == .other, reference.format == .json else {
+        guard binding.kind == .other, binding.format == .json else {
             throw XcircuiteProblemTranslationAuditError.invalidArtifactReference(
-                path: reference.path,
+                path: binding.path,
                 reason: "planning problems must be JSON artifacts."
             )
         }
-        let integrity = artifactVerifier.verify(reference, relativeTo: projectRoot)
+        let integrity = await workspaceStore.verifyArtifact(binding)
         guard integrity.isVerified else {
             throw XcircuiteProblemTranslationAuditError.artifactIntegrityFailed(
-                path: reference.path,
+                path: binding.path,
                 status: integrity.flowVerificationStatus,
                 message: integrity.diagnosticMessage
             )

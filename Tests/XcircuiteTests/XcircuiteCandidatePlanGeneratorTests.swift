@@ -12,7 +12,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-1", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-1", root: root, store: store)
         var problem = makeDRCPlanningProblem()
         problem.objectives[0].evidence = [
             "symbolicGoalAtoms": .textList([
@@ -55,33 +55,33 @@ struct XcircuiteCandidatePlanGeneratorTests {
         #expect(result.planID == "run-1-drc-repair-problem-candidate-plan-1")
         #expect(result.problemPath == problemReference.path)
         #expect(result.executionReadiness == "ready")
-        #expect(result.candidatePlanArtifact.id.rawValue != XcircuitePlanningArtifactStore.candidatePlanArtifactID)
-        #expect(result.candidatePlanArtifact.locator.location.value.hasPrefix(
+        #expect(result.candidatePlanArtifact.artifactID != XcircuitePlanningArtifactStore.candidatePlanArtifactID)
+        #expect(result.candidatePlanArtifact.path.hasPrefix(
             ".xcircuite/runs/run-1/planning/generated-candidate-plans/"
         ))
-        #expect(result.candidatePlanArtifact.locator.location.value.hasSuffix(".json"))
+        #expect(result.candidatePlanArtifact.path.hasSuffix(".json"))
         #expect(!result.candidatePlanArtifact.digest.hexadecimalValue.isEmpty)
         #expect(result.candidatePlanArtifact.byteCount > 0)
         let translationAuditArtifact = try #require(result.problemTranslationAuditArtifact)
-        #expect(translationAuditArtifact.id.rawValue == XcircuitePlanningArtifactStore.problemTranslationAuditArtifactID)
-        #expect(translationAuditArtifact.locator.location.value == ".xcircuite/runs/run-1/planning/problem-translation-audit.json")
+        #expect(translationAuditArtifact.artifactID == XcircuitePlanningArtifactStore.problemTranslationAuditArtifactID)
+        #expect(translationAuditArtifact.path == ".xcircuite/runs/run-1/planning/problem-translation-audit.json")
         let actionDomainArtifact = try #require(result.actionDomainSnapshotArtifact)
-        #expect(actionDomainArtifact.id.rawValue == XcircuitePlanningArtifactStore.actionDomainArtifactID)
-        #expect(actionDomainArtifact.locator.location.value == ".xcircuite/runs/run-1/planning/action-domain-snapshot.json")
+        #expect(actionDomainArtifact.artifactID == XcircuitePlanningArtifactStore.actionDomainArtifactID)
+        #expect(actionDomainArtifact.path == ".xcircuite/runs/run-1/planning/action-domain-snapshot.json")
         #expect(!actionDomainArtifact.digest.hexadecimalValue.isEmpty)
         #expect(actionDomainArtifact.byteCount > 0)
         let traceArtifact = try #require(result.symbolicPlannerTraceArtifact)
-        #expect(traceArtifact.id.rawValue != XcircuitePlanningArtifactStore.symbolicPlannerTraceArtifactID)
-        #expect(traceArtifact.locator.location.value.hasPrefix(
+        #expect(traceArtifact.artifactID != XcircuitePlanningArtifactStore.symbolicPlannerTraceArtifactID)
+        #expect(traceArtifact.path.hasPrefix(
             ".xcircuite/runs/run-1/planning/generated-symbolic-planner-traces/"
         ))
-        #expect(traceArtifact.locator.location.value.hasSuffix(".json"))
+        #expect(traceArtifact.path.hasSuffix(".json"))
         #expect(!traceArtifact.digest.hexadecimalValue.isEmpty)
         #expect(traceArtifact.byteCount > 0)
 
         let plan = try await store.readJSON(
-            XcircuiteCandidatePlan.self,
-            from: result.candidatePlanArtifact.locator.location.value
+            XcircuitePlanningCandidateDraft.self,
+            from: result.candidatePlanArtifact
         )
         #expect(plan.sourceProblemRef.path == problemReference.path)
         #expect(plan.assumptions.map(\.assumptionID) == ["drc-summary-current"])
@@ -93,7 +93,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         let inlineTrace = try #require(result.symbolicPlannerTrace)
         let trace = try await store.readJSON(
             XcircuiteSymbolicPlannerTrace.self,
-            from: traceArtifact.path
+            from: traceArtifact
         )
         #expect(trace == inlineTrace)
         #expect(trace.problemID == problem.problemID)
@@ -184,12 +184,72 @@ struct XcircuiteCandidatePlanGeneratorTests {
         })
     }
 
+    @Test func generateCandidatePlanRejectsMissingActionDomainSnapshot() async throws {
+        let root = try makeTemporaryRoot("candidate-plan-missing-action-domain")
+        defer { removeTemporaryRoot(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
+        try await prepareTestRun(runID: "run-1", store: store)
+        _ = try await artifactStore.persistPlanningProblem(
+            makeDRCPlanningProblem(),
+            runID: "run-1",
+            projectRoot: root
+        )
+
+        await #expect(throws: XcircuiteActionDomainSnapshotResolutionError.self) {
+            try await XcircuiteCandidatePlanGenerator(
+                workspaceStore: store,
+                artifactStore: artifactStore
+            ).generateCandidatePlan(
+                request: XcircuiteCandidatePlanGenerationRequest(runID: "run-1"),
+                projectRoot: root
+            )
+        }
+    }
+
+    @Test func generateCandidatePlanRejectsUnexecutableCandidateAction() async throws {
+        let root = try makeTemporaryRoot("candidate-plan-unexecutable-action")
+        defer { removeTemporaryRoot(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
+        try await prepareCandidatePlanningRun(
+            runID: "run-1",
+            root: root,
+            store: store,
+            executableOperationKeys: []
+        )
+        _ = try await artifactStore.persistPlanningProblem(
+            makeDRCPlanningProblem(),
+            runID: "run-1",
+            projectRoot: root
+        )
+
+        do {
+            _ = try await XcircuiteCandidatePlanGenerator(
+                workspaceStore: store,
+                artifactStore: artifactStore
+            ).generateCandidatePlan(
+                request: XcircuiteCandidatePlanGenerationRequest(runID: "run-1"),
+                projectRoot: root
+            )
+            Issue.record("Expected the unexecutable candidate action to be rejected.")
+        } catch let error as XcircuiteCandidatePlanGenerationError {
+            #expect(error == .unexecutableCandidateAction(
+                actionID: "layout-add-rect-1",
+                domainID: "layout-edit",
+                operationID: "layout.add-rect"
+            ))
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
     @Test func generateCandidatePlanBlocksWhenTranslationAuditBlocks() async throws {
         let root = try makeTemporaryRoot("candidate-plan-audit-block")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-1", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-1", root: root, store: store)
         var problem = makeDRCPlanningProblem()
         problem.objectives[0].sourceRefIDs = []
         _ = try await artifactStore.persistPlanningProblem(
@@ -217,7 +277,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-1", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-1", root: root, store: store)
         var problem = makeDRCPlanningProblem()
         let problemRef = try await artifactStore.persistPlanningProblem(
             problem,
@@ -259,7 +319,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
 
         let refreshedAudit = try await store.readJSON(
             XcircuiteProblemTranslationAudit.self,
-            from: staleAudit.auditArtifact.path
+            from: staleAudit.auditArtifact
         )
         #expect(refreshedAudit.blocking == true)
         #expect(refreshedAudit.status == "failed")
@@ -271,13 +331,12 @@ struct XcircuiteCandidatePlanGeneratorTests {
         })
     }
 
-    @Test func generateCandidatePlanRefreshesTamperedActionDomainSnapshotBeforeUse() async throws {
+    @Test func generateCandidatePlanRejectsTamperedActionDomainSnapshotBeforeUse() async throws {
         let root = try makeTemporaryRoot("candidate-plan-tampered-action-domain")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        let verifier = LocalArtifactVerifier()
-        try await prepareTestRun(runID: "run-1", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-1", root: root, store: store)
         var problem = makeDRCPlanningProblem()
         problem.objectives[0].evidence = [
             "symbolicGoalAtoms": .textList([
@@ -290,10 +349,10 @@ struct XcircuiteCandidatePlanGeneratorTests {
             runID: "run-1",
             projectRoot: root
         )
-        let staleReference = try await artifactStore.persistActionDomainSnapshot(
-            runID: "run-1",
-            projectRoot: root,
-            generatedAt: "before-tamper"
+        let staleReference = try #require(
+            try await store.loadRunManifest(runID: "run-1").artifacts.first {
+                $0.logicalID == XcircuitePlanningArtifactStore.actionDomainArtifactID
+            }
         )
         let tamperedSnapshot = XcircuitePlanningActionDomainSnapshot(
             runID: "run-1",
@@ -304,44 +363,18 @@ struct XcircuiteCandidatePlanGeneratorTests {
             tamperedSnapshot,
             to: staleReference.path
         )
-        let staleIntegrity = verifier.verify(staleReference, relativeTo: root)
+        let staleIntegrity = await store.verifyArtifact(staleReference)
         #expect(!staleIntegrity.isVerified)
 
-        let result = try await XcircuiteCandidatePlanGenerator(
-            workspaceStore: store,
-            artifactStore: artifactStore
-        ).generateCandidatePlan(
-            request: XcircuiteCandidatePlanGenerationRequest(runID: "run-1"),
-            projectRoot: root
-        )
-
-        #expect(result.status == "generated")
-        #expect(result.executionReadiness == "ready")
-        let actionDomainArtifact = try #require(result.actionDomainSnapshotArtifact)
-        let refreshedIntegrity = LocalArtifactVerifier().verify(actionDomainArtifact, relativeTo: root)
-        #expect(refreshedIntegrity.isVerified)
-        #expect(
-            actionDomainArtifact.digest.hexadecimalValue
-                != staleReference.digest.hexadecimalValue
-        )
-        let refreshedSnapshot = try await store.readJSON(
-            XcircuitePlanningActionDomainSnapshot.self,
-            from: actionDomainArtifact.locator.location.value
-        )
-        #expect(refreshedSnapshot.runID == "run-1")
-        #expect(refreshedSnapshot.domains.isEmpty == false)
-        let trace = try #require(result.symbolicPlannerTrace)
-        #expect(trace.selectedActionIDs == ["layout-add-rect-1"])
-
-        let ledger = try await store.loadRunLedger(runID: "run-1")
-        let manifestActionDomain = try #require(ledger.artifacts.first {
-            $0.artifactID == XcircuitePlanningArtifactStore.actionDomainArtifactID
-        })
-        #expect(
-            manifestActionDomain.digest.hexadecimalValue
-                == actionDomainArtifact.digest.hexadecimalValue
-        )
-        #expect(actionDomainArtifact.byteCount == manifestActionDomain.byteCount)
+        await #expect(throws: XcircuiteActionDomainSnapshotResolutionError.self) {
+            try await XcircuiteCandidatePlanGenerator(
+                workspaceStore: store,
+                artifactStore: artifactStore
+            ).generateCandidatePlan(
+                request: XcircuiteCandidatePlanGenerationRequest(runID: "run-1"),
+                projectRoot: root
+            )
+        }
     }
 
     @Test func generateCandidatePlanRejectsTamperedPlanningProblemManifestArtifactBeforeUse() async throws {
@@ -349,7 +382,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-1", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-1", root: root, store: store)
         var problem = makeDRCPlanningProblem()
         let problemReference = try await artifactStore.persistPlanningProblem(
             problem,
@@ -457,7 +490,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-state", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-state", root: root, store: store)
         let problem = makeStateProgressionPlanningProblem()
         _ = try await artifactStore.persistPlanningProblem(
             problem,
@@ -515,7 +548,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-state", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-state", root: root, store: store)
         var problem = makeStateProgressionPlanningProblem()
         problem.objectives.reverse()
         _ = try await artifactStore.persistPlanningProblem(
@@ -537,8 +570,8 @@ struct XcircuiteCandidatePlanGeneratorTests {
 
         #expect(result.executionReadiness == "ready")
         let plan = try await store.readJSON(
-            XcircuiteCandidatePlan.self,
-            from: result.candidatePlanArtifact.path
+            XcircuitePlanningCandidateDraft.self,
+            from: result.candidatePlanArtifact
         )
         #expect(plan.strategy == "state-aware-objective-ordering")
         #expect(plan.steps.map(\.actionID) == ["create-cell-step", "add-rect-step"])
@@ -567,7 +600,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-global-feedback", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-global-feedback", root: root, store: store)
         let problem = makeGlobalFeedbackPlanningProblem()
         _ = try await artifactStore.persistPlanningProblem(
             problem,
@@ -649,7 +682,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-global-feedback", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-global-feedback", root: root, store: store)
         let problem = makeGlobalFeedbackPlanningProblem()
         _ = try await artifactStore.persistPlanningProblem(
             problem,
@@ -793,7 +826,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-global-feedback", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-global-feedback", root: root, store: store)
         let problem = makeGlobalFeedbackPlanningProblem()
         _ = try await artifactStore.persistPlanningProblem(
             problem,
@@ -914,9 +947,10 @@ struct XcircuiteCandidatePlanGeneratorTests {
         #expect(calibrationTrace.appliedActionCount == 1)
         #expect(trace.selectedActionIDs == ["b-lvs-preserving-layout-repair"])
 
+        let persistedTraceBinding = try #require(result.symbolicPlannerTraceArtifact)
         let persistedTrace = try await store.readJSON(
             XcircuiteSymbolicPlannerTrace.self,
-            from: try #require(result.symbolicPlannerTraceArtifact).path
+            from: persistedTraceBinding
         )
         #expect(persistedTrace.policyTrace == policyTrace)
         #expect(persistedTrace.calibrationTrace == calibrationTrace)
@@ -927,7 +961,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-global-feedback", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-global-feedback", root: root, store: store)
         let problem = makeGlobalFeedbackPlanningProblem()
         _ = try await artifactStore.persistPlanningProblem(
             problem,
@@ -1070,18 +1104,18 @@ struct XcircuiteCandidatePlanGeneratorTests {
 
         let familyRun = try await store.readJSON(
             XcircuiteSymbolicPlannerFamilyRun.self,
-            from: result.familyRunArtifact.path
+            from: result.familyRunArtifact
         )
         #expect(familyRun == result.familyRun)
         let promotedPlan = try await store.readJSON(
-            XcircuiteCandidatePlan.self,
-            from: result.familyRun.promotedCandidatePlanArtifact.path
+            XcircuitePlanningCandidateDraft.self,
+            from: result.familyRun.promotedCandidatePlanArtifact
         )
         #expect(promotedPlan.strategy == result.familyRun.selectedStrategy)
         #expect(promotedPlan.steps.map(\.actionID) == ["b-lvs-preserving-layout-repair"])
         let promotedTrace = try await store.readJSON(
             XcircuiteSymbolicPlannerTrace.self,
-            from: result.familyRun.promotedSymbolicPlannerTraceArtifact.path
+            from: result.familyRun.promotedSymbolicPlannerTraceArtifact
         )
         #expect(promotedTrace.strategy == result.familyRun.selectedStrategy)
         #expect(promotedTrace.policyTrace?.usesCalibrationArtifacts == true)
@@ -1104,8 +1138,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
             workspaceStore: store,
             artifactStore: artifactStore
         )
-        let verifier = LocalArtifactVerifier()
-        try await prepareTestRun(runID: "run-1", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-1", root: root, store: store)
         var problem = makeDRCPlanningProblem()
         problem.objectives[0].evidence = [
             "symbolicGoalAtoms": .textList([
@@ -1126,7 +1159,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         let first = try await generator.runSymbolicPlannerFamily(request: request, projectRoot: root)
         let selectedPlanArtifact = first.familyRun.selectedCandidatePlanArtifact
         let selectedPlanSHA256 = selectedPlanArtifact.digest.hexadecimalValue
-        #expect(verifier.verify(selectedPlanArtifact, relativeTo: root).isVerified)
+        _ = try await store.verify(selectedPlanArtifact)
 
         do {
             _ = try await generator.runSymbolicPlannerFamily(request: request, projectRoot: root)
@@ -1141,20 +1174,10 @@ struct XcircuiteCandidatePlanGeneratorTests {
             Issue.record("Expected XcircuiteCandidatePlanGenerationError, got \(error).")
         }
 
-        let selectedPlanIntegrity = verifier.verify(selectedPlanArtifact, relativeTo: root)
-        #expect(selectedPlanIntegrity.isVerified)
-        let actualDigest = try SHA256ContentDigester().digest(
-            fileAt: root.appending(path: selectedPlanArtifact.path),
-            using: .sha256
-        )
-        #expect(actualDigest.hexadecimalValue == selectedPlanSHA256)
+        _ = try await store.verify(selectedPlanArtifact)
+        #expect(selectedPlanArtifact.digest.hexadecimalValue == selectedPlanSHA256)
         let ledger = try await store.loadRunLedger(runID: "run-1")
-        #expect(ledger.artifacts.filter { $0.path == selectedPlanArtifact.path }.count == 1)
-        #expect(ledger.artifacts.contains {
-            $0.artifactID == selectedPlanArtifact.artifactID
-                && $0.path == selectedPlanArtifact.path
-                && $0.digest == selectedPlanArtifact.digest
-        })
+        #expect(ledger.artifacts.filter { $0 == selectedPlanArtifact }.count == 1)
     }
 
     @Test func symbolicPlannerFamilyCandidateArtifactIDsAreScopedByFamilyRun() async throws {
@@ -1166,8 +1189,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
             workspaceStore: store,
             artifactStore: artifactStore
         )
-        let verifier = LocalArtifactVerifier()
-        try await prepareTestRun(runID: "run-1", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-1", root: root, store: store)
         var problem = makeDRCPlanningProblem()
         problem.objectives[0].evidence = [
             "symbolicGoalAtoms": .textList([
@@ -1202,16 +1224,12 @@ struct XcircuiteCandidatePlanGeneratorTests {
         #expect(firstPlanArtifact.artifactID != secondPlanArtifact.artifactID)
         #expect(firstPlanArtifact.path.contains("family/family-a/candidates/1-first-ready-action-per-objective"))
         #expect(secondPlanArtifact.path.contains("family/family-b/candidates/1-first-ready-action-per-objective"))
-        #expect(verifier.verify(firstPlanArtifact, relativeTo: root).isVerified)
-        #expect(verifier.verify(secondPlanArtifact, relativeTo: root).isVerified)
+        _ = try await store.verify(firstPlanArtifact)
+        _ = try await store.verify(secondPlanArtifact)
 
         let ledger = try await store.loadRunLedger(runID: "run-1")
-        #expect(ledger.artifacts.contains {
-            $0.artifactID == firstPlanArtifact.artifactID && $0.path == firstPlanArtifact.path
-        })
-        #expect(ledger.artifacts.contains {
-            $0.artifactID == secondPlanArtifact.artifactID && $0.path == secondPlanArtifact.path
-        })
+        #expect(ledger.artifacts.contains(firstPlanArtifact))
+        #expect(ledger.artifacts.contains(secondPlanArtifact))
     }
 
     @Test func unsupportedGoalAtomsBlockCandidatePlanBeforeGeneration() async throws {
@@ -1219,7 +1237,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-1", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-1", root: root, store: store)
         var problem = makeDRCPlanningProblem()
         problem.objectives[0].evidence = [
             "symbolicGoalAtoms": .textList([
@@ -1264,7 +1282,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await prepareTestRun(runID: "run-1", store: store)
+        try await prepareCandidatePlanningRun(runID: "run-1", root: root, store: store)
         var problem = makeDRCPlanningProblem()
         problem.sourceRefs[0] = XcircuitePlanningReference(
             refID: "drc-summary",
@@ -1715,6 +1733,68 @@ struct XcircuiteCandidatePlanGeneratorTests {
                 blockedStates: ["approval-required"]
             )
         )
+    }
+
+    private func prepareCandidatePlanningRun(
+        runID: String,
+        root: URL,
+        store: XcircuiteWorkspaceStore,
+        executableOperationKeys: Set<String>? = nil
+    ) async throws {
+        guard store.projectRoot.standardizedFileURL == root.standardizedFileURL else {
+            throw CandidatePlanningFixtureError.projectRootMismatch
+        }
+        try await prepareTestRun(runID: runID, store: store)
+        let executableKeys = executableOperationKeys ?? Set([
+            "layout-edit/layout.create-cell",
+            "layout-edit/layout.add-rect",
+            "lvs-signoff/lvs.policy-repair",
+        ])
+        var unresolvedKeys = executableKeys
+        var snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+            runID: runID,
+            generatedAt: "2026-08-12T00:00:00Z"
+        )
+        for domainIndex in snapshot.domains.indices {
+            for operationIndex in snapshot.domains[domainIndex].operations.indices {
+                let key = "\(snapshot.domains[domainIndex].domainID)/\(snapshot.domains[domainIndex].operations[operationIndex].operationID)"
+                guard executableKeys.contains(key) else {
+                    continue
+                }
+                snapshot.domains[domainIndex].operations[operationIndex].maturity = .implemented
+                snapshot.domains[domainIndex].operations[operationIndex].readinessState = .behaviorallyVerified
+                snapshot.domains[domainIndex].operations[operationIndex].registrationKind = .mutation
+                snapshot.domains[domainIndex].operations[operationIndex].handlerVersion = "fixture-v1"
+                snapshot.domains[domainIndex].operations[operationIndex].handlerIdentity = "fixture.\(key)"
+                snapshot.domains[domainIndex].operations[operationIndex].candidateMutationExecutable = true
+                unresolvedKeys.remove(key)
+            }
+        }
+        guard unresolvedKeys.isEmpty else {
+            throw CandidatePlanningFixtureError.missingOperations(unresolvedKeys.sorted())
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        _ = try await store.persistArtifact(
+            content: encoder.encode(snapshot),
+            logicalID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "runs", runID, "planning", "action-domain-snapshot.json",
+            ]),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .other,
+                format: .json
+            ),
+            runID: runID,
+            producer: nil,
+            mode: .replaceable
+        )
+    }
+
+    private enum CandidatePlanningFixtureError: Error {
+        case projectRootMismatch
+        case missingOperations([String])
     }
 
     private func makeTemporaryRoot(_ name: String) throws -> URL {

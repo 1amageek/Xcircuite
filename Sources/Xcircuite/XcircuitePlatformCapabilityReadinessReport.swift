@@ -14,6 +14,7 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
         public var unverifiedTestEvidenceCount: Int
         public var failedTestEvidenceCount: Int
         public var testEvidenceDiagnosticCount: Int
+        public var verifiedAgentLoopLineageCount: Int
 
         public init(
             milestoneCount: Int,
@@ -29,7 +30,8 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
             passedTestEvidenceCount: Int? = nil,
             unverifiedTestEvidenceCount: Int? = nil,
             failedTestEvidenceCount: Int = 0,
-            testEvidenceDiagnosticCount: Int = 0
+            testEvidenceDiagnosticCount: Int = 0,
+            verifiedAgentLoopLineageCount: Int = 0
         ) {
             self.milestoneCount = milestoneCount
             self.passedCount = passedCount
@@ -46,11 +48,12 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
                 ?? max(0, testEvidenceCount - self.passedTestEvidenceCount - failedTestEvidenceCount)
             self.failedTestEvidenceCount = failedTestEvidenceCount
             self.testEvidenceDiagnosticCount = testEvidenceDiagnosticCount
+            self.verifiedAgentLoopLineageCount = verifiedAgentLoopLineageCount
         }
 
     }
 
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 5
 
     public let schemaVersion: Int
     public var reportID: String
@@ -60,6 +63,7 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
     public var summary: Summary
     public var milestones: [XcircuitePlatformCapabilityMilestoneReadiness]
     public var testEvidence: [XcircuitePlatformCapabilityTestEvidence]
+    public var agentLoopLineages: [XcircuitePlatformCapabilityAgentLoopLineageEvidence]
     public var diagnostics: [XcircuitePlatformCapabilityDiagnostic]
     public var nextActions: [String]
 
@@ -71,6 +75,7 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
         summary: Summary,
         milestones: [XcircuitePlatformCapabilityMilestoneReadiness],
         testEvidence: [XcircuitePlatformCapabilityTestEvidence],
+        agentLoopLineages: [XcircuitePlatformCapabilityAgentLoopLineageEvidence] = [],
         diagnostics: [XcircuitePlatformCapabilityDiagnostic],
         nextActions: [String]
     ) {
@@ -82,6 +87,7 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
         self.summary = summary
         self.milestones = milestones
         self.testEvidence = testEvidence
+        self.agentLoopLineages = agentLoopLineages
         self.diagnostics = diagnostics
         self.nextActions = nextActions
     }
@@ -95,6 +101,7 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
         case summary
         case milestones
         case testEvidence
+        case agentLoopLineages
         case diagnostics
         case nextActions
     }
@@ -119,6 +126,10 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
             forKey: .milestones
         )
         testEvidence = try container.decode([XcircuitePlatformCapabilityTestEvidence].self, forKey: .testEvidence)
+        agentLoopLineages = try container.decode(
+            [XcircuitePlatformCapabilityAgentLoopLineageEvidence].self,
+            forKey: .agentLoopLineages
+        )
         diagnostics = try container.decode([XcircuitePlatformCapabilityDiagnostic].self, forKey: .diagnostics)
         nextActions = try container.decode([String].self, forKey: .nextActions)
     }
@@ -133,6 +144,7 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
         try container.encode(summary, forKey: .summary)
         try container.encode(milestones, forKey: .milestones)
         try container.encode(testEvidence, forKey: .testEvidence)
+        try container.encode(agentLoopLineages, forKey: .agentLoopLineages)
         try container.encode(diagnostics, forKey: .diagnostics)
         try container.encode(nextActions, forKey: .nextActions)
     }

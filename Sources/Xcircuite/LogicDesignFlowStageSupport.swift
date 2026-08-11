@@ -25,7 +25,7 @@ struct LogicDesignFlowStageSupport: Sendable {
         context: FlowExecutionContext,
         fileName: String,
         producer: ProducerIdentity
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await context.persistJSONArtifact(
             result,
             artifactID: "\(stageID)-domain-result",
@@ -38,11 +38,11 @@ struct LogicDesignFlowStageSupport: Sendable {
     }
 
     func stageResult(
-        resultArtifact: ArtifactReference,
+        resultArtifact: FlowArtifactBinding,
         status: LogicExecutionStatus,
         diagnostics: [LogicDiagnostic],
         stageID: String,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         context: FlowExecutionContext
     ) throws -> FlowStageResult {
         let flowDiagnostics = diagnostics.map { diagnostic in

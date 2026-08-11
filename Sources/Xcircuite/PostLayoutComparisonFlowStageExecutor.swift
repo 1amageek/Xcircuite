@@ -67,12 +67,14 @@ public struct PostLayoutComparisonFlowStageExecutor: FlowStageExecutor {
                 kind: .waveform,
                 format: .csv
             )
-            let preLayoutWaveformURL = try preLayoutWaveform.locator.location
-                .resolvedFileURL(relativeTo: projectRoot)
-            let postLayoutWaveformURL = try postLayoutWaveform.locator.location
-                .resolvedFileURL(relativeTo: projectRoot)
-            let preLayoutCSV = try String(contentsOf: preLayoutWaveformURL, encoding: .utf8)
-            let postLayoutCSV = try String(contentsOf: postLayoutWaveformURL, encoding: .utf8)
+            let preLayoutData = try await context.infrastructure.loadArtifactContent(
+                for: preLayoutWaveform
+            )
+            let postLayoutData = try await context.infrastructure.loadArtifactContent(
+                for: postLayoutWaveform
+            )
+            let preLayoutCSV = String(decoding: preLayoutData, as: UTF8.self)
+            let postLayoutCSV = String(decoding: postLayoutData, as: UTF8.self)
             try await context.checkCancellation()
             let producer = try ProducerIdentity(
                 kind: .engine,
@@ -83,7 +85,7 @@ public struct PostLayoutComparisonFlowStageExecutor: FlowStageExecutor {
                 preLayoutCSV: preLayoutCSV,
                 postLayoutCSV: postLayoutCSV,
                 options: options,
-                inputs: [preLayoutWaveform, postLayoutWaveform],
+                inputs: [preLayoutWaveform.reference, postLayoutWaveform.reference],
                 producer: producer
             )
             try await context.checkCancellation()

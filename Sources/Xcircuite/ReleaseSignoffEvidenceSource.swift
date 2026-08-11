@@ -1,32 +1,33 @@
 import CircuiteFoundation
+import DesignFlowKernel
 import Foundation
 import ReleaseCore
 
 public struct ReleaseSignoffEvidenceSource: Sendable, Hashable, Codable {
     public var axis: ReleaseSignoffAxis
     public var producer: ReleaseSignoffEvidenceProducer
-    public var requestArtifact: ArtifactReference
-    public var resultArtifact: ArtifactReference
-    public var executionInputs: [ArtifactReference]
-    public var derivedInputs: [ArtifactReference]
-    public var rawEvidence: [ArtifactReference]
-    public var manifestArtifact: ArtifactReference?
-    public var reportArtifact: ArtifactReference?
-    public var qualificationEvidence: [ArtifactReference]
-    public var qualificationArtifact: ArtifactReference
+    public var requestArtifact: FlowArtifactBinding
+    public var resultArtifact: FlowArtifactBinding
+    public var executionInputs: [FlowArtifactBinding]
+    public var derivedInputs: [FlowArtifactBinding]
+    public var rawEvidence: [FlowArtifactBinding]
+    public var manifestArtifact: FlowArtifactBinding?
+    public var reportArtifact: FlowArtifactBinding?
+    public var qualificationEvidence: [FlowArtifactBinding]
+    public var qualificationArtifact: FlowArtifactBinding
 
     public init(
         axis: ReleaseSignoffAxis,
         producer: ReleaseSignoffEvidenceProducer,
-        requestArtifact: ArtifactReference,
-        resultArtifact: ArtifactReference,
-        executionInputs: [ArtifactReference] = [],
-        derivedInputs: [ArtifactReference] = [],
-        rawEvidence: [ArtifactReference] = [],
-        manifestArtifact: ArtifactReference? = nil,
-        reportArtifact: ArtifactReference? = nil,
-        qualificationEvidence: [ArtifactReference] = [],
-        qualificationArtifact: ArtifactReference
+        requestArtifact: FlowArtifactBinding,
+        resultArtifact: FlowArtifactBinding,
+        executionInputs: [FlowArtifactBinding] = [],
+        derivedInputs: [FlowArtifactBinding] = [],
+        rawEvidence: [FlowArtifactBinding] = [],
+        manifestArtifact: FlowArtifactBinding? = nil,
+        reportArtifact: FlowArtifactBinding? = nil,
+        qualificationEvidence: [FlowArtifactBinding] = [],
+        qualificationArtifact: FlowArtifactBinding
     ) {
         self.axis = axis
         self.producer = producer
@@ -41,7 +42,7 @@ public struct ReleaseSignoffEvidenceSource: Sendable, Hashable, Codable {
         self.qualificationArtifact = qualificationArtifact
     }
 
-    public var allArtifacts: [ArtifactReference] {
+    public var allArtifacts: [FlowArtifactBinding] {
         [requestArtifact, resultArtifact, qualificationArtifact]
             + executionInputs
             + derivedInputs

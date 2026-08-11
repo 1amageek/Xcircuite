@@ -177,6 +177,9 @@ extension XcircuiteCandidatePlanGenerator {
         if let operation, operation.maturity != action.maturity {
             blockers.append("action-domain-maturity-mismatch:\(action.domainID)/\(action.operationID)")
         }
+        if let operation, !operation.candidateMutationExecutable {
+            blockers.append("operation-not-registered-mutation:\(action.domainID)/\(action.operationID)")
+        }
         let effectiveMaturity = operation?.maturity ?? action.maturity
         if effectiveMaturity != "implemented" {
             blockers.append("operation-not-implemented:\(action.domainID)/\(action.operationID)")
@@ -201,6 +204,7 @@ extension XcircuiteCandidatePlanGenerator {
         blocker.contains(":missing-input-refs:")
             || blocker.contains(":unsupported-action-domain:")
             || blocker.contains(":unsupported-operation:")
+            || blocker.contains(":operation-not-registered-mutation:")
             || blocker.contains(":action-domain-maturity-mismatch:")
             || blocker.contains("missing-goal-atoms:")
     }

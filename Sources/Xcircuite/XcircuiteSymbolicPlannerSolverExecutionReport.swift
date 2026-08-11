@@ -9,10 +9,10 @@ public struct XcircuiteSymbolicPlannerSolverExecutionReport: Codable, Sendable, 
     public var arguments: [String]
     public var timeoutSeconds: Double
     public var workingDirectoryPath: String
-    public var domainArtifact: ArtifactReference
-    public var problemArtifact: ArtifactReference
-    public var pddlExportArtifact: ArtifactReference?
-    public var planReplayValidationArtifact: ArtifactReference?
+    public var domainArtifact: FlowArtifactBinding
+    public var problemArtifact: FlowArtifactBinding
+    public var pddlExportArtifact: FlowArtifactBinding?
+    public var planReplayValidationArtifact: FlowArtifactBinding?
     public var planReplayValidationStatus: String?
     public var solverPlanOutputPath: String?
     public var solverPlanSource: String?
@@ -32,10 +32,10 @@ public struct XcircuiteSymbolicPlannerSolverExecutionReport: Codable, Sendable, 
         arguments: [String],
         timeoutSeconds: Double,
         workingDirectoryPath: String,
-        domainArtifact: ArtifactReference,
-        problemArtifact: ArtifactReference,
-        pddlExportArtifact: ArtifactReference?,
-        planReplayValidationArtifact: ArtifactReference? = nil,
+        domainArtifact: FlowArtifactBinding,
+        problemArtifact: FlowArtifactBinding,
+        pddlExportArtifact: FlowArtifactBinding?,
+        planReplayValidationArtifact: FlowArtifactBinding? = nil,
         planReplayValidationStatus: String? = nil,
         solverPlanOutputPath: String?,
         solverPlanSource: String?,

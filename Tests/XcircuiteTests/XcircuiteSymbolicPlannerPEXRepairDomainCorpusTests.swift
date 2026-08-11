@@ -146,16 +146,17 @@ struct XcircuiteSymbolicPlannerPEXRepairDomainCorpusTests {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         _ = try await workspaceStore.persistArtifact(
             content: encoder.encode(makeActionDomainSnapshot(runID: runID, repair: repair)),
-            id: ArtifactID(rawValue: XcircuitePlanningArtifactStore.actionDomainArtifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: ".xcircuite/runs/\(runID)/planning/action-domain-snapshot.json"
-                ),
+            logicalID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "runs", runID, "planning", "action-domain-snapshot.json",
+            ]),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .other,
                 format: .json
             ),
             runID: runID,
+            producer: nil,
             mode: .replaceable
         )
     }
@@ -282,7 +283,12 @@ struct XcircuiteSymbolicPlannerPEXRepairDomainCorpusTests {
                                 "pex-summary",
                                 "simulation-metric",
                             ],
-                            reversible: true
+                            reversible: true,
+                            readinessState: .behaviorallyVerified,
+                            registrationKind: .mutation,
+                            handlerVersion: "pex-repair-v1",
+                            handlerIdentity: "xcircuite.\(repair.operationID)",
+                            candidateMutationExecutable: true
                         ),
                     ]
                 ),

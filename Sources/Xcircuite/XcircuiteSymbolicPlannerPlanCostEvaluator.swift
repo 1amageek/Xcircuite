@@ -2,7 +2,7 @@ public struct XcircuiteSymbolicPlannerPlanCostEvaluator: Sendable {
     public init() {}
 
     public func evaluate(
-        candidatePlan: XcircuiteCandidatePlan,
+        candidatePlan: XcircuitePlanningCandidateDraft,
         pddlExport: XcircuiteSymbolicPlannerPDDLExport? = nil
     ) -> XcircuiteSymbolicPlannerPlanCostEvaluation {
         let costByActionID = actionCosts(from: pddlExport)

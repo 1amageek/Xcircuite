@@ -128,6 +128,12 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
                 context: context,
                 workingDirectory: rawDirectory
             )
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: request.executionInputArtifacts,
+                    stageID: stage.stageID,
+                    context: context
+                )
             let requestArtifact = try await context.persistJSONArtifact(
                 request,
                 artifactID: "pex-request",
@@ -473,9 +479,9 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             format: try artifactFormat(for: sourceNetlistFormat)
         )
         return PEXRunRequest(
-            layoutURL: try layoutReference.locator.location.resolvedFileURL(relativeTo: projectRoot),
+            layoutURL: try layoutReference.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             layoutFormat: layoutFormat,
-            sourceNetlistURL: try sourceNetlistReference.locator.location.resolvedFileURL(relativeTo: projectRoot),
+            sourceNetlistURL: try sourceNetlistReference.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             sourceNetlistFormat: sourceNetlistFormat,
             topCell: topCell,
             corners: corners,
@@ -493,7 +499,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             backendSelection: backendSelection,
             options: options,
             workingDirectory: workingDirectory,
-            executionInputArtifacts: [layoutReference, sourceNetlistReference]
+            executionInputArtifacts: [layoutReference.reference, sourceNetlistReference.reference]
         )
     }
 
@@ -554,7 +560,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         from result: PEXRunResult,
         summaryURL: URL?,
         context: FlowExecutionContext
-    ) async throws -> [ArtifactReference] {
+    ) async throws -> [FlowArtifactBinding] {
         let pexRunDirectory = result.manifestURL.deletingLastPathComponent()
         var artifacts = [
             try artifactBuilder.reference(
@@ -577,7 +583,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         }
 
         for artifact in result.artifactManifest.artifacts where artifact.availability == .available {
-            let url = pexRunDirectory.appending(path: artifact.locator.location.value)
+            let url = pexRunDirectory.appending(path: artifact.relativePath.stringValue)
             guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
                 continue
             }
@@ -587,13 +593,13 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
                 context: context
             )
             artifacts.append(reference)
-            if artifact.locator.kind.rawValue == PEXArtifactKind.spefRoundTrip.foundationRawValue {
+            if artifact.descriptor.kind.rawValue == PEXArtifactKind.spefRoundTrip.foundationRawValue {
                 // A distinct retained file is required because a flow stage cannot
                 // publish two artifact identities for the same storage location.
                 let content = try Data(contentsOf: url, options: [.mappedIfSafe])
                 artifacts.append(try await context.persistArtifact(
                     content,
-                    artifactID: "canonical-\(reference.id.rawValue)",
+                    artifactID: "canonical-\(reference.artifactID)",
                     stageID: stageID,
                     directory: "canonical",
                     fileName: url.lastPathComponent,
@@ -611,57 +617,26 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         for artifact: PEXArtifactRecord,
         url: URL,
         context: FlowExecutionContext
-    ) throws -> ArtifactReference {
-        do {
-            return try artifactBuilder.reference(
-                for: url,
-                projectRoot: try context.xcircuiteProjectRoot(),
-                artifactID: artifact.id.rawValue,
-                kind: artifact.locator.kind,
-                format: artifact.locator.format,
-                producer: artifact.reference?.producer
-            )
-        } catch let error as XcircuiteRuntimeError {
-            switch error {
-            case .artifactOutsideProject:
-                return try manifestDeclaredArtifactReference(
-                    for: artifact,
-                    url: url,
-                    context: context
-                )
-            default:
-                throw error
-            }
-        }
-    }
-
-    private func manifestDeclaredArtifactReference(
-        for artifact: PEXArtifactRecord,
-        url: URL,
-        context: FlowExecutionContext
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         guard let declaredReference = artifact.reference else {
             throw XcircuiteRuntimeError.invalidConfiguration(
                 "Available PEX artifact \(artifact.id.rawValue) has no canonical reference."
             )
         }
-        let relativePath = try lexicalProjectRelativePath(
+        let binding = try artifactBuilder.reference(
             for: url,
-            projectRoot: try context.xcircuiteProjectRoot()
+            projectRoot: try context.xcircuiteProjectRoot(),
+            artifactID: artifact.id.rawValue,
+            kind: artifact.descriptor.kind,
+            format: artifact.descriptor.format,
+            producer: artifact.producer
         )
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: relativePath),
-            role: .output,
-            kind: artifact.locator.kind,
-            format: artifact.locator.format
-        )
-        return ArtifactReference(
-            id: artifact.id,
-            locator: locator,
-            digest: declaredReference.digest,
-            byteCount: declaredReference.byteCount,
-            producer: declaredReference.producer
-        )
+        guard binding.reference == declaredReference else {
+            throw XcircuiteRuntimeError.invalidConfiguration(
+                "PEX artifact \(artifact.id.rawValue) content does not match its manifest identity."
+            )
+        }
+        return binding
     }
 
     private func lexicalProjectRelativePath(for url: URL, projectRoot: URL) throws -> String {
@@ -805,7 +780,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             parts.append("corner=\(cornerID.value)")
         }
         if let location = issue.location {
-            parts.append("path=\(location.value)")
+            parts.append("path=\(location.stringValue)")
         }
         return parts.joined(separator: " ")
     }

@@ -56,17 +56,56 @@ public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
     public func makeRuntime(projectRoot: URL) async throws -> XcircuiteFlowRuntime {
         try validate(projectRoot: projectRoot)
 
+        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
         let executors = try executors.map {
             try $0.makeExecutor(projectRoot: projectRoot, toolchainProfile: toolchainProfile)
         }
+        let operationRegistry = try makeOperationRegistry(
+            mutationInputReader: workspaceStore
+        )
         let toolBindings = try await makeToolBindings(projectRoot: projectRoot)
 
         return try XcircuiteFlowRuntime(
             toolRegistry: try ToolRegistry(descriptors: toolBindings.descriptors),
             healthResults: toolBindings.healthResults,
             executors: executors,
-            workspaceStore: try XcircuiteWorkspaceStore(projectRoot: projectRoot),
+            operationRegistry: operationRegistry,
+            workspaceStore: workspaceStore,
             toolchainProfile: toolchainProfile
+        )
+    }
+
+    public func makeOperationRegistry(
+        mutationInputReader: any XcircuiteMutationInputReading,
+        behavioralEvidence: [XcircuiteVerifiedOperationBehavioralEvidence] = [],
+        productionQualifications: [XcircuiteVerifiedOperationProductionQualification] = [],
+        blockers: [XcircuiteOperationBlocker] = []
+    ) throws -> XcircuiteOperationRegistry {
+        let stageRegistrations = executors.map {
+            XcircuiteFlowStageRegistration(spec: $0)
+        }
+        let mutationRegistrations = try XcircuiteCanonicalMutationRegistrations.make(
+            contributions: XcircuiteCanonicalDesignDatabaseContributions.make(),
+            inputReader: mutationInputReader
+        )
+        let stageThenImportRegistrations = try XcircuiteStageImportRegistrations.make(
+            executors: executors,
+            inputReader: mutationInputReader
+        )
+        let resolvedBlockers = XcircuiteCanonicalMutationBlockerBuilder().blockers(
+            for: mutationRegistrations,
+            stageThenImportRegistrations: stageThenImportRegistrations,
+            registeredVerificationStageIDs: Set(executors.map(\.stageID)),
+            existingBlockers: blockers
+        )
+        return try XcircuiteOperationRegistry(
+            registrations: [],
+            stageRegistrations: stageRegistrations,
+            mutationRegistrations: mutationRegistrations,
+            stageThenImportRegistrations: stageThenImportRegistrations,
+            behavioralEvidence: behavioralEvidence,
+            productionQualifications: productionQualifications,
+            blockers: resolvedBlockers
         )
     }
 
@@ -158,7 +197,7 @@ public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
             let record: ToolQualificationRecord
             do {
                 record = try await validator.validatedRecord(
-                    referencedBy: reference,
+                    referencedBy: reference.reference,
                     expectedToolID: baseDescriptor.toolID,
                     reading: workspaceStore
                 )
@@ -182,8 +221,8 @@ public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
         )
     }
 
-    private func qualificationRecordReferences() throws -> [String: ArtifactReference] {
-        var references: [String: ArtifactReference] = [:]
+    private func qualificationRecordReferences() throws -> [String: FlowArtifactBinding] {
+        var references: [String: FlowArtifactBinding] = [:]
         for spec in executors {
             for (toolID, reference) in spec.qualificationRecordReferences() {
                 if let existing = references[toolID], existing != reference {

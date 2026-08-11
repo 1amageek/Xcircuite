@@ -1,12 +1,11 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import DesignFlowKernel
 import Foundation
 
 public struct XcircuitePlanningArtifactStore: Sendable {
     public static let actionDomainArtifactID = "planning-action-domain-snapshot"
     public static let actionDomainRelativePath = "planning/action-domain-snapshot.json"
-    public static let repairPlanFormulationArtifactID = "planning-repair-plan-formulation"
-    public static let repairPlanFormulationRelativePath = "planning/repair-formulation.json"
     public static let problemArtifactID = "planning-problem"
     public static let problemRelativePath = "planning/problem.json"
     public static let planningProblemValidationArtifactID = "planning-problem-validation"
@@ -99,24 +98,42 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         self.snapshotBuilder = snapshotBuilder
     }
 
-    static func generatedCandidatePlanReferences(
+    static func generatedCandidatePlanBindings(
         in manifest: FlowRunManifest
-    ) -> [ArtifactReference] {
+    ) -> [FlowArtifactBinding] {
         let pathPrefix = ".xcircuite/runs/\(manifest.runID)/\(generatedCandidatePlanDirectory)/"
         return manifest.artifacts.filter {
             $0.path.hasPrefix(pathPrefix)
-                && $0.locator.kind == .other
-                && $0.locator.format == .json
+                && $0.kind == .other
+                && $0.format == .json
         }
     }
 
-    public func persistActionDomainSnapshot(runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistActionDomainSnapshot(runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try await persistActionDomainSnapshot(runID: runID, projectRoot: projectRoot, generatedAt: Self.currentTimestamp())
     }
 
-    public func persistActionDomainSnapshot(runID: String, projectRoot: URL, generatedAt: String) async throws -> ArtifactReference {
+    public func persistActionDomainSnapshot(runID: String, projectRoot: URL, generatedAt: String) async throws -> FlowArtifactBinding {
         let snapshot = try snapshotBuilder.snapshot(runID: runID, generatedAt: generatedAt)
-        return try await persistRunJSON(snapshot, id: Self.actionDomainArtifactID, path: Self.actionDomainRelativePath, runID: runID, projectRoot: projectRoot)
+        return try await persistActionDomainSnapshot(
+            snapshot,
+            runID: runID,
+            projectRoot: projectRoot
+        )
+    }
+
+    public func persistActionDomainSnapshot(
+        _ snapshot: XcircuitePlanningActionDomainSnapshot,
+        runID: String,
+        projectRoot: URL
+    ) async throws -> FlowArtifactBinding {
+        try await persistRunJSON(
+            snapshot,
+            id: Self.actionDomainArtifactID,
+            path: Self.actionDomainRelativePath,
+            runID: runID,
+            projectRoot: projectRoot
+        )
     }
 
     public func prepareActionDomainSnapshot(
@@ -137,28 +154,8 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         )
     }
 
-    public func persistRepairPlanFormulation(_ value: XcircuiteRepairPlanFormulation, runID: String, projectRoot: URL) async throws -> ArtifactReference {
-        try validateRun(value.runID, expected: runID)
-        return try await persistRunJSON(value, id: Self.repairPlanFormulationArtifactID, path: Self.repairPlanFormulationRelativePath, runID: runID, projectRoot: projectRoot)
-    }
-
-    public func prepareRepairPlanFormulation(
-        _ value: XcircuiteRepairPlanFormulation,
-        runID: String,
-        projectRoot: URL
-    ) throws -> XcircuitePreparedArtifact {
-        try validateRun(value.runID, expected: runID)
-        return try prepareRunJSON(
-            value,
-            id: Self.repairPlanFormulationArtifactID,
-            path: Self.repairPlanFormulationRelativePath,
-            runID: runID,
-            projectRoot: projectRoot
-        )
-    }
-
     @discardableResult
-    public func persistPlanningProblem(_ value: XcircuiteCircuitPlanningProblem, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistPlanningProblem(_ value: XcircuiteCircuitPlanningProblem, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.problemArtifactID, path: Self.problemRelativePath, runID: runID, projectRoot: projectRoot)
     }
@@ -178,7 +175,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         )
     }
 
-    public func persistPlanningProblemValidation(_ value: XcircuitePlanningProblemValidation, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistPlanningProblemValidation(_ value: XcircuitePlanningProblemValidation, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.planningProblemValidationArtifactID, path: Self.planningProblemValidationRelativePath, runID: runID, projectRoot: projectRoot)
     }
@@ -188,7 +185,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         runID: String,
         projectRoot: URL,
         mode: FlowArtifactPersistenceMode = .replaceable
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -203,7 +200,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         )
     }
 
-    public func persistParameterCandidates(_ values: [XcircuiteParameterCandidate], runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistParameterCandidates(_ values: [XcircuiteParameterCandidate], runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try FlowIdentifierValidator().validate(runID, kind: .runID)
         if let mismatch = values.first(where: { $0.runID != runID }) {
             throw XcircuitePlanningArtifactError.runMismatch(expected: runID, actual: mismatch.runID)
@@ -212,11 +209,11 @@ public struct XcircuitePlanningArtifactStore: Sendable {
     }
 
     @discardableResult
-    public func appendRejectedPlan(_ record: XcircuiteRejectedPlanRecord, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func appendRejectedPlan(_ record: XcircuiteRejectedPlanRecord, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(record.runID, expected: runID)
         let store = try resolvedWorkspaceStore(projectRoot: projectRoot)
         let path = runPath(Self.rejectedPlansRelativePath, runID: runID)
-        let locator = try artifactLocator(path: path, format: .text)
+        let relativePath = try artifactRelativePath(path)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let encodedRecord = try encoder.encode(record)
@@ -228,10 +225,24 @@ public struct XcircuitePlanningArtifactStore: Sendable {
                 .first {
                     $0.artifactID == Self.rejectedPlansArtifactID
                 }
-            var existing = Data()
+            let priorBinding: FlowArtifactBinding?
             if let priorReference {
-                _ = try await store.verify(priorReference)
-                existing = try await store.read(from: priorReference.path)
+                let matches = ledger.artifacts.filter { $0.reference == priorReference }
+                guard matches.count == 1, let match = matches.first else {
+                    throw XcircuitePlanningArtifactError.invalidArtifactBindingCardinality(
+                        logicalID: Self.rejectedPlansArtifactID,
+                        count: matches.count
+                    )
+                }
+                priorBinding = match
+            } else {
+                priorBinding = nil
+            }
+            let existing: Data
+            if let priorBinding {
+                existing = try await store.loadArtifactContent(for: priorBinding)
+            } else {
+                existing = Data()
             }
             let records = try decodeRejectedPlans(existing, runID: runID)
             guard !records.contains(where: { $0.rejectionID == record.rejectionID }) else {
@@ -250,18 +261,14 @@ public struct XcircuitePlanningArtifactStore: Sendable {
                 using: .sha256
             )
             let digestToken = String(digest.hexadecimalValue.prefix(16))
-            let reference = ArtifactReference(
-                id: try ArtifactID(rawValue: Self.rejectedPlansArtifactID),
-                locator: ArtifactLocator(
-                    location: try ArtifactLocation(
-                        workspaceRelativePath: ".xcircuite/runs/\(runID)/planning/rejected-plan-snapshots/\(digestToken).jsonl"
-                    ),
-                    role: .output,
-                    kind: .other,
-                    format: .text
+            let binding = try makePreparedBinding(
+                content: updated,
+                logicalID: Self.rejectedPlansArtifactID,
+                relativePath: artifactRelativePath(
+                    ".xcircuite/runs/\(runID)/planning/rejected-plan-snapshots/\(digestToken).jsonl"
                 ),
-                digest: digest,
-                byteCount: UInt64(updated.count)
+                format: .text,
+                store: store
             )
             let action = FlowRunActionRecord(
                 actionID: "planning.record-rejected-plan-\(record.rejectionID)-\(digestToken)",
@@ -269,18 +276,18 @@ public struct XcircuitePlanningArtifactStore: Sendable {
                 actor: FlowRunActor(kind: .system, identifier: "xcircuite-planning"),
                 actionKind: "planning.recordRejectedPlan",
                 status: .succeeded,
-                inputs: [priorReference].compactMap { $0 },
-                outputs: [reference],
+                inputs: [priorBinding?.reference].compactMap { $0 },
+                outputs: [binding.reference],
                 createdAt: ledger.runManifest.finishedAt ?? ledger.runManifest.updatedAt
             )
             _ = try await store.appendActionArtifacts(
-                [XcircuitePreparedArtifact(reference: reference, content: updated)],
+                [XcircuitePreparedArtifact(binding: binding, content: updated)],
                 action: action
             )
-            return reference
+            return binding
         }
         for attempt in 0..<8 {
-            let existing = try await store.loadArtifactContent(at: locator) ?? Data()
+            let existing = try await store.loadArtifactContent(at: relativePath) ?? Data()
             let records = try decodeRejectedPlans(existing, runID: runID)
             guard !records.contains(where: { $0.rejectionID == record.rejectionID }) else {
                 throw XcircuitePlanningArtifactError.duplicateRejectedPlan(rejectionID: record.rejectionID)
@@ -292,9 +299,11 @@ public struct XcircuitePlanningArtifactStore: Sendable {
             do {
                 return try await store.persistArtifact(
                     content: updated,
-                    id: try ArtifactID(rawValue: Self.rejectedPlansArtifactID),
-                    locator: locator,
+                    logicalID: Self.rejectedPlansArtifactID,
+                    relativePath: relativePath,
+                    descriptor: artifactDescriptor(format: .text),
                     runID: runID,
+                    producer: planningProducer(),
                     mode: .appendOnly
                 )
             } catch XcircuiteWorkspaceStoreError.appendOnlyArtifactConflict where attempt < 7 {
@@ -304,27 +313,27 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         throw XcircuitePlanningArtifactError.concurrentAppendConflict(path: path)
     }
 
-    public func persistParameterCandidateSearchTrace(_ value: XcircuiteParameterCandidateSearchTrace, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistParameterCandidateSearchTrace(_ value: XcircuiteParameterCandidateSearchTrace, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.parameterCandidateSearchTraceArtifactID, path: Self.parameterCandidateSearchTraceRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistParameterCandidateSelectionTrace(_ value: XcircuiteParameterCandidateSelectionTrace, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistParameterCandidateSelectionTrace(_ value: XcircuiteParameterCandidateSelectionTrace, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try FlowIdentifierValidator().validate(runID, kind: .runID)
         return try await persistRunJSON(value, id: Self.parameterCandidateSelectionTraceArtifactID, path: Self.parameterCandidateSelectionTraceRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
     @discardableResult
-    public func persistCandidatePlan(_ value: XcircuiteCandidatePlan, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistCandidatePlan(_ value: XcircuitePlanningCandidateDraft, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.candidatePlanArtifactID, path: Self.candidatePlanRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
     public func persistGeneratedCandidatePlan(
-        _ value: XcircuiteCandidatePlan,
+        _ value: XcircuitePlanningCandidateDraft,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistContentAddressedRunJSON(
             value,
@@ -336,23 +345,21 @@ public struct XcircuitePlanningArtifactStore: Sendable {
     }
 
     public func persistCandidatePlanSnapshot(
-        _ value: XcircuiteCandidatePlan,
+        _ value: XcircuitePlanningCandidateDraft,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistImmutableRunJSON(
             value,
-            id: ArtifactID(
-                stableKey: "candidate-plan-snapshot:\(runID):\(value.planID)"
-            ).rawValue,
+            id: "candidate-plan-snapshot-\(String(value.planID.prefix(80)))",
             directory: "planning/candidate-plans",
             runID: runID,
             projectRoot: projectRoot
         )
     }
 
-    public func persistSymbolicPlannerTrace(_ value: XcircuiteSymbolicPlannerTrace, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerTrace(_ value: XcircuiteSymbolicPlannerTrace, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.symbolicPlannerTraceArtifactID, path: Self.symbolicPlannerTraceRelativePath, runID: runID, projectRoot: projectRoot)
     }
@@ -362,7 +369,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         planID: String,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistContentAddressedRunJSON(
             value,
@@ -373,7 +380,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         )
     }
 
-    public func persistSymbolicPlannerFamilyRun(_ value: XcircuiteSymbolicPlannerFamilyRun, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerFamilyRun(_ value: XcircuiteSymbolicPlannerFamilyRun, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         try FlowIdentifierValidator().validate(value.familyRunID, kind: .artifactID)
         let path = "planning/symbolic-planner/family/\(value.familyRunID)/family-run.json"
@@ -389,16 +396,16 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         return XcircuiteSymbolicPlannerPDDLArtifactSet(domainArtifact: domain, problemArtifact: problem, exportArtifact: export)
     }
 
-    public func persistSymbolicPlannerSolverPlan(_ text: String, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverPlan(_ text: String, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try await persistRunText(text, id: Self.symbolicPlannerSolverPlanArtifactID, path: Self.symbolicPlannerSolverPlanRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerPlanReplayValidation(_ value: XcircuiteSymbolicPlannerPlanReplayValidation, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerPlanReplayValidation(_ value: XcircuiteSymbolicPlannerPlanReplayValidation, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.symbolicPlannerPlanReplayValidationArtifactID, path: Self.symbolicPlannerPlanReplayValidationRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerSolverCertificate(_ value: XcircuiteSymbolicPlannerSolverCertificateParseResult, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverCertificate(_ value: XcircuiteSymbolicPlannerSolverCertificateParseResult, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.symbolicPlannerSolverCertificateArtifactID, path: Self.symbolicPlannerSolverCertificateRelativePath, runID: runID, projectRoot: projectRoot)
     }
@@ -422,12 +429,12 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         return XcircuiteSymbolicPlannerSolverArtifactSet(runArtifact: run, standardOutputArtifact: stdout, standardErrorArtifact: stderr)
     }
 
-    public func persistSymbolicPlannerSolverValidation(_ value: XcircuiteSymbolicPlannerSolverValidationResult, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverValidation(_ value: XcircuiteSymbolicPlannerSolverValidationResult, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value.detachingValidationArtifactReferencesForPersistence(), id: Self.symbolicPlannerSolverValidationArtifactID, path: Self.symbolicPlannerSolverValidationRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerSolverFamilyComparison(_ value: XcircuiteSymbolicPlannerSolverFamilyComparison, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverFamilyComparison(_ value: XcircuiteSymbolicPlannerSolverFamilyComparison, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         try FlowIdentifierValidator().validate(value.comparisonID, kind: .artifactID)
         let path = "planning/symbolic-planner/solver-family/\(value.comparisonID)/solver-family-comparison.json"
@@ -435,7 +442,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         return try await persistRunJSON(value, id: id, path: path, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerSolverFamilyPromotion(_ value: XcircuiteSymbolicPlannerSolverFamilyPromotion, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverFamilyPromotion(_ value: XcircuiteSymbolicPlannerSolverFamilyPromotion, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         try FlowIdentifierValidator().validate(value.comparisonID, kind: .artifactID)
         let path = "planning/symbolic-planner/solver-family/\(value.comparisonID)/solver-family-promotion.json"
@@ -443,7 +450,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         return try await persistRunJSON(value, id: id, path: path, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerSolverFamilyBatch(_ value: XcircuiteSymbolicPlannerSolverFamilyBatchRun, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverFamilyBatch(_ value: XcircuiteSymbolicPlannerSolverFamilyBatchRun, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         try FlowIdentifierValidator().validate(value.comparisonID, kind: .artifactID)
         let path = "planning/symbolic-planner/solver-family/\(value.comparisonID)/solver-family-batch.json"
@@ -451,14 +458,14 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         return try await persistRunJSON(value, id: id, path: path, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerInstalledSolverLane(_ value: XcircuiteSymbolicPlannerInstalledSolverLane, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerInstalledSolverLane(_ value: XcircuiteSymbolicPlannerInstalledSolverLane, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         try FlowIdentifierValidator().validate(value.laneID, kind: .artifactID)
         let id = "\(Self.symbolicPlannerInstalledSolverLaneArtifactID)-\(String(value.laneID.prefix(80)))"
         return try await persistRunJSON(value, id: id, path: Self.symbolicPlannerInstalledSolverLaneRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerSolverFamilyValidation(_ value: XcircuiteSymbolicPlannerSolverValidationResult, runID: String, comparisonID: String, candidateID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverFamilyValidation(_ value: XcircuiteSymbolicPlannerSolverValidationResult, runID: String, comparisonID: String, candidateID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateFamilyIdentifiers(runID: runID, comparisonID: comparisonID, candidateID: candidateID)
         try validateRun(value.runID, expected: runID)
         let path = familyCandidatePath(comparisonID: comparisonID, candidateID: candidateID, fileName: "solver-validation.json")
@@ -466,14 +473,14 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         return try await persistRunJSON(value.detachingValidationArtifactReferencesForPersistence(), id: id, path: path, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerSolverFamilySolverPlan(_ text: String, runID: String, comparisonID: String, candidateID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverFamilySolverPlan(_ text: String, runID: String, comparisonID: String, candidateID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateFamilyIdentifiers(runID: runID, comparisonID: comparisonID, candidateID: candidateID)
         let path = familyCandidatePath(comparisonID: comparisonID, candidateID: candidateID, fileName: "solver-plan.txt")
         let id = familyArtifactID(Self.symbolicPlannerSolverFamilySolverPlanArtifactID, comparisonID: comparisonID, candidateID: candidateID)
         return try await persistRunText(text, id: id, path: path, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerSolverFamilyCertificate(_ value: XcircuiteSymbolicPlannerSolverCertificateParseResult, runID: String, comparisonID: String, candidateID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverFamilyCertificate(_ value: XcircuiteSymbolicPlannerSolverCertificateParseResult, runID: String, comparisonID: String, candidateID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateFamilyIdentifiers(runID: runID, comparisonID: comparisonID, candidateID: candidateID)
         try validateRun(value.runID, expected: runID)
         let path = familyCandidatePath(comparisonID: comparisonID, candidateID: candidateID, fileName: "solver-certificate.json")
@@ -481,19 +488,19 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         return try await persistRunJSON(value, id: id, path: path, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerSolverCorpusAssessmentSuiteSpec(_ value: XcircuiteSymbolicPlannerSolverCorpusSuiteSpec, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverCorpusAssessmentSuiteSpec(_ value: XcircuiteSymbolicPlannerSolverCorpusSuiteSpec, projectRoot: URL) async throws -> FlowArtifactBinding {
         try FlowIdentifierValidator().validate(value.suiteID, kind: .artifactID)
         let path = "\(XcircuiteWorkspaceLayout.directoryName)/assessments/symbolic-planner/\(value.suiteID)/solver-corpus-assessment-suite.json"
         return try await persistProjectJSON(value, id: Self.symbolicPlannerSolverCorpusAssessmentSuiteSpecArtifactID, path: path, projectRoot: projectRoot)
     }
 
-    public func persistSymbolicPlannerSolverCorpusAssessment(_ value: XcircuiteSymbolicPlannerSolverCorpusAssessment, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistSymbolicPlannerSolverCorpusAssessment(_ value: XcircuiteSymbolicPlannerSolverCorpusAssessment, projectRoot: URL) async throws -> FlowArtifactBinding {
         try FlowIdentifierValidator().validate(value.suiteID, kind: .artifactID)
         let path = "\(XcircuiteWorkspaceLayout.directoryName)/assessments/symbolic-planner/\(value.suiteID)/solver-corpus-assessment.json"
         return try await persistProjectJSON(value, id: Self.symbolicPlannerSolverCorpusAssessmentArtifactID, path: path, projectRoot: projectRoot)
     }
 
-    public func persistPlanVerification(_ value: XcircuitePlanVerification, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistPlanVerification(_ value: XcircuitePlanVerification, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistImmutableRunJSON(
             value,
@@ -504,7 +511,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         )
     }
 
-    public func persistPlanExecution(_ value: XcircuiteCandidatePlanExecution, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistPlanExecution(_ value: XcircuiteCandidatePlanExecution, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistImmutableRunJSON(
             value,
@@ -515,40 +522,40 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         )
     }
 
-    public func persistNumericRepairLoop(_ value: XcircuiteNumericRepairLoopResult, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistNumericRepairLoop(_ value: XcircuiteNumericRepairLoopResult, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.numericRepairLoopArtifactID, path: Self.numericRepairLoopRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
     @discardableResult
-    public func persistMetricThresholdProfile(_ value: XcircuiteMetricThresholdProfile, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistMetricThresholdProfile(_ value: XcircuiteMetricThresholdProfile, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.metricThresholdProfileArtifactID, path: Self.metricThresholdProfileRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
     @discardableResult
-    public func persistCostCalibrationReport(_ value: XcircuiteCostCalibrationReport, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistCostCalibrationReport(_ value: XcircuiteCostCalibrationReport, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.costCalibrationArtifactID, path: Self.costCalibrationRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
     @discardableResult
-    public func persistParetoCandidates(_ value: XcircuiteParetoCandidateSet, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistParetoCandidates(_ value: XcircuiteParetoCandidateSet, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunText(try jsonLines(value.candidates), id: Self.paretoCandidatesArtifactID, path: Self.paretoCandidatesRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistImprovementLoop(_ value: XcircuiteImprovementLoopResult, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistImprovementLoop(_ value: XcircuiteImprovementLoopResult, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.improvementLoopArtifactID, path: Self.improvementLoopRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
-    public func persistRejectedFeedbackLearningReport(_ value: XcircuiteRejectedFeedbackLearningReport, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    public func persistRejectedFeedbackLearningReport(_ value: XcircuiteRejectedFeedbackLearningReport, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try validateRun(value.runID, expected: runID)
         return try await persistRunJSON(value, id: Self.rejectedFeedbackLearningReportArtifactID, path: Self.rejectedFeedbackLearningReportRelativePath, runID: runID, projectRoot: projectRoot)
     }
 
-    private func persistRunJSON<Value: Encodable & Sendable>(_ value: Value, id: String, path: String, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    private func persistRunJSON<Value: Encodable & Sendable>(_ value: Value, id: String, path: String, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await persistRunData(encoder.encode(value), id: id, path: path, format: .json, runID: runID, projectRoot: projectRoot)
@@ -566,16 +573,15 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let content = try encoder.encode(value)
-        let reference = ArtifactReference(
-            id: try ArtifactID(rawValue: id),
-            locator: try artifactLocator(
-                path: runPath(path, runID: runID),
-                format: .json
-            ),
-            digest: try SHA256ContentDigester().digest(data: content, using: .sha256),
-            byteCount: UInt64(content.count)
+        let store = try resolvedWorkspaceStore(projectRoot: projectRoot)
+        let binding = try makePreparedBinding(
+            content: content,
+            logicalID: id,
+            relativePath: artifactRelativePath(runPath(path, runID: runID)),
+            format: .json,
+            store: store
         )
-        return XcircuitePreparedArtifact(reference: reference, content: content)
+        return XcircuitePreparedArtifact(binding: binding, content: content)
     }
 
     private func persistImmutableRunJSON<Value: Encodable & Sendable>(
@@ -584,7 +590,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         directory: String,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(value)
@@ -606,14 +612,14 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         directory: String,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(value)
         let digest = try SHA256ContentDigester().digest(data: data, using: .sha256)
         return try await persistRunData(
             data,
-            id: ArtifactID(stableKey: "\(identity):\(digest.hexadecimalValue)").rawValue,
+            id: contentAddressedLogicalID(identity: identity, digest: digest),
             path: "\(directory)/\(digest.hexadecimalValue).json",
             format: .json,
             runID: runID,
@@ -622,7 +628,7 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         )
     }
 
-    private func persistRunText(_ text: String, id: String, path: String, runID: String, projectRoot: URL) async throws -> ArtifactReference {
+    private func persistRunText(_ text: String, id: String, path: String, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         try await persistRunData(Data(text.utf8), id: id, path: path, format: .text, runID: runID, projectRoot: projectRoot)
     }
 
@@ -634,26 +640,30 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         runID: String,
         projectRoot: URL,
         mode: FlowArtifactPersistenceMode = .replaceable
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try FlowIdentifierValidator().validate(runID, kind: .runID)
         let store = try resolvedWorkspaceStore(projectRoot: projectRoot)
         return try await store.persistArtifact(
             content: data,
-            id: try ArtifactID(rawValue: id),
-            locator: try artifactLocator(path: runPath(path, runID: runID), format: format),
+            logicalID: id,
+            relativePath: artifactRelativePath(runPath(path, runID: runID)),
+            descriptor: artifactDescriptor(format: format),
             runID: runID,
+            producer: planningProducer(),
             mode: mode
         )
     }
 
-    private func persistProjectJSON<Value: Encodable & Sendable>(_ value: Value, id: String, path: String, projectRoot: URL) async throws -> ArtifactReference {
+    private func persistProjectJSON<Value: Encodable & Sendable>(_ value: Value, id: String, path: String, projectRoot: URL) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let store = try resolvedWorkspaceStore(projectRoot: projectRoot)
         return try await store.persistProjectArtifact(
             content: encoder.encode(value),
-            id: try ArtifactID(rawValue: id),
-            locator: try artifactLocator(path: path, format: .json)
+            logicalID: id,
+            relativePath: artifactRelativePath(path),
+            descriptor: artifactDescriptor(format: .json),
+            producer: planningProducer()
         )
     }
 
@@ -665,8 +675,57 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         return workspaceStore
     }
 
-    private func artifactLocator(path: String, format: ArtifactFormat) throws -> ArtifactLocator {
-        ArtifactLocator(location: try ArtifactLocation(workspaceRelativePath: path), role: .output, kind: .other, format: format)
+    private func artifactRelativePath(_ path: String) throws -> ArtifactRelativePath {
+        try XcircuiteWorkspaceLayout.validateProjectRelativePath(path)
+        return try ArtifactRelativePath(
+            segments: path.split(separator: "/").map(String.init)
+        )
+    }
+
+    private func artifactDescriptor(format: ArtifactFormat) -> ArtifactDescriptor {
+        ArtifactDescriptor(role: .output, kind: .other, format: format)
+    }
+
+    private func planningProducer() throws -> ProducerIdentity {
+        try ProducerIdentity(
+            kind: .library,
+            identifier: "XcircuitePlanning",
+            version: "2"
+        )
+    }
+
+    private func contentAddressedLogicalID(
+        identity: String,
+        digest: ContentDigest
+    ) -> String {
+        let normalizedIdentity = identity.map { character in
+            character == ":" ? "-" : String(character)
+        }.joined()
+        return "\(String(normalizedIdentity.prefix(80)))-\(String(digest.hexadecimalValue.prefix(32)))"
+    }
+
+    private func makePreparedBinding(
+        content: Data,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        format: ArtifactFormat,
+        store: XcircuiteWorkspaceStore
+    ) throws -> FlowArtifactBinding {
+        let reference = try ArtifactReference(
+            digest: SHA256ContentDigester().digest(data: content, using: .sha256),
+            byteCount: UInt64(content.count),
+            descriptor: artifactDescriptor(format: format)
+        )
+        return try FlowArtifactBinding(
+            logicalID: logicalID,
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: store.artifactRootID,
+                relativePath: relativePath
+            ),
+            producer: planningProducer()
+        )
     }
 
     private func runPath(_ path: String, runID: String) -> String {

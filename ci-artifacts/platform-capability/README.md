@@ -1,8 +1,10 @@
 # Platform Capability Evidence
 
 `readiness-declarations.json` is the reproducible declaration input for the
-bounded platform test runner. `current-platform-capability-readiness.json` is
-the report retained from the latest in-process execution.
+bounded platform test runner. No current report is retained after the breaking
+content-identity and availability split. Until the declarations are executed
+again and a schema-current report is retained, platform capability readiness is
+blocked rather than inferred from the obsolete report.
 
 The execution used the LSI workspace root (the parent of this package) as its
 evidence root so each package path and every workspace-relative
@@ -19,7 +21,8 @@ during `--execute-tests`, when the runner holds the non-serializable receipt
 that binds the declaration, execution record, transcript, exit status, tool
 identity, and artifact digests.
 
-The current report contains 15 passed test-evidence records. Its remaining
-`production-qualified-release-flow` requirement is external: it requires the
-installed production toolchain, exact PDK inputs, independent evidence, and
-ReleaseEngine authorization.
+A replacement report must use content-only `ArtifactReference` values and
+separate `FlowArtifactBinding` availability. The
+`production-qualified-release-flow` requirement remains external: it requires
+the installed production toolchain, exact PDK inputs, independent evidence,
+and ReleaseEngine authorization.

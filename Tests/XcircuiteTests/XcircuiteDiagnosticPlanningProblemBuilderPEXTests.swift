@@ -1,5 +1,6 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import PEXEngine
 import Testing
 @testable import Xcircuite
@@ -8,6 +9,43 @@ import DesignFlowKernel
 
 @Suite("Xcircuite diagnostic planning problem builder PEX")
 struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
+    @Test func pexTranslatorProducesObjectiveOnlyDraft() async throws {
+        let summaryData = try JSONEncoder().encode(makePEXSummary())
+        let summaryBinding = try exactPEXSummaryBinding(data: summaryData)
+        let draft = try await XcircuitePEXPlanningTranslator().translate(
+            XcircuitePlanningTranslationContext(
+                request: XcircuitePlanningProblemGenerationRequest(
+                    runID: "run-pex-draft",
+                    source: .pexSummary
+                ),
+                summaryPath: "reports/pex-summary.json",
+                summaryData: summaryData,
+                layoutPath: "layout/top.gds",
+                technologyPath: "pdk/technology.json",
+                repairHintPath: nil,
+                repairHintData: nil,
+                metricReportData: nil,
+                actionDomainPath: "planning/action-domain.json",
+                summaryArtifact: summaryBinding
+            )
+        )
+
+        #expect(!draft.objectives.isEmpty)
+        #expect(!draft.constraints.isEmpty)
+        #expect(draft.problem.candidateActions.isEmpty)
+        #expect(draft.problem.actionDomainRefs.isEmpty)
+        #expect(!draft.problem.riskClassifications.isEmpty)
+        let risksAreObjectiveOnly = draft.problem.riskClassifications.allSatisfy {
+            $0.affectedActionIDs.isEmpty
+        }
+        #expect(risksAreObjectiveOnly)
+        #expect(!draft.problem.verificationGates.isEmpty)
+        #expect(
+            draft.sourceReferences.first { $0.refID == "pex-summary" }?
+                .artifactID == summaryBinding.reference.id.description
+        )
+    }
+
     @Test func pexSummaryCreatesMetricRecoveryProblem() async throws {
         let summary = makePEXSummary()
         let metricReport = try makePostLayoutMetricReport()
@@ -188,7 +226,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
 
         let problem = try await store.readJSON(
             XcircuiteCircuitPlanningProblem.self,
-            from: result.problemArtifact.path
+            from: result.problemArtifact
         )
         #expect(problem.sourceRefs.first?.path == summaryPath)
         #expect(problem.initialStateRefs.contains {
@@ -392,22 +430,21 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
         runID: String
     ) async throws {
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        let url = root.appending(path: path)
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(value).write(to: url, options: .atomic)
-        let reference = try StageArtifactReferenceBuilder().reference(
-            for: url,
-            projectRoot: root,
-            artifactID: artifactID,
-            kind: kind,
-            format: format,
+        let binding = try await store.persistProjectArtifact(
+            content: encoder.encode(value),
+            logicalID: artifactID,
+            relativePath: try artifactRelativePath(path),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: kind,
+                format: format
+            ),
+            producer: nil,
+            mode: .replaceable
         )
-        _ = try await retainTestArtifact(reference, runID: runID, store: store, projectRoot: root)
+        try await retainArtifactBinding(binding, runID: runID, store: store)
     }
 
     private func registerDataArtifact(
@@ -420,20 +457,73 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
         runID: String
     ) async throws {
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        let url = root.appending(path: path)
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
+        let binding = try await store.persistProjectArtifact(
+            content: data,
+            logicalID: artifactID,
+            relativePath: try artifactRelativePath(path),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: kind,
+                format: format
+            ),
+            producer: nil,
+            mode: .replaceable
         )
-        try data.write(to: url, options: .atomic)
-        let reference = try StageArtifactReferenceBuilder().reference(
-            for: url,
-            projectRoot: root,
-            artifactID: artifactID,
-            kind: kind,
-            format: format,
-        )
-        _ = try await retainTestArtifact(reference, runID: runID, store: store, projectRoot: root)
+        try await retainArtifactBinding(binding, runID: runID, store: store)
     }
+
+    private func retainArtifactBinding(
+        _ binding: FlowArtifactBinding,
+        runID: String,
+        store: XcircuiteWorkspaceStore
+    ) async throws {
+        var ledger = try await store.loadRunLedger(runID: runID)
+        ledger.artifacts.append(binding)
+        let manifest = ledger.runManifest
+        ledger.runManifest = try FlowRunManifest(
+            runID: manifest.runID,
+            status: manifest.status,
+            revision: manifest.revision + 1,
+            actor: manifest.actor,
+            intent: manifest.intent,
+            parentRunID: manifest.parentRunID,
+            createdAt: manifest.createdAt,
+            updatedAt: max(Date(), manifest.updatedAt),
+            startedAt: manifest.startedAt,
+            finishedAt: manifest.finishedAt,
+            artifacts: ledger.artifacts
+        )
+        _ = try await store.saveRunLedger(ledger)
+    }
+
+    private func artifactRelativePath(_ path: String) throws -> ArtifactRelativePath {
+        try ArtifactRelativePath(
+            segments: path.split(separator: "/").map(String.init)
+        )
+    }
+}
+
+private func exactPEXSummaryBinding(data: Data) throws -> FlowArtifactBinding {
+    let reference = try ArtifactReference(
+        digest: SHA256ContentDigester().digest(data: data),
+        byteCount: UInt64(data.count),
+        descriptor: ArtifactDescriptor(
+            role: .input,
+            kind: .report,
+            format: .json
+        )
+    )
+    return try FlowArtifactBinding(
+        logicalID: "pex-summary",
+        reference: reference,
+        availability: .local(
+            artifactID: reference.id,
+            rootID: ArtifactRootID(rawValue: "pex-planning-test-root"),
+            relativePath: ArtifactRelativePath(segments: [
+                "reports",
+                "pex-summary.json",
+            ])
+        )
+    )
 }
 import CircuiteFoundation

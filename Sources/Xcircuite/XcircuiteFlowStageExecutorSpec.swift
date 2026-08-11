@@ -1676,8 +1676,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         return [ToolHealthCheckResult(toolID: oracleTool.toolID, status: .notChecked)]
     }
 
-    func qualificationRecordReferences() -> [String: ArtifactReference] {
-        var references: [String: ArtifactReference] = [:]
+    func qualificationRecordReferences() -> [String: FlowArtifactBinding] {
+        var references: [String: FlowArtifactBinding] = [:]
         if let qualificationRecord = toolSpec.qualificationRecord {
             references[makeDescriptor().toolID] = qualificationRecord
         }

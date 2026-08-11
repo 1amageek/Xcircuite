@@ -8,9 +8,9 @@ public struct XcircuitePlanningProblemValidationResult: Codable, Sendable, Hasha
     public var problemID: String
     public var problemPath: String
     public var validation: XcircuitePlanningProblemValidation
-    public var validationArtifact: ArtifactReference
-    public var problemTranslationAuditArtifact: ArtifactReference?
-    public var actionDomainSnapshotArtifact: ArtifactReference?
+    public var validationArtifact: FlowArtifactBinding
+    public var problemTranslationAuditArtifact: FlowArtifactBinding?
+    public var actionDomainSnapshotArtifact: FlowArtifactBinding?
 
     public init(
         schemaVersion: Int = 1,
@@ -19,9 +19,9 @@ public struct XcircuitePlanningProblemValidationResult: Codable, Sendable, Hasha
         problemID: String,
         problemPath: String,
         validation: XcircuitePlanningProblemValidation,
-        validationArtifact: ArtifactReference,
-        problemTranslationAuditArtifact: ArtifactReference? = nil,
-        actionDomainSnapshotArtifact: ArtifactReference? = nil
+        validationArtifact: FlowArtifactBinding,
+        problemTranslationAuditArtifact: FlowArtifactBinding? = nil,
+        actionDomainSnapshotArtifact: FlowArtifactBinding? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.status = status

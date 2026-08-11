@@ -31,15 +31,21 @@ public struct LogicSynthesisFlowStageExecutor: FlowStageExecutor {
         do {
             try await context.checkCancellation()
             try support.validate(stage: stage, stageID: stageID, toolID: toolID)
-            let requestURL = try await requestInput.resolveExisting(
+            let requestBinding = try await requestInput.resolveArtifactReference(
                 projectRoot: try context.xcircuiteProjectRoot(),
                 runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
+                infrastructure: context.infrastructure,
+                artifactID: "logic-synthesis-request-source",
+                kind: .request,
+                format: .json
             )
             var request = try JSONDecoder().decode(
                 LogicSynthesisRequest.self,
-                from: Data(contentsOf: requestURL)
+                from: await context.infrastructure.loadArtifactContent(
+                    for: requestBinding
+                )
             )
+            try request.validate()
             guard request.runID == context.runID else {
                 return support.blocked(
                     stageID: stageID,
@@ -48,6 +54,19 @@ public struct LogicSynthesisFlowStageExecutor: FlowStageExecutor {
                     message: "Logic synthesis request run ID does not match the flow run."
                 )
             }
+            let prerequisiteBindings = try await XcircuiteRunArtifactBindingResolver()
+                .resolve(
+                    references: request.inputs,
+                    runID: context.runID,
+                    infrastructure: context.infrastructure
+                )
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: [requestBinding.reference]
+                        + prerequisiteBindings.map(\.reference),
+                    stageID: stage.stageID,
+                    context: context
+                )
             let rawDirectory = try context.xcircuiteRunDirectory()
                 .appending(path: "stages")
                 .appending(path: stageID)
@@ -78,7 +97,12 @@ public struct LogicSynthesisFlowStageExecutor: FlowStageExecutor {
             return try support.result(
                 status: result.status,
                 diagnostics: result.diagnostics,
-                artifacts: result.artifacts,
+                artifacts: support.logicArtifactBindings(
+                    result.artifactBindings,
+                    logicalIDsByReference: artifactLogicalIDs(for: result),
+                    producer: result.provenance.producer,
+                    context: context
+                ),
                 resultArtifact: resultArtifact,
                 stageID: stageID,
                 gateID: stageID,
@@ -94,5 +118,21 @@ public struct LogicSynthesisFlowStageExecutor: FlowStageExecutor {
                 message: error.localizedDescription
             )
         }
+    }
+
+    private func artifactLogicalIDs(
+        for result: LogicSynthesisResult
+    ) -> [ArtifactReference: String] {
+        var logicalIDs: [ArtifactReference: String] = [:]
+        if let mappedDesign = result.payload.mappedDesign {
+            logicalIDs[mappedDesign.artifact] = "mapped-design"
+        }
+        if let provenance = result.payload.provenance {
+            logicalIDs[provenance] = "logic-synthesis-provenance"
+        }
+        if let equivalenceRequest = result.payload.equivalenceRequest {
+            logicalIDs[equivalenceRequest] = "logic-equivalence-request"
+        }
+        return logicalIDs
     }
 }

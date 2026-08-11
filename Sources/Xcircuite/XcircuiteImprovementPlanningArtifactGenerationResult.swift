@@ -10,11 +10,11 @@ public struct XcircuiteImprovementPlanningArtifactGenerationResult: Codable, Sen
     public var accepted: Bool
     public var iterationCount: Int
     public var selectedCandidateID: String?
-    public var thresholdProfileArtifact: ArtifactReference
-    public var costCalibrationArtifact: ArtifactReference
-    public var paretoCandidatesArtifact: ArtifactReference
-    public var improvementLoopArtifact: ArtifactReference
-    public var rejectedFeedbackLearningReportArtifact: ArtifactReference?
+    public var thresholdProfileArtifact: FlowArtifactBinding
+    public var costCalibrationArtifact: FlowArtifactBinding
+    public var paretoCandidatesArtifact: FlowArtifactBinding
+    public var improvementLoopArtifact: FlowArtifactBinding
+    public var rejectedFeedbackLearningReportArtifact: FlowArtifactBinding?
     public var diagnostics: [String]
 
     public init(
@@ -25,11 +25,11 @@ public struct XcircuiteImprovementPlanningArtifactGenerationResult: Codable, Sen
         accepted: Bool,
         iterationCount: Int,
         selectedCandidateID: String? = nil,
-        thresholdProfileArtifact: ArtifactReference,
-        costCalibrationArtifact: ArtifactReference,
-        paretoCandidatesArtifact: ArtifactReference,
-        improvementLoopArtifact: ArtifactReference,
-        rejectedFeedbackLearningReportArtifact: ArtifactReference? = nil,
+        thresholdProfileArtifact: FlowArtifactBinding,
+        costCalibrationArtifact: FlowArtifactBinding,
+        paretoCandidatesArtifact: FlowArtifactBinding,
+        improvementLoopArtifact: FlowArtifactBinding,
+        rejectedFeedbackLearningReportArtifact: FlowArtifactBinding? = nil,
         diagnostics: [String] = []
     ) {
         self.status = status

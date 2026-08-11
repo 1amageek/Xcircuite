@@ -3,7 +3,10 @@ import Foundation
 import Xcircuite
 
 extension XcircuiteFlowCLICommand {
-    static func runSelectedSuggestedAction(arguments: [String]) async throws -> String {
+    static func runSelectedSuggestedAction(
+        arguments: [String],
+        context: XcircuiteFlowCLIExecutionContext
+    ) async throws -> String {
         var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
         var projectRoot: URL?
         var runID: String?
@@ -47,11 +50,24 @@ extension XcircuiteFlowCLICommand {
                 error.localizedDescription
             )
         }
-        return try await dispatchResolvedSuggestedAction(resolved)
+        return try await dispatchResolvedSuggestedAction(
+            resolved,
+            context: context
+        )
     }
 
     public static func dispatchResolvedSuggestedAction(
         _ resolved: XcircuiteResolvedSuggestedAction
+    ) async throws -> String {
+        try await dispatchResolvedSuggestedAction(
+            resolved,
+            context: .unavailable
+        )
+    }
+
+    public static func dispatchResolvedSuggestedAction(
+        _ resolved: XcircuiteResolvedSuggestedAction,
+        context: XcircuiteFlowCLIExecutionContext
     ) async throws -> String {
         let arguments = resolved.dispatchArguments
         switch resolved.command {
@@ -70,7 +86,10 @@ extension XcircuiteFlowCLICommand {
         case .generateCandidatePlan:
             return try await generateCandidatePlan(arguments: arguments)
         case .executeCandidatePlan:
-            return try await executeCandidatePlan(arguments: arguments)
+            return try await executeCandidatePlan(
+                arguments: arguments,
+                context: context
+            )
         case .verifyCandidatePlan:
             return try await verifyCandidatePlan(arguments: arguments)
         case .generateParameterCandidates:
@@ -78,7 +97,10 @@ extension XcircuiteFlowCLICommand {
         case .synthesizeParameterCandidatePlan:
             return try await synthesizeParameterCandidatePlan(arguments: arguments)
         case .runNumericRepairLoop:
-            return try await runNumericRepairLoop(arguments: arguments)
+            return try await runNumericRepairLoop(
+                arguments: arguments,
+                context: context
+            )
         case .buildStageArtifactLadder:
             return try await buildStageArtifactLadder(arguments: arguments)
         case .validateDecisionPacket:

@@ -1,0 +1,287 @@
+import CircuiteFoundation
+import CircuiteFoundationCrypto
+import DesignDatabaseCore
+import DesignDatabaseRuntime
+import DesignFlowKernel
+import Foundation
+
+public actor XcircuiteWorkspaceSession {
+    public nonisolated let mountResolutions: [XcircuiteWorkspaceMountResolution]
+
+    private let mountsByID: [XcircuiteDatabaseMountID: XcircuiteDesignDatabaseMount]
+    private let providerOrder: [XcircuiteDatabaseProviderProfileID]
+    private var providers: [
+        XcircuiteDatabaseProviderProfileID: DesignDatabaseRuntimeProvider
+    ]
+    private var handles: [XcircuiteDatabaseMountID: any DesignDatabaseHandle]
+    private let artifactBindings: [FlowArtifactBinding]
+    private let artifactAccessor: (any ArtifactAccessing)?
+    private let retentionVerifier: (
+        any XcircuiteDependencyRetentionVerifying
+    )?
+    private let interfaceVerifier: (
+        any XcircuiteDependencyInterfaceVerifying
+    )?
+    private var isClosed = false
+
+    init(
+        mountResolutions: [XcircuiteWorkspaceMountResolution],
+        mounts: [XcircuiteDesignDatabaseMount],
+        providerOrder: [XcircuiteDatabaseProviderProfileID],
+        providers: [
+            XcircuiteDatabaseProviderProfileID: DesignDatabaseRuntimeProvider
+        ],
+        handles: [XcircuiteDatabaseMountID: any DesignDatabaseHandle],
+        artifactBindings: [FlowArtifactBinding],
+        artifactAccessor: (any ArtifactAccessing)?,
+        retentionVerifier: (
+            any XcircuiteDependencyRetentionVerifying
+        )?,
+        interfaceVerifier: (
+            any XcircuiteDependencyInterfaceVerifying
+        )?
+    ) {
+        self.mountResolutions = mountResolutions.sorted { $0.mountID < $1.mountID }
+        self.mountsByID = Dictionary(
+            uniqueKeysWithValues: mounts.map { ($0.mountID, $0) }
+        )
+        self.providerOrder = providerOrder
+        self.providers = providers
+        self.handles = handles
+        self.artifactBindings = artifactBindings
+        self.artifactAccessor = artifactAccessor
+        self.retentionVerifier = retentionVerifier
+        self.interfaceVerifier = interfaceVerifier
+    }
+
+    public func handle(
+        for mountID: XcircuiteDatabaseMountID
+    ) throws(XcircuiteWorkspaceRuntimeError) -> any DesignDatabaseHandle {
+        guard !isClosed else { throw .sessionClosed }
+        if let handle = handles[mountID] {
+            return handle
+        }
+        var unavailableFailure: XcircuiteWorkspaceMountFailure?
+        for resolution in mountResolutions {
+            guard case .unavailable(let candidateID, let failure) = resolution,
+                  candidateID == mountID else {
+                continue
+            }
+            unavailableFailure = failure
+            break
+        }
+        let failure = unavailableFailure
+            ?? .invalidLocator("The mount is not part of this workspace session.")
+        throw .mountUnavailable(mountID: mountID, failure: failure)
+    }
+
+    public func shutdown() async -> XcircuiteWorkspaceTermination {
+        guard !isClosed else { return .alreadyClosed }
+        isClosed = true
+        handles.removeAll(keepingCapacity: false)
+
+        var cleanupFailures: [XcircuiteWorkspaceProviderCleanupFailure] = []
+        for profileID in providerOrder.reversed() {
+            guard let provider = providers.removeValue(forKey: profileID) else {
+                continue
+            }
+            if case .cleanupFailed(let reason) = await provider.close() {
+                cleanupFailures.append(
+                    XcircuiteWorkspaceProviderCleanupFailure(
+                        providerProfileID: profileID,
+                        reason: reason
+                    )
+                )
+            }
+        }
+        cleanupFailures.sort()
+        return cleanupFailures.isEmpty ? .closed : .cleanupFailed(cleanupFailures)
+    }
+
+    public func resolveEditContext(
+        targetMountID: XcircuiteDatabaseMountID,
+        baseRevision: DesignRevisionReference,
+        operationID: DesignDatabaseOperationID,
+        editBudget: XcircuiteDesignEditBudget,
+        resolutionBudget: XcircuiteDependencyResolutionBudget,
+        resolvedAt: Date = Date()
+    ) async throws(XcircuiteWorkspaceEditScopeError)
+        -> XcircuiteResolvedDesignEditContext {
+        guard !isClosed else { throw .sessionClosed }
+        guard let handle = handles[targetMountID],
+              mountsByID[targetMountID] != nil else {
+            throw .mountUnavailable(targetMountID)
+        }
+        guard baseRevision.databaseID == handle.databaseID else {
+            throw .baseRevisionDatabaseMismatch
+        }
+        for grant in [
+            DesignDatabaseAuthorizationGrant.read,
+            .proposeCandidate,
+            .inspectOwnOperationOutcome,
+        ] where !handle.authorizationGrants.contains(grant) {
+            throw .missingAuthorizationGrant(grant)
+        }
+
+        let mountCount = UInt64(mountsByID.count)
+        guard mountCount <= resolutionBudget.maximumMountCount else {
+            throw .resolutionBudgetExceeded(
+                resource: "mountCount",
+                maximum: resolutionBudget.maximumMountCount,
+                actual: mountCount
+            )
+        }
+        let dependencyResolution = try await XcircuiteWorkspaceDependencyResolver(
+            mountsByID: mountsByID,
+            handles: handles,
+            artifactBindings: artifactBindings,
+            artifactAccessor: artifactAccessor,
+            retentionVerifier: retentionVerifier,
+            interfaceVerifier: interfaceVerifier,
+            budget: resolutionBudget
+        ).resolve(
+            rootRevision: baseRevision,
+            rootMountID: targetMountID
+        )
+        let graph = dependencyResolution.graph
+
+        let records = mountsByID.values.sorted { $0.mountID < $1.mountID }.map {
+            mount -> DesignDependencyResolutionEvidence.MountRecord in
+            let resolution = mountResolutions.first {
+                $0.mountID == mount.mountID
+            }
+            switch resolution {
+            case .mounted:
+                guard let mountedHandle = handles[mount.mountID] else {
+                    return DesignDependencyResolutionEvidence.MountRecord(
+                        mount: mount,
+                        outcome: .unavailable(
+                            kind: .database,
+                            detail: "The mounted handle is no longer available."
+                        )
+                    )
+                }
+                return DesignDependencyResolutionEvidence.MountRecord(
+                    mount: mount,
+                    outcome: .mounted(
+                        exactRevisions: dependencyResolution
+                            .exactRevisionsByMount[mount.mountID] ?? [],
+                        featureCapabilities: mountedHandle.featureCapabilities,
+                        effectiveAuthorization: mountedHandle.authorizationGrants
+                    )
+                )
+            case .unavailable(_, let failure):
+                let mapped = Self.resolutionFailure(failure)
+                return DesignDependencyResolutionEvidence.MountRecord(
+                    mount: mount,
+                    outcome: .unavailable(
+                        kind: mapped.kind,
+                        detail: mapped.detail
+                    )
+                )
+            case nil:
+                return DesignDependencyResolutionEvidence.MountRecord(
+                    mount: mount,
+                    outcome: .unavailable(
+                        kind: .database,
+                        detail: "No mount resolution was retained."
+                    )
+                )
+            }
+        }
+
+        let timestamp: ExecutionTimestamp
+        let provenance: ExecutionProvenance
+        do {
+            timestamp = try ExecutionTimestamp(
+                secondsSinceUnixEpoch: resolvedAt.timeIntervalSince1970
+            )
+            provenance = try ExecutionProvenance(
+                producer: ProducerIdentity(
+                    kind: .library,
+                    identifier: "XcircuiteWorkspaceRuntime",
+                    version: "1"
+                ),
+                invocation: .inProcess(
+                    entryPoint: "XcircuiteWorkspaceSession.resolveEditContext"
+                ),
+                inputDesignRevision: baseRevision,
+                startedAt: timestamp,
+                completedAt: timestamp
+            )
+        } catch {
+            throw .provenanceFailed(String(describing: error))
+        }
+        let evidence = try DesignDependencyResolutionEvidence(
+            semanticGraphDigest: graph.semanticGraphDigest,
+            targetMountID: targetMountID,
+            authorizationSubjectScopeID: handle.authorizationSubjectScopeID,
+            mounts: records,
+            artifacts: dependencyResolution.artifactRecords,
+            retentions: dependencyResolution.retentionRecords,
+            interfaces: dependencyResolution.interfaceRecords,
+            retentionVerification: dependencyResolution.retentionRecords
+                .contains {
+                    if case .verified = $0.outcome { return true }
+                    return false
+                } ? .verified : .notRequired,
+            budget: resolutionBudget,
+            accounting: .init(
+                mountCount: UInt64(records.count),
+                nodeCount: UInt64(graph.nodes.count),
+                edgeCount: UInt64(graph.edges.count),
+                artifactRecords: dependencyResolution.artifactRecords
+            ),
+            provenance: provenance
+        )
+        let evidenceDigest: ContentDigest
+        do {
+            evidenceDigest = try SHA256ContentDigester().digest(
+                data: evidence.canonicalData()
+            )
+        } catch {
+            throw .digestFailed(String(describing: error))
+        }
+        let scope: XcircuiteDesignEditScope
+        do {
+            scope = try XcircuiteDesignEditScope(
+                targetMountID: targetMountID,
+                databaseID: handle.databaseID,
+                baseRevision: baseRevision,
+                dependencyRootDigest: graph.dependencyRootDigest,
+                semanticGraphDigest: graph.semanticGraphDigest,
+                resolutionEvidenceDigest: evidenceDigest,
+                operationID: operationID,
+                budget: editBudget
+            )
+        } catch {
+            throw .invalidEditScope(String(describing: error))
+        }
+        return try XcircuiteResolvedDesignEditContext(
+            dependencyGraph: graph,
+            resolutionEvidence: evidence,
+            editScope: scope
+        )
+    }
+
+    private static func resolutionFailure(
+        _ failure: XcircuiteWorkspaceMountFailure
+    ) -> (
+        kind: DesignDependencyResolutionEvidence.FailureKind,
+        detail: String
+    ) {
+        switch failure {
+        case .providerProfileUnavailable(let profileID):
+            return (
+                .providerProfileUnavailable,
+                "Provider profile \(profileID.rawValue) is unavailable."
+            )
+        case .invalidLocator(let detail):
+            return (.invalidLocator, detail)
+        case .invalidCapabilityContract(let detail):
+            return (.invalidCapabilityContract, detail)
+        case .database(let error):
+            return (.database, error.localizedDescription)
+        }
+    }
+}

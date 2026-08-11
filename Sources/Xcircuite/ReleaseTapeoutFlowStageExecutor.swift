@@ -44,10 +44,9 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
                 kind: .request,
                 format: .json
             )
-            let requestURL = try requestReference.locator.location.resolvedFileURL(
-                relativeTo: projectRoot
+            let data = try await context.infrastructure.loadArtifactContent(
+                for: requestReference
             )
-            let data = try Data(contentsOf: requestURL)
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             var request = try decoder.decode(TapeoutRequest.self, from: data)
@@ -80,12 +79,21 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
                 )
                 let xorConfiguration = try GeometricXORToolConfiguration(
                     qualification: qualification,
+                    qualificationBindings: [
+                        try ReleaseArtifactBinding(
+                            logicalID: qualificationReference.logicalID,
+                            reference: qualificationReference.reference,
+                            availability: qualificationReference.availability
+                        ),
+                    ],
                     reportOutput: geometricXOR.reportOutput,
                     arguments: geometricXOR.arguments,
                     environment: geometricXOR.environment,
                     timeoutSeconds: geometricXOR.timeoutSeconds
                 )
-                request.inputs = uniqueArtifacts(request.inputs + [qualificationReference])
+                request.inputBindings = uniqueArtifacts(
+                    request.inputBindings + [try qualificationReference.releaseBinding()]
+                )
                 let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
                 configuredEngine = DefaultTapeoutPackaging(
                     artifactPersister: workspaceStore,
@@ -118,7 +126,7 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
                 runID: engineResult.runID,
                 status: engineResult.status,
                 diagnostics: engineResult.diagnostics,
-                artifacts: engineResult.artifacts,
+                artifactBindings: engineResult.artifactBindings,
                 metadata: try support.provenance(
                     engineResult.provenance,
                     retaining: retainedRequest
@@ -133,10 +141,13 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
                 context: context,
                 producer: result.provenance.producer
             )
+            let resultBindings = try result.artifactBindings.map {
+                try $0.flowBinding(producer: result.provenance.producer)
+            }
             return support.stageResult(
                 result: result,
                 stageID: stageID,
-                artifacts: result.artifacts + [retainedRequest, artifact],
+                artifacts: resultBindings + [retainedRequest, artifact],
                 approved: result.payload.completed
             )
         } catch let cancellationError as FlowRunCancellationError {
@@ -146,7 +157,14 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
         }
     }
 
-    private func uniqueArtifacts(_ artifacts: [ArtifactReference]) -> [ArtifactReference] {
-        Array(Set(artifacts)).sorted { $0.id.rawValue < $1.id.rawValue }
+    private func uniqueArtifacts(
+        _ artifacts: [ReleaseArtifactBinding]
+    ) -> [ReleaseArtifactBinding] {
+        Array(Set(artifacts)).sorted(by: {
+            if $0.logicalID != $1.logicalID {
+                return $0.logicalID < $1.logicalID
+            }
+            return $0.reference.id.description < $1.reference.id.description
+        })
     }
 }

@@ -1,4 +1,6 @@
 import CircuiteFoundation
+import CircuiteFoundationFileSystem
+import CircuiteFoundationFoundation
 import DesignFlowKernel
 import Foundation
 import STAEngine
@@ -33,6 +35,12 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
             try await context.checkCancellation()
             try validate(stage: stage)
             let request = try await makeRequest(context: context)
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: request.inputs,
+                    stageID: stage.stageID,
+                    context: context
+                )
             let requestArtifact = try await context.persistJSONArtifact(
                 request,
                 artifactID: "timing-sta-request",
@@ -47,14 +55,16 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
                 executingEngine = engine
             } else {
                 executingEngine = NativeSTAEngine(
-                    reader: ProjectTimingArtifactReader(projectRoot: try context.xcircuiteProjectRoot()),
+                    reader: FileSystemTimingArtifactReader(
+                        workspaceRoot: try context.xcircuiteProjectRoot()
+                    ),
                     artifactStore: nil
                 )
             }
             let result = try await executingEngine.execute(request)
             try await context.checkCancellation()
             let resultArtifact = try await persistResult(result, context: context)
-            return makeStageResult(
+            return try makeStageResult(
                 result: result,
                 requestArtifact: requestArtifact,
                 resultArtifact: resultArtifact
@@ -123,7 +133,7 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
             kind: .technology,
             formatFallback: .json
         )
-        let parasitics: ArtifactReference?
+        let parasitics: TimingArtifactBinding?
         if let parasiticsInput = inputs.parasitics {
             parasitics = try await reference(
                 input: parasiticsInput,
@@ -135,7 +145,7 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
         } else {
             parasitics = nil
         }
-        return STARequest(
+        return try STARequest(
             runID: context.runID,
             design: design,
             topDesignName: inputs.topDesignName,
@@ -159,7 +169,7 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
         artifactID: String,
         kind: ArtifactKind,
         formatFallback: ArtifactFormat
-    ) async throws -> ArtifactReference {
+    ) async throws -> TimingArtifactBinding {
         try await input.resolveArtifactReference(
             projectRoot: try context.xcircuiteProjectRoot(),
             runDirectory: try context.xcircuiteRunDirectory(),
@@ -167,13 +177,13 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
             artifactID: artifactID,
             kind: kind,
             format: formatFallback
-        )
+        ).timingArtifactBinding()
     }
 
     private func persistResult(
         _ result: STAExecutionResult,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await context.persistArtifact(
@@ -190,9 +200,9 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
 
     private func makeStageResult(
         result: STAExecutionResult,
-        requestArtifact: ArtifactReference,
-        resultArtifact: ArtifactReference
-    ) -> FlowStageResult {
+        requestArtifact: FlowArtifactBinding,
+        resultArtifact: FlowArtifactBinding
+    ) throws -> FlowStageResult {
         let diagnostics = result.diagnostics.map { diagnostic in
             FlowDiagnostic(
                 severity: flowSeverity(diagnostic.severity),
@@ -217,12 +227,18 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
         case .blocked: stageStatus = .blocked
         case .failed, .cancelled: stageStatus = .failed
         }
+        let producedArtifacts = try result.artifactBindings.enumerated().map { index, artifact in
+            try artifact.flowArtifactBinding(
+                logicalID: "timing-sta-output-\(index)",
+                producer: result.evidence.provenance.producer
+            )
+        }
         return FlowStageResult(
             stageID: stageID,
             status: stageStatus,
             diagnostics: diagnostics,
             gates: [FlowGateResult(gateID: stageID, status: gateStatus, diagnostics: diagnostics)],
-            artifacts: [requestArtifact] + result.artifacts + [resultArtifact]
+            artifacts: [requestArtifact] + producedArtifacts + [resultArtifact]
         )
     }
 
@@ -234,44 +250,4 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
         }
     }
 
-}
-
-private struct ProjectTimingArtifactReader: TimingArtifactReading {
-    let projectRoot: URL
-    let artifactVerifier = LocalArtifactVerifier()
-
-    func read(_ reference: ArtifactReference) async throws -> Data {
-        let url: URL
-        do {
-            url = try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
-        } catch {
-            throw TimingError.artifactReadFailed(
-                path: reference.path,
-                message: error.localizedDescription
-            )
-        }
-        let integrity = artifactVerifier.verify(reference, relativeTo: projectRoot)
-        if let issue = integrity.issues.first {
-            switch issue.code {
-            case .byteCountMismatch:
-                throw TimingError.artifactSizeMismatch(
-                    path: reference.path,
-                    expected: Int64(clamping: issue.expectedByteCount ?? reference.byteCount),
-                    actual: Int64(clamping: issue.actualByteCount ?? 0)
-                )
-            case .digestMismatch:
-                throw TimingError.artifactDigestMismatch(path: reference.path)
-            default:
-                throw TimingError.artifactReadFailed(
-                    path: reference.path,
-                    message: issue.detail ?? issue.location ?? issue.code.rawValue
-                )
-            }
-        }
-        do {
-            return try Data(contentsOf: url)
-        } catch {
-            throw TimingError.artifactReadFailed(path: reference.path, message: error.localizedDescription)
-        }
-    }
 }

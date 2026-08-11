@@ -4,7 +4,7 @@ import PhysicalDesignCore
 import DesignFlowKernel
 
 public struct XcircuiteElectricalRepairRevisionResult: Sendable, Hashable, Codable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public struct DigestLineage: Sendable, Hashable, Codable {
         public var parentLayoutDigest: String
@@ -28,7 +28,7 @@ public struct XcircuiteElectricalRepairRevisionResult: Sendable, Hashable, Codab
     public var schemaVersion: Int
     public var runID: String
     public var selectedCandidateID: String
-    public var repairPlanArtifact: ArtifactReference
+    public var repairPlanArtifact: FlowArtifactBinding
     public var physicalDesignResult: PhysicalDesignResult
     public var digestLineage: DigestLineage
     public var rerunRequired: Bool
@@ -36,7 +36,7 @@ public struct XcircuiteElectricalRepairRevisionResult: Sendable, Hashable, Codab
     public init(
         runID: String,
         selectedCandidateID: String,
-        repairPlanArtifact: ArtifactReference,
+        repairPlanArtifact: FlowArtifactBinding,
         physicalDesignResult: PhysicalDesignResult,
         digestLineage: DigestLineage,
         rerunRequired: Bool = true,
@@ -51,7 +51,7 @@ public struct XcircuiteElectricalRepairRevisionResult: Sendable, Hashable, Codab
         self.rerunRequired = rerunRequired
     }
 
-    public var committedNewRevision: Bool {
+    public var producedDistinctLayoutDigest: Bool {
         guard physicalDesignResult.status == .completed,
               let newDigest = digestLineage.newLayoutDigest else {
             return false

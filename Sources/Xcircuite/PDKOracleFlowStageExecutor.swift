@@ -69,7 +69,8 @@ public struct PDKOracleFlowStageExecutor: FlowStageExecutor {
             let request = PDKOracleRequest(
                 runID: context.runID,
                 pdk: pdk,
-                oracle: oracle,
+                oracle: oracle.reference,
+                oracleLocator: try oracle.localLocator(),
                 projectRootPath: try context.xcircuiteProjectRoot().path(percentEncoded: false)
             )
             let result = try await engine.execute(request)

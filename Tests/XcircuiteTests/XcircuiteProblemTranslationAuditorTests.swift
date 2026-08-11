@@ -1,7 +1,7 @@
 import Foundation
 import CircuiteFoundation
 import Testing
-import Xcircuite
+@testable import Xcircuite
 import XcircuiteFlowCLISupport
 import DesignFlowKernel
 
@@ -195,11 +195,12 @@ struct XcircuiteProblemTranslationAuditorTests {
             makePlanningProblem(),
             to: alternatePath
         )
-        let alternateRef = try await store.makeArtifactReference(
-            forProjectRelativePath: alternatePath,
+        let alternateRef = try StageArtifactReferenceBuilder().reference(
+            for: root.appending(path: alternatePath),
+            projectRoot: root,
             artifactID: "alternate-planning-problem",
             kind: .other,
-            format: .json,
+            format: .json
         )
         _ = try await retainTestArtifact(alternateRef, runID: "run-audit", store: store, projectRoot: root)
 
@@ -336,7 +337,12 @@ struct XcircuiteProblemTranslationAuditorTests {
                             effects: ["rect-shape-created"],
                             producedArtifacts: ["layout-document"],
                             verificationGates: ["operation-native-drc"],
-                            reversible: false
+                            reversible: false,
+                            readinessState: .behaviorallyVerified,
+                            registrationKind: .mutation,
+                            handlerVersion: "layout-add-rect-v1",
+                            handlerIdentity: "xcircuite.layout.add-rect",
+                            candidateMutationExecutable: true
                         ),
                     ]
                 ),

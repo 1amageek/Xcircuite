@@ -61,15 +61,21 @@ public struct PDKValidationFlowStageExecutor: FlowStageExecutor {
         do {
             try await context.checkCancellation()
             try support.validate(stage: stage, stageID: stageID, toolID: toolID)
-            let manifestURL = try await manifestInput.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
+            let projectRoot = try context.xcircuiteProjectRoot()
+            let manifestBinding = try await manifestInput.resolveArtifactReference(
+                projectRoot: projectRoot,
                 runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
+                infrastructure: context.infrastructure,
+                artifactID: "pdk-validation-manifest",
+                kind: .technology,
+                format: .json
             )
+            let manifestURL = try manifestBinding.localLocator().location
+                .resolvedFileURL(relativeTo: projectRoot)
             let pdk = try PDKManifestReferenceBuilder().makeReference(for: manifestURL)
             let request = PDKValidationRequest(
                 runID: context.runID,
-                inputs: [pdk.manifest.locator],
+                inputs: [pdk.manifestLocator],
                 pdk: pdk,
                 requiredAssetRoles: requiredAssetRoles,
                 requiredCornerIDs: requiredCornerIDs,
@@ -77,6 +83,12 @@ public struct PDKValidationFlowStageExecutor: FlowStageExecutor {
                 validateCrossViews: validateCrossViews
             )
             let result = try await engine.execute(request)
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: result.provenance.inputs,
+                    stageID: stage.stageID,
+                    context: context
+                )
             try await context.checkCancellation()
             let artifact = try await support.persistResult(result, stageID: stageID, context: context)
             return support.stageResult(result: result, stageID: stageID, artifact: artifact)

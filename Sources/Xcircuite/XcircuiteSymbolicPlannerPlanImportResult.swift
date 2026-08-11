@@ -9,12 +9,12 @@ public struct XcircuiteSymbolicPlannerPlanImportResult: Codable, Sendable, Hasha
     public var planID: String
     public var importedActionCount: Int
     /// Artifact emitted by the external solver and persisted by the planning store.
-    public var solverPlanArtifact: ArtifactReference
+    public var solverPlanArtifact: FlowArtifactBinding
     /// PDDL export consumed while importing the solver plan.
-    public var pddlExportArtifact: ArtifactReference
+    public var pddlExportArtifact: FlowArtifactBinding
     /// Canonical candidate plan artifact generated from the solver output.
-    public var candidatePlanArtifact: ArtifactReference
-    public var candidatePlan: XcircuiteCandidatePlan
+    public var candidatePlanArtifact: FlowArtifactBinding
+    public var candidatePlan: XcircuitePlanningCandidateDraft
     public var diagnostics: [XcircuiteSymbolicPlannerPlanImportDiagnostic]
 
     public init(
@@ -24,10 +24,10 @@ public struct XcircuiteSymbolicPlannerPlanImportResult: Codable, Sendable, Hasha
         problemID: String,
         planID: String,
         importedActionCount: Int,
-        solverPlanArtifact: ArtifactReference,
-        pddlExportArtifact: ArtifactReference,
-        candidatePlanArtifact: ArtifactReference,
-        candidatePlan: XcircuiteCandidatePlan,
+        solverPlanArtifact: FlowArtifactBinding,
+        pddlExportArtifact: FlowArtifactBinding,
+        candidatePlanArtifact: FlowArtifactBinding,
+        candidatePlan: XcircuitePlanningCandidateDraft,
         diagnostics: [XcircuiteSymbolicPlannerPlanImportDiagnostic]
     ) {
         self.schemaVersion = schemaVersion

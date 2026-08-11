@@ -2,14 +2,14 @@ import CircuiteFoundation
 import DesignFlowKernel
 
 public struct XcircuiteSymbolicPlannerProofValidationArtifactSet: Codable, Sendable, Hashable {
-    public var validationArtifact: ArtifactReference
-    public var standardOutputArtifact: ArtifactReference
-    public var standardErrorArtifact: ArtifactReference
+    public var validationArtifact: FlowArtifactBinding
+    public var standardOutputArtifact: FlowArtifactBinding
+    public var standardErrorArtifact: FlowArtifactBinding
 
     public init(
-        validationArtifact: ArtifactReference,
-        standardOutputArtifact: ArtifactReference,
-        standardErrorArtifact: ArtifactReference
+        validationArtifact: FlowArtifactBinding,
+        standardOutputArtifact: FlowArtifactBinding,
+        standardErrorArtifact: FlowArtifactBinding
     ) {
         self.validationArtifact = validationArtifact
         self.standardOutputArtifact = standardOutputArtifact

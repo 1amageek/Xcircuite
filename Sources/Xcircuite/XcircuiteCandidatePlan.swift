@@ -1,51 +1,50 @@
+import DesignFlowKernel
 import Foundation
 
 public struct XcircuiteCandidatePlan: Codable, Sendable, Hashable {
-    public var schemaVersion: Int
-    public var planID: String
-    public var problemID: String
-    public var runID: String
-    public var strategy: String
-    public var executionReadiness: String
-    public var sourceProblemRef: XcircuitePlanningReference
-    public var assumptions: [XcircuitePlanningAssumption]
-    public var riskClassifications: [XcircuitePlanningRiskClassification]
-    public var steps: [XcircuiteCandidatePlanStep]
-    public var verificationGates: [XcircuitePlanningVerificationGate]
-    public var constraints: [XcircuitePlanningConstraint]
-    public var unresolvedObjectives: [String]
-    public var blockers: [String]
+    public static let currentSchemaVersion = 2
+
+    public let schemaVersion: Int
+    public let planID: String
+    public let problemID: String
+    public let runID: String
+    public let sourceProblemRef: XcircuitePlanningReference
+    public let sourceReferences: [XcircuitePlanningReference]
+    public let mutationInputArtifact: FlowArtifactBinding
+    public let editScope: XcircuiteDesignEditScope
+    public let operationKey: XcircuiteOperationKey
+    public let handlerVersion: String
+    public let inputSchemaID: String
+    public let parameterHints: [String: PlanningParameterValue]
+    public let verificationRequirements: [XcircuiteVerificationRequirement]
 
     public init(
-        schemaVersion: Int = 1,
         planID: String,
         problemID: String,
         runID: String,
-        strategy: String,
-        executionReadiness: String,
         sourceProblemRef: XcircuitePlanningReference,
-        assumptions: [XcircuitePlanningAssumption] = [],
-        riskClassifications: [XcircuitePlanningRiskClassification] = [],
-        steps: [XcircuiteCandidatePlanStep],
-        verificationGates: [XcircuitePlanningVerificationGate],
-        constraints: [XcircuitePlanningConstraint],
-        unresolvedObjectives: [String],
-        blockers: [String]
+        sourceReferences: [XcircuitePlanningReference],
+        mutationInputArtifact: FlowArtifactBinding,
+        editScope: XcircuiteDesignEditScope,
+        operationKey: XcircuiteOperationKey,
+        handlerVersion: String,
+        inputSchemaID: String,
+        parameterHints: [String: PlanningParameterValue],
+        verificationRequirements: [XcircuiteVerificationRequirement]
     ) {
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = Self.currentSchemaVersion
         self.planID = planID
         self.problemID = problemID
         self.runID = runID
-        self.strategy = strategy
-        self.executionReadiness = executionReadiness
         self.sourceProblemRef = sourceProblemRef
-        self.assumptions = assumptions
-        self.riskClassifications = riskClassifications
-        self.steps = steps
-        self.verificationGates = verificationGates
-        self.constraints = constraints
-        self.unresolvedObjectives = unresolvedObjectives
-        self.blockers = blockers
+        self.sourceReferences = sourceReferences
+        self.mutationInputArtifact = mutationInputArtifact
+        self.editScope = editScope
+        self.operationKey = operationKey
+        self.handlerVersion = handlerVersion
+        self.inputSchemaID = inputSchemaID
+        self.parameterHints = parameterHints
+        self.verificationRequirements = verificationRequirements
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -53,61 +52,59 @@ public struct XcircuiteCandidatePlan: Codable, Sendable, Hashable {
         case planID
         case problemID
         case runID
-        case strategy
-        case executionReadiness
         case sourceProblemRef
-        case assumptions
-        case riskClassifications
-        case steps
-        case verificationGates
-        case constraints
-        case unresolvedObjectives
-        case blockers
+        case sourceReferences
+        case mutationInputArtifact
+        case editScope
+        case operationKey
+        case handlerVersion
+        case inputSchemaID
+        case parameterHints
+        case verificationRequirements
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
-        guard schemaVersion == 1 else {
+        guard schemaVersion == Self.currentSchemaVersion else {
             throw DecodingError.dataCorruptedError(
                 forKey: .schemaVersion,
                 in: container,
-                debugDescription: "Unsupported candidate plan schema version: \(schemaVersion)."
+                debugDescription: "Expected candidate plan schema version \(Self.currentSchemaVersion)."
             )
         }
         planID = try container.decode(String.self, forKey: .planID)
         problemID = try container.decode(String.self, forKey: .problemID)
         runID = try container.decode(String.self, forKey: .runID)
-        strategy = try container.decode(String.self, forKey: .strategy)
-        executionReadiness = try container.decode(String.self, forKey: .executionReadiness)
-        sourceProblemRef = try container.decode(XcircuitePlanningReference.self, forKey: .sourceProblemRef)
-        assumptions = try container.decode([XcircuitePlanningAssumption].self, forKey: .assumptions)
-        riskClassifications = try container.decode(
-            [XcircuitePlanningRiskClassification].self,
-            forKey: .riskClassifications
+        sourceProblemRef = try container.decode(
+            XcircuitePlanningReference.self,
+            forKey: .sourceProblemRef
         )
-        steps = try container.decode([XcircuiteCandidatePlanStep].self, forKey: .steps)
-        verificationGates = try container.decode([XcircuitePlanningVerificationGate].self, forKey: .verificationGates)
-        constraints = try container.decode([XcircuitePlanningConstraint].self, forKey: .constraints)
-        unresolvedObjectives = try container.decode([String].self, forKey: .unresolvedObjectives)
-        blockers = try container.decode([String].self, forKey: .blockers)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(schemaVersion, forKey: .schemaVersion)
-        try container.encode(planID, forKey: .planID)
-        try container.encode(problemID, forKey: .problemID)
-        try container.encode(runID, forKey: .runID)
-        try container.encode(strategy, forKey: .strategy)
-        try container.encode(executionReadiness, forKey: .executionReadiness)
-        try container.encode(sourceProblemRef, forKey: .sourceProblemRef)
-        try container.encode(assumptions, forKey: .assumptions)
-        try container.encode(riskClassifications, forKey: .riskClassifications)
-        try container.encode(steps, forKey: .steps)
-        try container.encode(verificationGates, forKey: .verificationGates)
-        try container.encode(constraints, forKey: .constraints)
-        try container.encode(unresolvedObjectives, forKey: .unresolvedObjectives)
-        try container.encode(blockers, forKey: .blockers)
+        sourceReferences = try container.decode(
+            [XcircuitePlanningReference].self,
+            forKey: .sourceReferences
+        )
+        mutationInputArtifact = try container.decode(
+            FlowArtifactBinding.self,
+            forKey: .mutationInputArtifact
+        )
+        editScope = try container.decode(
+            XcircuiteDesignEditScope.self,
+            forKey: .editScope
+        )
+        operationKey = try container.decode(
+            XcircuiteOperationKey.self,
+            forKey: .operationKey
+        )
+        handlerVersion = try container.decode(String.self, forKey: .handlerVersion)
+        inputSchemaID = try container.decode(String.self, forKey: .inputSchemaID)
+        parameterHints = try container.decode(
+            [String: PlanningParameterValue].self,
+            forKey: .parameterHints
+        )
+        verificationRequirements = try container.decode(
+            [XcircuiteVerificationRequirement].self,
+            forKey: .verificationRequirements
+        )
     }
 }

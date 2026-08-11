@@ -40,6 +40,19 @@ public struct XcircuiteSymbolicPlannerContract: Sendable {
                 bindingStatus: "unsupported-operation"
             )
         }
+        guard operation.candidateMutationExecutable else {
+            return XcircuiteSymbolicPlannerStepEvaluation(
+                domainID: step.domainID,
+                operationID: step.operationID,
+                actionDomainSupported: true,
+                operationSupported: false,
+                stepRequiredInputRefs: step.requiredInputRefs,
+                stepMissingInputRefs: step.missingInputRefs,
+                stateBefore: stateBefore,
+                stateAfter: stateBefore,
+                bindingStatus: "operation-not-registered-mutation"
+            )
+        }
 
         let requiredOperationInputRefs = operation.inputRefs.filter { !isOptionalOperationInputRef($0) }
         let optionalOperationInputRefs = operation.inputRefs.filter { isOptionalOperationInputRef($0) }
@@ -129,6 +142,16 @@ public struct XcircuiteSymbolicPlannerContract: Sendable {
         }
 
         var diagnostics: [XcircuitePlanVerificationDiagnostic] = []
+        if !operation.candidateMutationExecutable {
+            diagnostics.append(
+                XcircuitePlanVerificationDiagnostic(
+                    severity: "error",
+                    code: "operation-not-registered-mutation",
+                    message: "operation-not-registered-mutation:\(step.domainID)/\(step.operationID)",
+                    stepID: step.stepID
+                )
+            )
+        }
         if operation.maturity != step.maturity {
             diagnostics.append(
                 XcircuitePlanVerificationDiagnostic(

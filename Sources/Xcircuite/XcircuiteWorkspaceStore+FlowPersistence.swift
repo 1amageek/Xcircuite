@@ -1,19 +1,38 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
+import CircuiteFoundationFoundation
 import DesignFlowKernel
 import Foundation
+import ReleaseCore
 import ReleaseEngine
 import ToolQualification
 
-extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersisting, FlowRunReviewLedgerLoading, FlowRunActionArtifactPersisting, FlowRunApprovalArtifactPersisting, ToolQualificationArtifactReading, ReleaseArtifactReading, ReleaseApprovalLedgerReading {
+extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersisting, FlowRunReviewLedgerLoading, FlowRunActionArtifactPersisting, FlowRunApprovalArtifactPersisting, ToolQualificationArtifactReading, ReleaseArtifactReading, ReleaseAuthorizationArtifactReading, ReleaseApprovalLedgerReading {
     public func verifyArtifact(
-        _ reference: ArtifactReference
+        _ binding: FlowArtifactBinding
     ) async -> ArtifactIntegrity {
-        LocalArtifactVerifier().verify(reference, relativeTo: projectRoot)
+        do {
+            _ = try await loadArtifactContent(for: binding)
+            return ArtifactIntegrity()
+        } catch {
+            return ArtifactIntegrity(issues: [.unreadableFile(error.localizedDescription)])
+        }
     }
 
     public func verifiedData(for reference: ArtifactReference) async throws -> Data {
-        try ensureWorkspace()
-        return try await loadArtifactContent(for: reference)
+        try await loadArtifactContent(for: requireUniqueBinding(for: reference))
+    }
+
+    public func verifiedData(for binding: FlowArtifactBinding) async throws -> Data {
+        try await loadArtifactContent(for: binding)
+    }
+
+    public func verifiedData(for binding: ReleaseArtifactBinding) async throws -> Data {
+        try await loadArtifactContent(for: flowBinding(from: binding))
+    }
+
+    public func data(for binding: ReleaseArtifactBinding) async throws -> Data {
+        try await loadArtifactContent(for: flowBinding(from: binding))
     }
 
     public func loadRunLedger(runID: String) async throws -> FlowRunLedger {
@@ -165,7 +184,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         }
         if ledger.runManifest.status.isTerminal {
             guard let evidence = ledger.evidence,
-                  Set(evidence.artifacts) == ledgerArtifacts,
+                  Set(evidence.artifacts) == Set(ledger.artifacts.map(\.reference)),
                   evidence.artifacts.count == ledger.artifacts.count else {
                 throw FlowRunLedgerPersistenceError.invalidTerminalProjection(
                     runID: requestedRunID,
@@ -176,14 +195,22 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
     }
 
     private func verifyRetainedArtifacts(in ledger: FlowRunLedger) throws {
-        let references = Set(
-            ledger.artifacts + ledger.actions.flatMap(\.outputs)
+        let retainedReferences = Set(ledger.artifacts.map(\.reference))
+        let actionReferences = Set(
+            ledger.actions.flatMap(\.inputs) + ledger.actions.flatMap(\.outputs)
         )
-        for reference in references {
-            let integrity = LocalArtifactVerifier().verify(reference, relativeTo: projectRoot)
+        guard actionReferences.isSubset(of: retainedReferences) else {
+            let missing = actionReferences.subtracting(retainedReferences).first
+            throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
+                runID: ledger.runID,
+                path: missing?.id.description ?? "unknown-artifact"
+            )
+        }
+        for binding in ledger.artifacts {
+            let integrity = try verifyBindingSynchronously(binding)
             guard integrity.isVerified else {
                 throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(
-                    path: reference.path,
+                    path: binding.path,
                     reason: integrity.issues.map { $0.code.rawValue }.joined(separator: ",")
                 )
             }
@@ -267,9 +294,9 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 for: storedLedger,
                 encoder: encoder
             )
-            storedLedger.artifacts.sort(by: artifactReferenceOrder)
+            storedLedger.artifacts.sort(by: artifactBindingOrder)
             if let evidence = storedLedger.evidence {
-                guard Set(evidence.artifacts) == Set(storedLedger.artifacts),
+                guard Set(evidence.artifacts) == Set(storedLedger.artifacts.map(\.reference)),
                       evidence.artifacts.count == storedLedger.artifacts.count else {
                     throw FlowRunLedgerPersistenceError.invalidEvidenceProjection(
                         runID: storedLedger.runID,
@@ -295,10 +322,11 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                     startedAt: provenance.startedAt,
                     completedAt: provenance.completedAt
                 )
-                storedLedger.evidence = EvidenceManifest(
+                storedLedger.evidence = try EvidenceManifest.contentAddressed(
                     schemaVersion: evidence.schemaVersion,
                     provenance: normalizedProvenance,
-                    artifacts: storedLedger.artifacts
+                    artifacts: storedLedger.artifacts.map(\.reference),
+                    digester: SHA256ContentDigester()
                 )
             } else if storedLedger.runManifest.status.isTerminal {
                 throw FlowRunLedgerPersistenceError.invalidTerminalProjection(
@@ -330,15 +358,13 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                     actionID: duplicate
                 )
             }
-            let retainedReferences = Set(
-                storedLedger.artifacts + storedLedger.actions.flatMap(\.outputs)
-            )
+            let retainedReferences = Set(storedLedger.artifacts.map(\.reference))
             if let unretained = storedLedger.actions
                 .flatMap({ $0.inputs })
                 .first(where: { !retainedReferences.contains($0) }) {
                 throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
                     runID: storedLedger.runID,
-                    path: unretained.path
+                    path: unretained.id.description
                 )
             }
             try verifyRetainedArtifacts(in: storedLedger)
@@ -348,11 +374,11 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 return storedLedger.runManifest.status.isTerminal
                     || !currentArtifacts.contains(reference)
             }
-            for reference in referencesToVerify {
-                let integrity = LocalArtifactVerifier().verify(reference, relativeTo: projectRoot)
+            for binding in referencesToVerify {
+                let integrity = try verifyBindingSynchronously(binding)
                 guard integrity.isVerified else {
                     throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(
-                        path: reference.path,
+                        path: binding.path,
                         reason: integrity.issues.map { $0.code.rawValue }.joined(separator: ",")
                     )
                 }
@@ -471,13 +497,9 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         guard projectRelativePath.hasPrefix(".xcircuite/") == false else {
             throw XcircuiteWorkspaceStoreError.unsafeProjectPath(projectRelativePath)
         }
-        let targetLocator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: projectRelativePath),
-            role: .input,
-            kind: .other,
-            format: .unknown
+        let targetURL = try rawProjectArtifactURL(
+            for: artifactRelativePath(projectRelativePath)
         )
-        let targetURL = try rawProjectArtifactURL(for: targetLocator)
         try ensureWorkspace()
         let ledgerPath = ledgerRelativePath(for: runID)
         let ledgerURL = try workspaceURL(relativePath: ledgerPath)
@@ -562,12 +584,22 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     public func appendActionArtifact(
         content: Data,
-        reference: ArtifactReference,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
+        producer: ProducerIdentity?,
         action: FlowRunActionRecord
     ) async throws -> FlowRunLedger {
-        try appendActionOwnedArtifact(
+        let binding = try makeBinding(
             content: content,
-            reference: reference,
+            logicalID: logicalID,
+            relativePath: relativePath,
+            descriptor: descriptor,
+            producer: producer
+        )
+        return try appendActionOwnedArtifact(
+            content: content,
+            binding: binding,
             approval: nil,
             action: action
         )
@@ -575,13 +607,23 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     public func appendApprovalArtifact(
         content: Data,
-        reference: ArtifactReference,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
+        producer: ProducerIdentity?,
         approval: FlowApprovalRecord,
         action: FlowRunActionRecord
     ) async throws -> FlowRunLedger {
-        try appendActionOwnedArtifact(
+        let binding = try makeBinding(
             content: content,
-            reference: reference,
+            logicalID: logicalID,
+            relativePath: relativePath,
+            descriptor: descriptor,
+            producer: producer
+        )
+        return try appendActionOwnedArtifact(
+            content: content,
+            binding: binding,
             approval: approval,
             action: action
         )
@@ -590,6 +632,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
     public func appendActionArtifacts(
         _ artifacts: [XcircuitePreparedArtifact],
         action: FlowRunActionRecord,
+        retentionRole: XcircuiteActionArtifactRetentionRole = .producedOutputs,
         replacingProjectArtifactAt projectArtifactPath: String? = nil,
         expectedContent: Data? = nil,
         replacementContent: Data? = nil
@@ -623,12 +666,9 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 path: path,
                 expectedContent: expected,
                 replacementContent: updated,
-                destination: try rawProjectArtifactURL(for: ArtifactLocator(
-                    location: try ArtifactLocation(workspaceRelativePath: path),
-                    role: .input,
-                    kind: .other,
-                    format: .unknown
-                ))
+                destination: try rawProjectArtifactURL(
+                    for: artifactRelativePath(path)
+                )
             )
         default:
             throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
@@ -642,17 +682,13 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         var references = Set<ArtifactReference>()
         let prefix = ".xcircuite/runs/\(runID)/planning/"
         for artifact in artifacts {
-            let locator = try projectRelativeLocator(from: artifact.reference.locator)
-            let path = try projectRelativePath(for: locator)
-            let expectedReference = ArtifactReference(
-                id: artifact.reference.id,
-                locator: locator,
-                digest: try SHA256ContentDigester().digest(
-                    data: artifact.content,
-                    using: .sha256
-                ),
-                byteCount: UInt64(artifact.content.count),
-                producer: artifact.reference.producer
+            let path = try projectRelativePath(for: artifact.binding)
+            let expectedBinding = try makeBinding(
+                content: artifact.content,
+                logicalID: artifact.binding.logicalID,
+                relativePath: artifact.binding.requireLocalRelativePath(),
+                descriptor: artifact.binding.descriptor,
+                producer: artifact.binding.producer
             )
             let runPrefix = ".xcircuite/runs/\(runID)/"
             let relativePath = path.hasPrefix(runPrefix)
@@ -664,12 +700,19 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 || relativePath.hasPrefix("release/")
                 || relativePath.hasPrefix("qualification/")
                 || relativePath.hasPrefix("loop/")
+                || relativePath.hasPrefix("lineage/")
                 || relativePath.hasPrefix("reports/")
                 || relativePath.hasPrefix("design-diffs/")
+            let isRetainedByAction = switch retentionRole {
+            case .producedOutputs:
+                artifact.binding.role == .output
+                    && action.outputs.contains(artifact.reference)
+            case .capturedInputs:
+                action.inputs.contains(artifact.reference)
+            }
             guard isActionOwnedPath,
-                  locator.role == .output,
-                  expectedReference == artifact.reference,
-                  action.outputs.contains(artifact.reference),
+                  expectedBinding == artifact.binding,
+                  isRetainedByAction,
                   paths.insert(path).inserted,
                   references.insert(artifact.reference).inserted else {
                 throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
@@ -680,7 +723,9 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             normalized.append((
                 artifact: artifact,
                 path: path,
-                destination: try rawProjectArtifactURL(for: locator)
+                destination: try rawProjectArtifactURL(
+                    for: artifact.binding.requireLocalRelativePath()
+                )
             ))
         }
 
@@ -747,12 +792,27 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             }
 
             let knownArtifacts = Set(
-                ledger.artifacts + ledger.actions.flatMap(\.outputs)
+                ledger.artifacts.map(\.reference) + ledger.actions.flatMap(\.outputs)
             )
-            guard action.inputs.allSatisfy(knownArtifacts.contains),
-                  action.outputs.allSatisfy({
-                      references.contains($0) || knownArtifacts.contains($0)
-                  }) else {
+            let inputsAreRetained: Bool
+            let outputsAreRetained: Bool
+            switch retentionRole {
+            case .producedOutputs:
+                inputsAreRetained = action.inputs.allSatisfy(
+                    knownArtifacts.contains
+                )
+                outputsAreRetained = action.outputs.allSatisfy {
+                    references.contains($0) || knownArtifacts.contains($0)
+                }
+            case .capturedInputs:
+                inputsAreRetained = action.inputs.allSatisfy {
+                    references.contains($0) || knownArtifacts.contains($0)
+                }
+                outputsAreRetained = action.outputs.allSatisfy(
+                    knownArtifacts.contains
+                )
+            }
+            guard inputsAreRetained, outputsAreRetained else {
                 throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
                     runID: runID,
                     path: prefix
@@ -789,6 +849,13 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             }
 
             ledger.actions.append(action)
+            for item in normalized {
+                ledger.artifacts.removeAll {
+                    sameMaterialization($0.availability, item.artifact.binding.availability)
+                }
+                ledger.artifacts.append(item.artifact.binding)
+            }
+            ledger.artifacts.sort(by: artifactBindingOrder)
             if let selection = try FlowRunSuggestedActionSelection(record: action) {
                 ledger.suggestedActionSelections.append(selection)
             }
@@ -804,23 +871,14 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 updatedAt: max(Date(), currentManifest.updatedAt),
                 startedAt: currentManifest.startedAt,
                 finishedAt: currentManifest.finishedAt,
-                artifacts: currentManifest.artifacts
+                artifacts: ledger.artifacts
             )
             guard Set(ledger.artifacts) == Set(ledger.runManifest.artifacts) else {
                 throw FlowRunLedgerPersistenceError.decodingFailed(
                     "Run ledger and updated manifest contain different artifact sets for \(runID)."
                 )
             }
-            if ledger.runManifest.status.isTerminal {
-                guard let evidence = ledger.evidence,
-                      Set(evidence.artifacts) == Set(ledger.artifacts),
-                      evidence.artifacts.count == ledger.artifacts.count else {
-                    throw FlowRunLedgerPersistenceError.invalidTerminalProjection(
-                        runID: runID,
-                        issue: .unexpectedDecisionProjectionMutation
-                    )
-                }
-            }
+            try refreshTerminalEvidenceProjection(in: &ledger)
 
             let projections = try prepareDecisionProjections(
                 for: ledger,
@@ -864,7 +922,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     private func appendActionOwnedArtifact(
         content: Data,
-        reference: ArtifactReference,
+        binding: FlowArtifactBinding,
         approval: FlowApprovalRecord?,
         action: FlowRunActionRecord
     ) throws -> FlowRunLedger {
@@ -879,11 +937,10 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 stored: approval?.runID ?? ""
             )
         }
-        let persistedLocator = try projectRelativeLocator(from: reference.locator)
-        let path = try projectRelativePath(for: persistedLocator)
+        let path = try projectRelativePath(for: binding)
         let prefix = ".xcircuite/runs/\(runID)/"
         guard path.hasPrefix(prefix),
-              persistedLocator.role == .output else {
+              binding.role == .output else {
             throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
                 runID: runID,
                 path: path
@@ -896,6 +953,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             || relativePath.hasPrefix("release/")
             || relativePath.hasPrefix("qualification/")
             || relativePath.hasPrefix("loop/")
+            || relativePath.hasPrefix("lineage/")
             || relativePath.hasPrefix("reports/")
         guard isActionOwnedPath else {
             throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
@@ -903,15 +961,15 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 path: path
             )
         }
-        let expectedReference = ArtifactReference(
-            id: reference.id,
-            locator: persistedLocator,
-            digest: try SHA256ContentDigester().digest(data: content, using: .sha256),
-            byteCount: UInt64(content.count),
-            producer: reference.producer
+        let expectedBinding = try makeBinding(
+            content: content,
+            logicalID: binding.logicalID,
+            relativePath: binding.requireLocalRelativePath(),
+            descriptor: binding.descriptor,
+            producer: binding.producer
         )
-        guard expectedReference == reference,
-              action.outputs.contains(reference) else {
+        guard expectedBinding == binding,
+              action.outputs.contains(binding.reference) else {
             throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
                 runID: runID,
                 path: path
@@ -924,14 +982,14 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             let canonicalApprovalPath = ".xcircuite/runs/\(runID)/approvals/\(approval.stageID).json"
             let canonicalApprovalContent = try encoder.encode(approval)
             let reviewedEvidence = Set([
-                approval.evidence.plan,
-                approval.evidence.stageResult,
+                approval.evidence.plan.reference,
+                approval.evidence.stageResult.reference,
             ])
             guard action.stageID == approval.stageID,
                   path == canonicalApprovalPath,
-                  reference.id.rawValue == "approval-\(approval.stageID)",
-                  persistedLocator.kind == .report,
-                  persistedLocator.format == .json,
+                  binding.logicalID == "approval-\(approval.stageID)",
+                  binding.kind == .report,
+                  binding.format == .json,
                   reviewedEvidence.isSubset(of: Set(action.inputs)),
                   content == canonicalApprovalContent else {
                 throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
@@ -949,7 +1007,9 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         try ensureWorkspace()
         let ledgerPath = ledgerRelativePath(for: runID)
         let ledgerURL = try workspaceURL(relativePath: ledgerPath)
-        let destination = try rawProjectArtifactURL(for: persistedLocator)
+        let destination = try rawProjectArtifactURL(
+            for: binding.requireLocalRelativePath()
+        )
         let lockURL = workspaceRoot.appending(path: ".workspace.lock")
         return try XcircuiteWorkspaceFileLock.withExclusiveLock(at: lockURL) {
             try transactionCoordinator.recoverPendingTransactions()
@@ -996,10 +1056,12 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 }
             }
             let knownArtifacts = Set(
-                ledger.artifacts + ledger.actions.flatMap { $0.outputs }
+                ledger.artifacts.map(\.reference) + ledger.actions.flatMap { $0.outputs }
             )
             guard action.inputs.allSatisfy(knownArtifacts.contains),
-                  action.outputs.allSatisfy({ $0 == reference || knownArtifacts.contains($0) }) else {
+                  action.outputs.allSatisfy({
+                      $0 == binding.reference || knownArtifacts.contains($0)
+                  }) else {
                 throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
                     runID: runID,
                     path: path
@@ -1013,6 +1075,11 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             if let approval {
                 ledger.approvals.append(approval)
             }
+            ledger.artifacts.removeAll {
+                sameMaterialization($0.availability, binding.availability)
+            }
+            ledger.artifacts.append(binding)
+            ledger.artifacts.sort(by: artifactBindingOrder)
             let currentManifest = ledger.runManifest
             ledger.runManifest = try FlowRunManifest(
                 runID: currentManifest.runID,
@@ -1025,23 +1092,14 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 updatedAt: max(Date(), currentManifest.updatedAt),
                 startedAt: currentManifest.startedAt,
                 finishedAt: currentManifest.finishedAt,
-                artifacts: currentManifest.artifacts
+                artifacts: ledger.artifacts
             )
             guard Set(ledger.artifacts) == Set(ledger.runManifest.artifacts) else {
                 throw FlowRunLedgerPersistenceError.decodingFailed(
                     "Run ledger and updated manifest contain different artifact sets for \(runID)."
                 )
             }
-            if ledger.runManifest.status.isTerminal {
-                guard let evidence = ledger.evidence,
-                      Set(evidence.artifacts) == Set(ledger.artifacts),
-                      evidence.artifacts.count == ledger.artifacts.count else {
-                    throw FlowRunLedgerPersistenceError.invalidTerminalProjection(
-                        runID: runID,
-                        issue: .unexpectedDecisionProjectionMutation
-                    )
-                }
-            }
+            try refreshTerminalEvidenceProjection(in: &ledger)
 
             let projections = try prepareDecisionProjections(for: ledger, encoder: encoder)
             let projectionOperations = projections
@@ -1102,8 +1160,8 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
     private func prepareDecisionProjections(
         for ledger: FlowRunLedger,
         encoder: JSONEncoder
-    ) throws -> [(reference: ArtifactReference, operation: XcircuiteWorkspaceTransaction.Operation)] {
-        var projections: [(reference: ArtifactReference, operation: XcircuiteWorkspaceTransaction.Operation)] = []
+    ) throws -> [(binding: FlowArtifactBinding, operation: XcircuiteWorkspaceTransaction.Operation)] {
+        var projections: [(binding: FlowArtifactBinding, operation: XcircuiteWorkspaceTransaction.Operation)] = []
         for approval in ledger.approvals {
             try FlowIdentifierValidator().validate(approval.stageID, kind: .stageID)
             let data = try encoder.encode(approval)
@@ -1137,7 +1195,9 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         let projections = try prepareDecisionProjections(for: ledger, encoder: encoder)
         for projection in projections {
             let path = projection.operation.projectRelativePath
-            let url = try rawProjectArtifactURL(for: projection.reference.locator)
+            let url = try rawProjectArtifactURL(
+                for: projection.binding.requireLocalRelativePath()
+            )
             guard fileManager.fileExists(atPath: url.path(percentEncoded: false)) else {
                 throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(
                     path: path,
@@ -1158,19 +1218,24 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         _ lhs: ArtifactReference,
         _ rhs: ArtifactReference
     ) -> Bool {
-        if lhs.path != rhs.path {
-            return lhs.path < rhs.path
+        if lhs.id.description != rhs.id.description {
+            return lhs.id.description < rhs.id.description
         }
-        if lhs.locator.role.rawValue != rhs.locator.role.rawValue {
-            return lhs.locator.role.rawValue < rhs.locator.role.rawValue
+        if lhs.descriptor.role.rawValue != rhs.descriptor.role.rawValue {
+            return lhs.descriptor.role.rawValue < rhs.descriptor.role.rawValue
         }
-        if lhs.locator.kind.rawValue != rhs.locator.kind.rawValue {
-            return lhs.locator.kind.rawValue < rhs.locator.kind.rawValue
+        if lhs.descriptor.kind.rawValue != rhs.descriptor.kind.rawValue {
+            return lhs.descriptor.kind.rawValue < rhs.descriptor.kind.rawValue
         }
-        if lhs.locator.format.rawValue != rhs.locator.format.rawValue {
-            return lhs.locator.format.rawValue < rhs.locator.format.rawValue
-        }
-        return lhs.id.rawValue < rhs.id.rawValue
+        return lhs.descriptor.format.rawValue < rhs.descriptor.format.rawValue
+    }
+
+    private func artifactBindingOrder(
+        _ lhs: FlowArtifactBinding,
+        _ rhs: FlowArtifactBinding
+    ) -> Bool {
+        (lhs.path, lhs.logicalID, lhs.reference.id.description)
+            < (rhs.path, rhs.logicalID, rhs.reference.id.description)
     }
 
     private func prepareLedgerProjection(
@@ -1178,23 +1243,22 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         id: String,
         path: String,
         format: ArtifactFormat
-    ) throws -> (reference: ArtifactReference, operation: XcircuiteWorkspaceTransaction.Operation) {
-        let locator = try locator(
-            path: path,
-            role: .output,
-            kind: .report,
-            format: format
+    ) throws -> (binding: FlowArtifactBinding, operation: XcircuiteWorkspaceTransaction.Operation) {
+        let relativePath = try artifactRelativePath(path)
+        let binding = try makeBinding(
+            content: data,
+            logicalID: id,
+            relativePath: relativePath,
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .report,
+                format: format
+            ),
+            producer: nil
         )
-        _ = try rawProjectArtifactURL(for: locator)
-        let digest = try SHA256ContentDigester().digest(data: data, using: .sha256)
-        let reference = ArtifactReference(
-            id: try ArtifactID(rawValue: id),
-            locator: locator,
-            digest: digest,
-            byteCount: UInt64(data.count)
-        )
+        _ = try rawProjectArtifactURL(for: relativePath)
         return (
-            reference,
+            binding,
             XcircuiteWorkspaceTransaction.Operation(
                 projectRelativePath: path,
                 content: data
@@ -1204,54 +1268,29 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     public func persistArtifact(
         content: Data,
-        id: ArtifactID?,
-        locator: ArtifactLocator,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
         runID: String,
+        producer: ProducerIdentity?,
         mode: FlowArtifactPersistenceMode
-    ) async throws -> ArtifactReference {
-        if let reference = try await persistTerminalPlanningArtifactIfRequired(
+    ) async throws -> FlowArtifactBinding {
+        if let binding = try await persistTerminalPlanningArtifactIfRequired(
             content: content,
-            id: id,
-            locator: locator,
-            runID: runID,
-            producer: nil,
-            mode: mode
-        ) {
-            return reference
-        }
-        return try persistRunArtifact(
-            content: content,
-            id: id,
-            locator: locator,
-            runID: runID,
-            producer: nil,
-            mode: mode,
-            permitsRunControlPath: false
-        ) { _ in }
-    }
-
-    public func persistArtifact(
-        content: Data,
-        id: ArtifactID?,
-        locator: ArtifactLocator,
-        runID: String,
-        producer: ProducerIdentity,
-        mode: FlowArtifactPersistenceMode
-    ) async throws -> ArtifactReference {
-        if let reference = try await persistTerminalPlanningArtifactIfRequired(
-            content: content,
-            id: id,
-            locator: locator,
+            logicalID: logicalID,
+            relativePath: relativePath,
+            descriptor: descriptor,
             runID: runID,
             producer: producer,
             mode: mode
         ) {
-            return reference
+            return binding
         }
         return try persistRunArtifact(
             content: content,
-            id: id,
-            locator: locator,
+            logicalID: logicalID,
+            relativePath: relativePath,
+            descriptor: descriptor,
             runID: runID,
             producer: producer,
             mode: mode,
@@ -1261,21 +1300,22 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     private func persistTerminalPlanningArtifactIfRequired(
         content: Data,
-        id: ArtifactID?,
-        locator: ArtifactLocator,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
         runID: String,
         producer: ProducerIdentity?,
         mode: FlowArtifactPersistenceMode
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         let ledger = try loadRunLedgerMetadata(runID: runID)
         guard ledger.runManifest.status.isTerminal else {
             return nil
         }
-        let persistedLocator = try projectRelativeLocator(from: locator)
-        let originalPath = try projectRelativePath(for: persistedLocator)
+        let originalPath = relativePath.stringValue
+        _ = try rawProjectArtifactURL(for: relativePath)
         let runPrefix = ".xcircuite/runs/\(runID)/"
         guard originalPath.hasPrefix(runPrefix),
-              persistedLocator.role == .output else {
+              descriptor.role == .output else {
             return nil
         }
         let relativePath = String(originalPath.dropFirst(runPrefix.count))
@@ -1303,46 +1343,43 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             snapshotPath = (originalNSString.deletingLastPathComponent as NSString)
                 .appendingPathComponent(snapshotName)
         }
-        let snapshotLocator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: snapshotPath),
-            role: persistedLocator.role,
-            kind: persistedLocator.kind,
-            format: persistedLocator.format
-        )
-        let reference = ArtifactReference(
-            id: id,
-            locator: snapshotLocator,
-            digest: digest,
-            byteCount: UInt64(content.count),
+        let binding = try makeBinding(
+            content: content,
+            logicalID: logicalID,
+            relativePath: artifactRelativePath(snapshotPath),
+            descriptor: descriptor,
             producer: producer
         )
         let action = FlowRunActionRecord(
-            actionID: "planning.capture-artifact-\(reference.artifactID)-\(digestToken)",
+            actionID: "planning.capture-artifact-\(logicalID)-\(digestToken)",
             runID: runID,
             actor: FlowRunActor(kind: .system, identifier: "xcircuite-workspace"),
             actionKind: "planning.captureArtifact",
             status: .succeeded,
-            outputs: [reference],
+            outputs: [binding.reference],
             createdAt: ledger.runManifest.finishedAt ?? ledger.runManifest.updatedAt
         )
         _ = try await appendActionArtifacts(
-            [XcircuitePreparedArtifact(reference: reference, content: content)],
+            [XcircuitePreparedArtifact(binding: binding, content: content)],
             action: action
         )
-        return reference
+        return binding
     }
 
     public func persistRunControlArtifact(
         content: Data,
-        id: ArtifactID?,
-        locator: ArtifactLocator,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
         runID: String,
         mode: FlowArtifactPersistenceMode
-    ) async throws -> ArtifactReference {
-        try persistRunArtifact(
+    ) async throws -> FlowArtifactBinding {
+        let projectRelativePath = try projectRelativeRunControlPath(relativePath)
+        return try persistRunArtifact(
             content: content,
-            id: id,
-            locator: locator,
+            logicalID: logicalID,
+            relativePath: projectRelativePath,
+            descriptor: descriptor,
             runID: runID,
             producer: nil,
             mode: mode,
@@ -1352,94 +1389,77 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     func persistRunArtifact(
         content: Data,
-        id: ArtifactID?,
-        locator: ArtifactLocator,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
         runID: String,
         producer: ProducerIdentity?,
         mode: FlowArtifactPersistenceMode,
         permitsRunControlPath: Bool,
         updatingLedger updateLedger: (inout FlowRunLedger) throws -> Void
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         try FlowIdentifierValidator().validate(runID, kind: .runID)
-        let persistedLocator = try projectRelativeLocator(from: locator)
-        let projectRelativePath = try projectRelativePath(for: persistedLocator)
+        let projectRelativePath = relativePath.stringValue
+        _ = try rawProjectArtifactURL(for: relativePath)
         try validateRunArtifactPath(
             projectRelativePath,
             runID: runID,
             permitsRunControlPath: permitsRunControlPath
         )
-        let digest = try SHA256ContentDigester().digest(data: content, using: .sha256)
-        let reference = ArtifactReference(
-            id: id,
-            locator: persistedLocator,
-            digest: digest,
-            byteCount: UInt64(content.count),
+        let binding = try makeBinding(
+            content: content,
+            logicalID: logicalID,
+            relativePath: relativePath,
+            descriptor: descriptor,
             producer: producer
         )
         try persistRunArtifactTransaction(
             content: content,
-            reference: reference,
+            binding: binding,
             runID: runID,
             projectRelativePath: projectRelativePath,
             mode: mode,
             updatingLedger: updateLedger
         )
-        return reference
+        return binding
     }
 
     public func loadArtifactContent(
-        for reference: ArtifactReference
+        for binding: FlowArtifactBinding
     ) async throws -> Data {
-        guard reference.locator.location.storage == .workspaceRelative else {
-            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(
-                reference.locator.location.value
-            )
-        }
-        let path = reference.locator.location.value
-        let lockURL = workspaceRoot.appending(path: ".workspace.lock")
         do {
-            return try XcircuiteWorkspaceFileLock.withExclusiveLock(at: lockURL) {
-                let source = try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
-                let data = try Data(contentsOf: source, options: [.mappedIfSafe])
-                var issues: [ArtifactIntegrityIssue] = []
-                let actualByteCount = UInt64(data.count)
-                if actualByteCount != reference.byteCount {
-                    issues.append(.byteCountMismatch(
-                        expected: reference.byteCount,
-                        actual: actualByteCount
-                    ))
-                }
-                let actualDigest = try SHA256ContentDigester().digest(
-                    data: data,
-                    using: reference.digest.algorithm
-                )
-                if actualDigest != reference.digest {
-                    issues.append(.digestMismatch(
-                        expected: reference.digest,
-                        actual: actualDigest
-                    ))
-                }
-                guard issues.isEmpty else {
-                    throw XcircuiteWorkspaceStoreError.artifactIntegrityFailed(
-                        path: path,
-                        issues: issues
-                    )
-                }
-                return data
-            }
+            return try await XcircuiteWorkspaceArtifactReader(
+                projectRoot: projectRoot,
+                rootID: artifactRootID
+            ).data(for: binding)
         } catch let error as XcircuiteWorkspaceStoreError {
             throw error
+        } catch ArtifactAccessError.byteCountMismatch(let expected, let actual) {
+            throw XcircuiteWorkspaceStoreError.artifactIntegrityFailed(
+                path: binding.availabilityDescription,
+                issues: [.byteCountMismatch(expected: expected, actual: actual)]
+            )
+        } catch ArtifactAccessError.contentDigestMismatch(let expected, let actual) {
+            throw XcircuiteWorkspaceStoreError.artifactIntegrityFailed(
+                path: binding.availabilityDescription,
+                issues: [.digestMismatch(expected: expected, actual: actual)]
+            )
+        } catch ArtifactAccessError.nonRegularResource {
+            throw XcircuiteWorkspaceStoreError.artifactIntegrityFailed(
+                path: binding.availabilityDescription,
+                issues: [.notRegularFile(binding.availabilityDescription)]
+            )
         } catch {
             throw XcircuiteWorkspaceStoreError.readFailed(error.localizedDescription)
         }
     }
 
     public func loadArtifactContent(
-        at locator: ArtifactLocator
+        at relativePath: ArtifactRelativePath
     ) async throws -> Data? {
-        let persistedLocator = try projectRelativeLocator(from: locator)
-        let path = persistedLocator.location.value
-        let source = try projectArtifactURL(for: persistedLocator)
+        let projectRelativePath = try projectRelativeHostedPath(relativePath)
+        let path = projectRelativePath.stringValue
+        let source = try rawProjectArtifactURL(for: projectRelativePath)
         do {
             guard fileManager.fileExists(atPath: source.path(percentEncoded: false)) else {
                 return nil
@@ -1455,15 +1475,38 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
     }
 
     public func artifactExists(
-        at locator: ArtifactLocator
+        at relativePath: ArtifactRelativePath
     ) async throws -> Bool {
-        let source = try projectArtifactURL(for: projectRelativeLocator(from: locator))
+        let source = try rawProjectArtifactURL(
+            for: projectRelativeHostedPath(relativePath)
+        )
         return fileManager.fileExists(atPath: source.path(percentEncoded: false))
     }
 
+    private func projectRelativeRunControlPath(
+        _ relativePath: ArtifactRelativePath
+    ) throws -> ArtifactRelativePath {
+        let path = relativePath.stringValue
+        if path.hasPrefix(".xcircuite/runs/") {
+            return relativePath
+        }
+        guard path.hasPrefix("runs/") else {
+            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(path)
+        }
+        return try ArtifactRelativePath(segments: [".xcircuite"] + relativePath.segments)
+    }
+
+    private func projectRelativeHostedPath(
+        _ relativePath: ArtifactRelativePath
+    ) throws -> ArtifactRelativePath {
+        relativePath.stringValue.hasPrefix("runs/")
+            ? try projectRelativeRunControlPath(relativePath)
+            : relativePath
+    }
+
     /// Loads a standard project artifact without remapping it into `.xcircuite`.
-    public func loadProjectArtifactContent(at locator: ArtifactLocator) throws -> Data? {
-        let source = try rawProjectArtifactURL(for: locator)
+    public func loadProjectArtifactContent(at relativePath: ArtifactRelativePath) throws -> Data? {
+        let source = try rawProjectArtifactURL(for: relativePath)
         guard fileManager.fileExists(atPath: source.path(percentEncoded: false)) else {
             return nil
         }
@@ -1475,8 +1518,8 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
     }
 
     /// Checks a standard project artifact without remapping it into `.xcircuite`.
-    public func projectArtifactExists(at locator: ArtifactLocator) throws -> Bool {
-        let source = try rawProjectArtifactURL(for: locator)
+    public func projectArtifactExists(at relativePath: ArtifactRelativePath) throws -> Bool {
+        let source = try rawProjectArtifactURL(for: relativePath)
         return fileManager.fileExists(atPath: source.path(percentEncoded: false))
     }
 
@@ -1527,8 +1570,8 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 throw FlowRunLedgerPersistenceError.decodingFailed(error.localizedDescription)
             }
             try validateLedgerProjection(ledger, requestedRunID: runID)
-            guard let reference = ledger.artifacts.first(where: {
-                $0.locator.location.value == path
+            guard let binding = ledger.artifacts.first(where: {
+                $0.path == path
             }) else {
                 guard ledger.cancellationRequest == nil else {
                     throw FlowRunLedgerPersistenceError.decodingFailed(
@@ -1537,7 +1580,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 }
                 return nil
             }
-            let integrity = LocalArtifactVerifier().verify(reference, relativeTo: projectRoot)
+            let integrity = try verifyBindingSynchronously(binding)
             guard integrity.isVerified else {
                 throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(
                     path: path,
@@ -1606,12 +1649,9 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 )
             }
             if let retainedProgress = ledger.artifacts.first(where: {
-                $0.locator.location.value == path
+                $0.path == path
             }) {
-                let integrity = LocalArtifactVerifier().verify(
-                    retainedProgress,
-                    relativeTo: projectRoot
-                )
+                let integrity = try verifyBindingSynchronously(retainedProgress)
                 guard integrity.isVerified else {
                     throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(
                         path: path,
@@ -1646,24 +1686,22 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             }
             updated.append(try encoder.encode(event))
             updated.append(0x0A)
-            let persistedLocator = try locator(
-                path: path,
-                role: .output,
-                kind: .report,
-                format: .text
-            )
-            let digest = try SHA256ContentDigester().digest(data: updated, using: .sha256)
-            let reference = ArtifactReference(
-                id: try ArtifactID(rawValue: "run-progress"),
-                locator: persistedLocator,
-                digest: digest,
-                byteCount: UInt64(updated.count)
+            let binding = try makeBinding(
+                content: updated,
+                logicalID: "run-progress",
+                relativePath: artifactRelativePath(path),
+                descriptor: ArtifactDescriptor(
+                    role: .output,
+                    kind: .report,
+                    format: .text
+                ),
+                producer: nil
             )
             ledger.artifacts.removeAll {
-                $0.locator == reference.locator
+                sameMaterialization($0.availability, binding.availability)
             }
-            ledger.artifacts.append(reference)
-            ledger.artifacts.sort(by: artifactReferenceOrder)
+            ledger.artifacts.append(binding)
+            ledger.artifacts.sort(by: artifactBindingOrder)
             ledger.progressEvents.append(event)
             ledger.progressEvents.sort { $0.sequence < $1.sequence }
             let currentManifest = ledger.runManifest
@@ -1723,8 +1761,8 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 throw FlowRunLedgerPersistenceError.decodingFailed(error.localizedDescription)
             }
             try validateLedgerProjection(ledger, requestedRunID: runID)
-            guard let reference = ledger.artifacts.first(where: {
-                $0.locator.location.value == path
+            guard let binding = ledger.artifacts.first(where: {
+                $0.path == path
             }) else {
                 guard ledger.progressEvents.isEmpty else {
                     throw FlowRunLedgerPersistenceError.decodingFailed(
@@ -1733,7 +1771,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 }
                 return []
             }
-            let integrity = LocalArtifactVerifier().verify(reference, relativeTo: projectRoot)
+            let integrity = try verifyBindingSynchronously(binding)
             guard integrity.isVerified else {
                 throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(
                     path: path,
@@ -1755,7 +1793,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     public func persistCancellationRequest(
         _ request: FlowRunCancellationRequest,
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try FlowIdentifierValidator().validate(request.runID, kind: .runID)
         guard !request.requestedBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw XcircuiteWorkspaceStoreError.invalidCancellationRequest(
@@ -1771,9 +1809,11 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try persistRunArtifact(
             content: encoder.encode(request),
-            id: ArtifactID(rawValue: "run-cancellation-request"),
-            locator: try locator(
-                path: ".xcircuite/runs/\(request.runID)/cancellation.json",
+            logicalID: "run-cancellation-request",
+            relativePath: artifactRelativePath(
+                ".xcircuite/runs/\(request.runID)/cancellation.json"
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .report,
                 format: .json
@@ -1789,14 +1829,14 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     public func runControlArtifacts(
         runID: String,
-    ) async throws -> [ArtifactReference] {
+    ) async throws -> [FlowArtifactBinding] {
         do {
             let ledger = try await loadRunLedger(runID: runID)
             let paths = Set([
                 ".xcircuite/runs/\(runID)/progress.jsonl",
                 ".xcircuite/runs/\(runID)/cancellation.json",
             ])
-            return ledger.artifacts.filter { paths.contains($0.locator.location.value) }
+            return ledger.artifacts.filter { paths.contains($0.path) }
         } catch FlowRunLedgerPersistenceError.resumeTargetNotFound {
             return []
         }
@@ -1807,8 +1847,8 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
     ) async throws -> [FlowArtifactEnvelopeRecord] {
         let ledger = try await loadRunLedger(runID: runID)
         var records: [FlowArtifactEnvelopeRecord] = []
-        for reference in ledger.artifacts where reference.locator.location.value.contains("/evidence/") {
-            let content = try await loadArtifactContent(for: reference)
+        for binding in ledger.artifacts where binding.path.contains("/evidence/") {
+            let content = try await loadArtifactContent(for: binding)
             let envelope = try JSONDecoder().decode(FlowArtifactEnvelope.self, from: content)
             records.append(
                 FlowArtifactEnvelopeRecord(
@@ -1822,7 +1862,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     public func persistCrossArtifactEvaluation(
         _ evaluation: FlowCrossArtifactEvaluation
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await RunActionArtifactStore(
             store: self,
             actionKind: "review.persist-cross-artifact-evaluation"
@@ -1832,7 +1872,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
     public func persistLoopIterationSummaries(
         _ iterations: [FlowLoopIterationSummary],
         runID: String
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await RunActionArtifactStore(
             store: self,
             actionKind: "review.persist-loop-iterations"
@@ -1841,7 +1881,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     public func persistAgentLoopSnapshot(
         _ snapshot: FlowAgentLoopSnapshot
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await RunActionArtifactStore(
             store: self,
             actionKind: "review.persist-loop-snapshot"
@@ -1850,29 +1890,25 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
     public func persistProjectArtifact(
         content: Data,
-        id: ArtifactID,
-        locator: ArtifactLocator,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
         producer: ProducerIdentity? = nil,
         mode: FlowArtifactPersistenceMode = .replaceable
-    ) async throws -> ArtifactReference {
-        guard locator.location.storage == .workspaceRelative else {
-            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(locator.location.value)
-        }
-        let persistedLocator = locator
-        let relativePath = try projectRelativePath(for: persistedLocator)
+    ) async throws -> FlowArtifactBinding {
+        let path = relativePath.stringValue
+        try XcircuiteWorkspaceLayout.validateProjectRelativePath(path)
         try createWorkspace()
-        let destination = try rawProjectArtifactURL(for: persistedLocator)
+        let destination = try rawProjectArtifactURL(for: relativePath)
         try fileManager.createDirectory(
             at: destination.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        _ = try rawProjectArtifactURL(for: persistedLocator)
-        let digest = try SHA256ContentDigester().digest(data: content, using: .sha256)
-        let reference = ArtifactReference(
-            id: id,
-            locator: persistedLocator,
-            digest: digest,
-            byteCount: UInt64(content.count),
+        let binding = try makeBinding(
+            content: content,
+            logicalID: logicalID,
+            relativePath: relativePath,
+            descriptor: descriptor,
             producer: producer
         )
         try XcircuiteWorkspaceFileLock.withExclusiveLock(
@@ -1884,33 +1920,33 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             )
             switch mode {
             case .createOnly where destinationExists:
-                throw XcircuiteWorkspaceStoreError.artifactAlreadyExists(relativePath)
+                throw XcircuiteWorkspaceStoreError.artifactAlreadyExists(path)
             case .immutable where destinationExists:
                 let existing = try Data(contentsOf: destination, options: [.mappedIfSafe])
                 guard existing == content else {
-                    throw XcircuiteWorkspaceStoreError.immutableArtifactConflict(relativePath)
+                    throw XcircuiteWorkspaceStoreError.immutableArtifactConflict(path)
                 }
             case .appendOnly where destinationExists:
                 let existing = try Data(contentsOf: destination, options: [.mappedIfSafe])
                 guard content.starts(with: existing) else {
-                    throw XcircuiteWorkspaceStoreError.appendOnlyArtifactConflict(relativePath)
+                    throw XcircuiteWorkspaceStoreError.appendOnlyArtifactConflict(path)
                 }
             case .createOnly, .immutable, .replaceable, .appendOnly:
                 break
             }
             var manifest = try loadProjectManifestUnlocked()
             manifest.files.removeAll {
-                $0.locator == reference.locator
+                sameMaterialization($0.availability, binding.availability)
             }
-            manifest.files.append(reference)
-            manifest.files.sort(by: artifactReferenceOrder)
+            manifest.files.append(binding)
+            manifest.files.sort(by: artifactBindingOrder)
             try manifest.validate()
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             try transactionCoordinator.commit(
                 [
                     XcircuiteWorkspaceTransaction.Operation(
-                        projectRelativePath: relativePath,
+                        projectRelativePath: path,
                         content: content
                     ),
                     XcircuiteWorkspaceTransaction.Operation(
@@ -1921,21 +1957,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 fault: transactionFault
             )
         }
-        return reference
-    }
-
-    private func locator(
-        path: String,
-        role: ArtifactRole,
-        kind: ArtifactKind,
-        format: ArtifactFormat
-    ) throws -> ArtifactLocator {
-        ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: role,
-            kind: kind,
-            format: format
-        )
+        return binding
     }
 
     private func ledgerRelativePath(for runID: String) -> String {
@@ -1946,44 +1968,44 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         ".xcircuite/runs/\(runID)/manifest.json"
     }
 
-    private func projectRelativePath(for locator: ArtifactLocator) throws -> String {
-        guard locator.location.storage == .workspaceRelative else {
-            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(locator.location.value)
+    private func projectRelativePath(for binding: FlowArtifactBinding) throws -> String {
+        let rootID = try binding.requireLocalRootID()
+        guard rootID == artifactRootID else {
+            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(
+                binding.availabilityDescription
+            )
         }
-        let path = locator.location.value
+        let path = try binding.requireLocalRelativePath().stringValue
         try XcircuiteWorkspaceLayout.validateProjectRelativePath(path)
-        _ = try rawProjectArtifactURL(for: locator)
+        _ = try rawProjectArtifactURL(for: binding.requireLocalRelativePath())
         return path
     }
 
-    private func projectArtifactURL(for locator: ArtifactLocator) throws -> URL {
-        let projectRelativeLocator = try projectRelativeLocator(from: locator)
-        return try XcircuiteWorkspaceLayout(projectRoot: projectRoot)
-            .url(forProjectRelativePath: projectRelativeLocator.location.value)
-    }
-
-    private func rawProjectArtifactURL(for locator: ArtifactLocator) throws -> URL {
-        guard locator.location.storage == .workspaceRelative else {
-            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(locator.location.value)
-        }
+    private func rawProjectArtifactURL(
+        for relativePath: ArtifactRelativePath
+    ) throws -> URL {
+        let path = relativePath.stringValue
+        try XcircuiteWorkspaceLayout.validateProjectRelativePath(path)
         let destination = try XcircuiteWorkspaceLayout(projectRoot: projectRoot)
-            .url(forProjectRelativePath: locator.location.value)
+            .url(forProjectRelativePath: path)
         guard pathBoundary.contains(destination, projectRoot: projectRoot) else {
-            throw XcircuiteWorkspaceStoreError.unsafeProjectPath(locator.location.value)
+            throw XcircuiteWorkspaceStoreError.unsafeProjectPath(path)
         }
         return destination
     }
 
     private func persistRunArtifactTransaction(
         content: Data,
-        reference: ArtifactReference,
+        binding: FlowArtifactBinding,
         runID: String,
         projectRelativePath: String,
         mode: FlowArtifactPersistenceMode,
         updatingLedger updateLedger: (inout FlowRunLedger) throws -> Void
     ) throws {
         try ensureWorkspace()
-        let destination = try rawProjectArtifactURL(for: reference.locator)
+        let destination = try rawProjectArtifactURL(
+            for: binding.requireLocalRelativePath()
+        )
         let parent = destination.deletingLastPathComponent()
         try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
         let ledgerPath = ledgerRelativePath(for: runID)
@@ -2015,7 +2037,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             if ledger.runManifest.status.isTerminal {
                 if destinationExists, mode == .immutable {
                     let existing = try Data(contentsOf: destination, options: [.mappedIfSafe])
-                    if existing == content, ledger.artifacts.contains(reference) {
+                    if existing == content, ledger.artifacts.contains(binding) {
                         return
                     }
                 }
@@ -2042,15 +2064,16 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             }
 
             ledger.artifacts.removeAll {
-                $0.locator == reference.locator
+                sameMaterialization($0.availability, binding.availability)
             }
-            ledger.artifacts.append(reference)
-            ledger.artifacts.sort(by: artifactReferenceOrder)
+            ledger.artifacts.append(binding)
+            ledger.artifacts.sort(by: artifactBindingOrder)
             try updateLedger(&ledger)
             if ledger.runManifest.status.isTerminal, let evidence = ledger.evidence {
-                ledger.evidence = EvidenceManifest(
+                ledger.evidence = try EvidenceManifest.contentAddressed(
                     provenance: evidence.provenance,
-                    artifacts: ledger.artifacts
+                    artifacts: ledger.artifacts.map(\.reference),
+                    digester: SHA256ContentDigester()
                 )
             }
             let currentManifest = ledger.runManifest
@@ -2090,6 +2113,26 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         }
     }
 
+    private func refreshTerminalEvidenceProjection(
+        in ledger: inout FlowRunLedger
+    ) throws {
+        guard ledger.runManifest.status.isTerminal else {
+            return
+        }
+        guard let evidence = ledger.evidence else {
+            throw FlowRunLedgerPersistenceError.invalidTerminalProjection(
+                runID: ledger.runID,
+                issue: .unexpectedDecisionProjectionMutation
+            )
+        }
+        ledger.evidence = try EvidenceManifest.contentAddressed(
+            schemaVersion: evidence.schemaVersion,
+            provenance: evidence.provenance,
+            artifacts: ledger.artifacts.map(\.reference),
+            digester: SHA256ContentDigester()
+        )
+    }
+
     private func validateRetainedArtifactLineage(
         current: FlowRunLedger,
         proposed: FlowRunLedger
@@ -2120,7 +2163,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
 
         for proposedReference in proposed.artifacts {
             if let retained = current.artifacts.first(where: {
-                $0.locator == proposedReference.locator
+                sameMaterialization($0.availability, proposedReference.availability)
             }), retained != proposedReference {
                 throw FlowRunLedgerPersistenceError.artifactReferenceMutation(
                     runID: current.runID,
@@ -2144,27 +2187,127 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         }
     }
 
-    private func projectRelativeLocator(from locator: ArtifactLocator) throws -> ArtifactLocator {
-        guard locator.location.storage == .workspaceRelative else {
-            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(locator.location.value)
-        }
-        let workspacePrefix = "\(XcircuiteWorkspaceLayout.directoryName)/"
-        let path: String
-        if locator.location.value.hasPrefix(workspacePrefix) {
-            path = locator.location.value
-        } else if locator.location.value.hasPrefix("runs/") {
-            path = "\(workspacePrefix)\(locator.location.value)"
-        } else {
-            path = locator.location.value
-        }
-        let persistedLocator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: locator.role,
-            kind: locator.kind,
-            format: locator.format
+    private func makeBinding(
+        content: Data,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
+        producer: ProducerIdentity?
+    ) throws -> FlowArtifactBinding {
+        _ = try rawProjectArtifactURL(for: relativePath)
+        let digest = try SHA256ContentDigester().digest(data: content)
+        let reference = try ArtifactReference(
+            digest: digest,
+            byteCount: UInt64(content.count),
+            descriptor: descriptor
         )
-        _ = try rawProjectArtifactURL(for: persistedLocator)
-        return persistedLocator
+        return try FlowArtifactBinding(
+            logicalID: logicalID,
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: artifactRootID,
+                relativePath: relativePath
+            ),
+            producer: producer
+        )
+    }
+
+    private func artifactRelativePath(_ path: String) throws -> ArtifactRelativePath {
+        try XcircuiteWorkspaceLayout.validateProjectRelativePath(path)
+        return try ArtifactRelativePath(
+            segments: path.split(separator: "/").map(String.init)
+        )
+    }
+
+    private func sameMaterialization(
+        _ lhs: ArtifactAvailability,
+        _ rhs: ArtifactAvailability
+    ) -> Bool {
+        switch (lhs, rhs) {
+        case let (.local(_, leftRoot, leftPath), .local(_, rightRoot, rightPath)):
+            leftRoot == rightRoot && leftPath == rightPath
+        case let (.service(_, leftResource), .service(_, rightResource)):
+            leftResource == rightResource
+        default:
+            false
+        }
+    }
+
+    private func verifyBindingSynchronously(
+        _ binding: FlowArtifactBinding
+    ) throws -> ArtifactIntegrity {
+        let rootID = try binding.requireLocalRootID()
+        guard rootID == artifactRootID else {
+            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(
+                binding.availabilityDescription
+            )
+        }
+        let source = try rawProjectArtifactURL(
+            for: binding.requireLocalRelativePath()
+        )
+        guard fileManager.fileExists(atPath: source.path(percentEncoded: false)) else {
+            return ArtifactIntegrity(issues: [.missingFile(source.path)])
+        }
+        let data = try Data(contentsOf: source, options: [.mappedIfSafe])
+        var issues: [ArtifactIntegrityIssue] = []
+        if UInt64(data.count) != binding.reference.byteCount {
+            issues.append(
+                .byteCountMismatch(
+                    expected: binding.reference.byteCount,
+                    actual: UInt64(data.count)
+                )
+            )
+        }
+        let digest = try SHA256ContentDigester().digest(data: data)
+        if digest != binding.reference.digest {
+            issues.append(
+                .digestMismatch(
+                    expected: binding.reference.digest,
+                    actual: digest
+                )
+            )
+        }
+        return ArtifactIntegrity(issues: issues)
+    }
+
+    private func requireUniqueBinding(
+        for reference: ArtifactReference
+    ) throws -> FlowArtifactBinding {
+        let projectManifest = try loadProjectManifestUnlocked()
+        var candidates = projectManifest.files.filter { $0.reference == reference }
+        for run in projectManifest.runs {
+            let manifestURL = try rawProjectArtifactURL(
+                for: artifactRelativePath(run.manifestPath)
+            )
+            guard fileManager.fileExists(atPath: manifestURL.path(percentEncoded: false)) else {
+                continue
+            }
+            let manifest = try JSONDecoder().decode(
+                FlowRunManifest.self,
+                from: Data(contentsOf: manifestURL, options: [.mappedIfSafe])
+            )
+            candidates.append(contentsOf: manifest.artifacts.filter {
+                $0.reference == reference
+            })
+        }
+        let unique = Array(Set(candidates))
+        guard unique.count == 1, let binding = unique.first else {
+            throw XcircuiteWorkspaceStoreError.readFailed(
+                "expected one availability binding for \(reference.id.description), found \(unique.count)"
+            )
+        }
+        return binding
+    }
+
+    private func flowBinding(
+        from binding: ReleaseArtifactBinding
+    ) throws -> FlowArtifactBinding {
+        try FlowArtifactBinding(
+            logicalID: binding.logicalID,
+            reference: binding.reference,
+            availability: binding.availability
+        )
     }
 
     private func validateRunArtifactPath(

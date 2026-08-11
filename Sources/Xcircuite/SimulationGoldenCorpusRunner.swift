@@ -1,5 +1,6 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import DesignFlowKernel
 
 public struct SimulationGoldenCorpusRunner: Sendable {
@@ -90,23 +91,28 @@ public struct SimulationGoldenCorpusRunner: Sendable {
                     withIntermediateDirectories: true
                 )
             }
-            let candidateArtifact = try caseDirectory.map {
-                try writeTextArtifact(
+            let candidateArtifact: FlowArtifactBinding?
+            let comparisonArtifact: FlowArtifactBinding?
+            if let caseDirectory, let artifactDirectory {
+                candidateArtifact = try writeTextArtifact(
                     outcome.waveformCSV,
-                    to: $0.appending(path: "candidate-waveform.csv"),
+                    to: caseDirectory.appending(path: "candidate-waveform.csv"),
+                    artifactRoot: artifactDirectory,
                     artifactID: "\(corpusCase.caseID)-candidate-waveform",
                     kind: .waveform,
                     format: .csv
                 )
-            }
-            let comparisonArtifact = try caseDirectory.map {
-                try writeJSONArtifact(
+                comparisonArtifact = try writeJSONArtifact(
                     comparison,
-                    to: $0.appending(path: "simulation-golden-comparison.json"),
+                    to: caseDirectory.appending(path: "simulation-golden-comparison.json"),
+                    artifactRoot: artifactDirectory,
                     artifactID: "\(corpusCase.caseID)-simulation-golden-comparison",
                     kind: .report,
                     format: .json
                 )
+            } else {
+                candidateArtifact = nil
+                comparisonArtifact = nil
             }
             let status = comparison.gateStatus == corpusCase.expectedGateStatus
                 && diagnosticsSatisfy(
@@ -268,45 +274,87 @@ public struct SimulationGoldenCorpusRunner: Sendable {
     private func writeTextArtifact(
         _ text: String,
         to url: URL,
+        artifactRoot: URL,
         artifactID: String,
         kind: ArtifactKind,
         format: ArtifactFormat
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         try text.write(to: url, atomically: true, encoding: .utf8)
-        return try artifactReference(for: url, artifactID: artifactID, kind: kind, format: format)
+        return try artifactBinding(
+            for: url,
+            artifactRoot: artifactRoot,
+            artifactID: artifactID,
+            kind: kind,
+            format: format
+        )
     }
 
     private func writeJSONArtifact<T: Encodable>(
         _ value: T,
         to url: URL,
+        artifactRoot: URL,
         artifactID: String,
         kind: ArtifactKind,
         format: ArtifactFormat
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(value)
         try data.write(to: url, options: [.atomic])
-        return try artifactReference(for: url, artifactID: artifactID, kind: kind, format: format)
+        return try artifactBinding(
+            for: url,
+            artifactRoot: artifactRoot,
+            artifactID: artifactID,
+            kind: kind,
+            format: format
+        )
     }
 
-    private func artifactReference(
+    private func artifactBinding(
         for url: URL,
+        artifactRoot: URL,
         artifactID: String,
         kind: ArtifactKind,
         format: ArtifactFormat
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         let data = try Data(contentsOf: url)
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(fileURL: url),
+        let reference = try ArtifactReference(
+            digest: SHA256ContentDigester().digest(data: data, using: .sha256),
+            byteCount: UInt64(data.count),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: kind,
                 format: format
-            ),
-            digest: try SHA256ContentDigester().digest(data: data, using: .sha256),
-            byteCount: UInt64(data.count)
+            )
+        )
+        let relativePath = try artifactRelativePath(for: url, relativeTo: artifactRoot)
+        return try FlowArtifactBinding(
+            logicalID: artifactID,
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: ArtifactRootID(rawValue: "simulation-golden-corpus-artifacts"),
+                relativePath: relativePath
+            )
+        )
+    }
+
+    private func artifactRelativePath(
+        for url: URL,
+        relativeTo artifactRoot: URL
+    ) throws -> ArtifactRelativePath {
+        let rootPath = normalizedPath(artifactRoot.standardizedFileURL)
+        let artifactPath = normalizedPath(url.standardizedFileURL)
+        let prefix = rootPath + "/"
+        guard artifactPath.hasPrefix(prefix) else {
+            throw SimulationGoldenCorpusRunnerError.artifactDirectoryEscapesRoot(
+                caseID: url.deletingLastPathComponent().lastPathComponent,
+                path: artifactPath,
+                artifactRoot: rootPath
+            )
+        }
+        return try ArtifactRelativePath(
+            segments: artifactPath.dropFirst(prefix.count).split(separator: "/").map(String.init)
         )
     }
 

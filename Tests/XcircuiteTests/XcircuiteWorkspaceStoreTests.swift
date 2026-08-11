@@ -14,25 +14,31 @@ struct XcircuiteWorkspaceStoreTests {
         defer { remove(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         try await store.createWorkspace()
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: "release/top.gds"),
-            role: .output,
-            kind: .layout,
-            format: .gdsii
-        )
         let producer = try ProducerIdentity(
             kind: .tool,
             identifier: "release-stream-encoder",
             version: "1.0.0"
         )
         let request = ReleaseArtifactPersistenceRequest(
-            locator: locator,
+            logicalID: "release-top-gds",
+            destination: ReleaseArtifactDestination(
+                rootID: store.artifactRootID,
+                relativePath: try artifactRelativePath("release/top.gds"),
+                descriptor: ArtifactDescriptor(
+                    role: .output,
+                    kind: .layout,
+                    format: .gdsii
+                )
+            ),
             bytes: Data("gds-stream".utf8),
             producer: producer
         )
 
         let reference = try await store.persist(request, relativeTo: root)
-        #expect(reference.producer == producer)
+        let manifest = try await store.loadManifest()
+        #expect(manifest.files.first {
+            $0.reference == reference.reference
+        }?.producer == producer)
         #expect(try await store.load(reference, relativeTo: root) == request.bytes)
 
         await #expect(throws: XcircuiteWorkspaceStoreError.artifactAlreadyExists("release/top.gds")) {
@@ -55,11 +61,15 @@ struct XcircuiteWorkspaceStoreTests {
             withDestinationURL: outside
         )
         let request = ReleaseArtifactPersistenceRequest(
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: "release/top.gds"),
-                role: .output,
-                kind: .layout,
-                format: .gdsii
+            logicalID: "release-top-gds",
+            destination: ReleaseArtifactDestination(
+                rootID: store.artifactRootID,
+                relativePath: try artifactRelativePath("release/top.gds"),
+                descriptor: ArtifactDescriptor(
+                    role: .output,
+                    kind: .layout,
+                    format: .gdsii
+                )
             ),
             bytes: Data("gds-stream".utf8),
             producer: try ProducerIdentity(
@@ -96,6 +106,54 @@ struct XcircuiteWorkspaceStoreTests {
         let decoded = try await store.readJSON([String: Int].self, from: ".xcircuite/runs/run-1/summary.json")
 
         #expect(decoded == value)
+    }
+
+    @Test
+    func runControlPathsAreHostedInsideTheXcircuiteWorkspace() async throws {
+        let root = try makeTemporaryRoot()
+        defer { remove(root) }
+
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let runID = "run-control-host-path"
+        try await prepareTestRun(runID: runID, store: store)
+        let hostIndependentPath = try ArtifactRelativePath(segments: [
+            "runs",
+            runID,
+            "stages",
+            "001-drc",
+            "result.json",
+        ])
+        let payload = Data("{\"status\":\"succeeded\"}".utf8)
+
+        let binding = try await store.persistRunControlArtifact(
+            content: payload,
+            logicalID: "001-drc-result",
+            relativePath: hostIndependentPath,
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .other,
+                format: .json
+            ),
+            runID: runID,
+            mode: .replaceable
+        )
+
+        #expect(
+            try binding.requireLocalRelativePath().stringValue
+                == ".xcircuite/runs/\(runID)/stages/001-drc/result.json"
+        )
+        #expect(FileManager.default.fileExists(
+            atPath: root.appending(
+                path: ".xcircuite/runs/\(runID)/stages/001-drc/result.json"
+            ).path(percentEncoded: false)
+        ))
+        #expect(!FileManager.default.fileExists(
+            atPath: root.appending(
+                path: "runs/\(runID)/stages/001-drc/result.json"
+            ).path(percentEncoded: false)
+        ))
+        #expect(try await store.loadArtifactContent(at: hostIndependentPath) == payload)
+        #expect(try await store.artifactExists(at: hostIndependentPath))
     }
 
     @Test
@@ -176,27 +234,33 @@ struct XcircuiteWorkspaceStoreTests {
         let runID = "run-create-only"
         let path = ".xcircuite/runs/\(runID)/archive.json"
         let content = Data("archive".utf8)
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: .output,
-            kind: .report,
-            format: .json
-        )
         try await prepareTestRun(runID: runID, store: store)
         _ = try await store.persistArtifact(
             content: content,
-            id: try ArtifactID(rawValue: "archive"),
-            locator: locator,
+            logicalID: "archive",
+            relativePath: try artifactRelativePath(path),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .report,
+                format: .json
+            ),
             runID: runID,
+            producer: nil,
             mode: .createOnly
         )
 
         await #expect(throws: XcircuiteWorkspaceStoreError.artifactAlreadyExists(path)) {
             _ = try await store.persistArtifact(
                 content: content,
-                id: try ArtifactID(rawValue: "archive"),
-                locator: locator,
+                logicalID: "archive",
+                relativePath: try artifactRelativePath(path),
+                descriptor: ArtifactDescriptor(
+                    role: .output,
+                    kind: .report,
+                    format: .json
+                ),
                 runID: runID,
+                producer: nil,
                 mode: .createOnly
             )
         }
@@ -228,6 +292,7 @@ struct XcircuiteWorkspaceStoreTests {
                 ]
             ),
             evidence: EvidenceManifest(
+                id: EvidenceManifestID(high: 1, low: 1),
                 provenance: try ExecutionProvenance(
                     producer: ProducerIdentity(
                         kind: .engine,
@@ -244,12 +309,6 @@ struct XcircuiteWorkspaceStoreTests {
         )
 
         let path = ".xcircuite/runs/\(runID)/review/audit.json"
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: .output,
-            kind: .evidence,
-            format: .json
-        )
         let original = Data("audit".utf8)
         await #expect(throws: XcircuiteWorkspaceStoreError.terminalRunArtifactMutation(
             runID: runID,
@@ -257,9 +316,15 @@ struct XcircuiteWorkspaceStoreTests {
         )) {
             _ = try await store.persistArtifact(
                 content: original,
-                id: try ArtifactID(rawValue: "terminal-audit"),
-                locator: locator,
+                logicalID: "terminal-audit",
+                relativePath: try artifactRelativePath(path),
+                descriptor: ArtifactDescriptor(
+                    role: .output,
+                    kind: .evidence,
+                    format: .json
+                ),
                 runID: runID,
+                producer: nil,
                 mode: .replaceable
             )
         }
@@ -286,6 +351,7 @@ struct XcircuiteWorkspaceStoreTests {
                 stages: [FlowToolchainStageRecord(stageID: stageID, executorToolID: "workspace-store-test")]
             ),
             evidence: EvidenceManifest(
+                id: EvidenceManifestID(high: 1, low: 2),
                 provenance: try ExecutionProvenance(
                     producer: ProducerIdentity(kind: .engine, identifier: "workspace-store-test", version: "1"),
                     inputs: [],
@@ -298,12 +364,6 @@ struct XcircuiteWorkspaceStoreTests {
         )
 
         let path = ".xcircuite/runs/\(runID)/planning/rejected-plans.jsonl"
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: .output,
-            kind: .other,
-            format: .text
-        )
         let first = Data("{\"id\":1}\n".utf8)
         let second = Data("{\"id\":1}\n{\"id\":2}\n".utf8)
         await #expect(throws: XcircuiteWorkspaceStoreError.terminalRunArtifactMutation(
@@ -312,9 +372,15 @@ struct XcircuiteWorkspaceStoreTests {
         )) {
             _ = try await store.persistArtifact(
                 content: first + second,
-                id: try ArtifactID(rawValue: "append-only-audit"),
-                locator: locator,
+                logicalID: "append-only-audit",
+                relativePath: try artifactRelativePath(path),
+                descriptor: ArtifactDescriptor(
+                    role: .output,
+                    kind: .other,
+                    format: .text
+                ),
                 runID: runID,
+                producer: nil,
                 mode: .appendOnly
             )
         }
@@ -335,14 +401,15 @@ struct XcircuiteWorkspaceStoreTests {
         )) {
             _ = try await store.persistArtifact(
                 content: Data("{}".utf8),
-                id: try ArtifactID(rawValue: "cross-run-report"),
-                locator: ArtifactLocator(
-                    location: try ArtifactLocation(workspaceRelativePath: path),
+                logicalID: "cross-run-report",
+                relativePath: try artifactRelativePath(path),
+                descriptor: ArtifactDescriptor(
                     role: .output,
                     kind: .report,
                     format: .json
                 ),
                 runID: "run-a",
+                producer: nil,
                 mode: .replaceable
             )
         }
@@ -364,11 +431,11 @@ struct XcircuiteWorkspaceStoreTests {
         )
         let reference = try await store.persistArtifact(
             content: Data("measured-result".utf8),
-            id: try ArtifactID(rawValue: "measured-result"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: ".xcircuite/runs/\(runID)/stages/logic.simulate/raw/result.json"
-                ),
+            logicalID: "measured-result",
+            relativePath: try artifactRelativePath(
+                ".xcircuite/runs/\(runID)/stages/logic.simulate/raw/result.json"
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .report,
                 format: .json
@@ -381,8 +448,12 @@ struct XcircuiteWorkspaceStoreTests {
         let ledger = try await store.loadRunLedger(runID: runID)
         let manifest = try await store.loadRunManifest(runID: runID)
         #expect(reference.producer == producer)
-        #expect(ledger.artifacts.first { $0.id == reference.id }?.producer == producer)
-        #expect(manifest.artifacts.first { $0.id == reference.id }?.producer == producer)
+        #expect(ledger.artifacts.first {
+            $0.reference.id == reference.reference.id
+        }?.producer == producer)
+        #expect(manifest.artifacts.first {
+            $0.reference.id == reference.reference.id
+        }?.producer == producer)
     }
 
     @Test
@@ -397,26 +468,25 @@ struct XcircuiteWorkspaceStoreTests {
         )
         let path = ".xcircuite/runs/run-artifact-recovery/recovered.json"
         let content = Data("recovered-run-artifact".utf8)
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: .output,
-            kind: .report,
-            format: .json
-        )
-
         await #expect(throws: XcircuiteWorkspaceTransactionError.injectedFailure(.afterOperation(0))) {
             _ = try await interruptedStore.persistArtifact(
                 content: content,
-                id: try ArtifactID(rawValue: "recovered-run-artifact"),
-                locator: locator,
+                logicalID: "recovered-run-artifact",
+                relativePath: try artifactRelativePath(path),
+                descriptor: ArtifactDescriptor(
+                    role: .output,
+                    kind: .report,
+                    format: .json
+                ),
                 runID: "run-artifact-recovery",
+                producer: nil,
                 mode: .replaceable
             )
         }
 
         let ledger = try await store.loadRunLedger(runID: "run-artifact-recovery")
         let reference = try #require(ledger.artifacts.first {
-            $0.id.rawValue == "recovered-run-artifact"
+            $0.logicalID == "recovered-run-artifact"
         })
         #expect(reference.path == path)
         #expect(try await store.loadArtifactContent(for: reference) == content)
@@ -449,28 +519,25 @@ struct XcircuiteWorkspaceStoreTests {
         let first = try XcircuiteWorkspaceStore(projectRoot: root)
         let second = try XcircuiteWorkspaceStore(projectRoot: root)
         try await first.createWorkspace()
-        let firstLocator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: "reports/first.json"),
-            role: .output,
-            kind: .report,
-            format: .json
-        )
-        let secondLocator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: "reports/second.json"),
-            role: .output,
-            kind: .report,
-            format: .json
-        )
-
         async let firstReference = first.persistProjectArtifact(
             content: Data("first".utf8),
-            id: try ArtifactID(rawValue: "first-report"),
-            locator: firstLocator
+            logicalID: "first-report",
+            relativePath: try artifactRelativePath("reports/first.json"),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .report,
+                format: .json
+            )
         )
         async let secondReference = second.persistProjectArtifact(
             content: Data("second".utf8),
-            id: try ArtifactID(rawValue: "second-report"),
-            locator: secondLocator
+            logicalID: "second-report",
+            relativePath: try artifactRelativePath("reports/second.json"),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .report,
+                format: .json
+            )
         )
         _ = try await (firstReference, secondReference)
 
@@ -488,18 +555,16 @@ struct XcircuiteWorkspaceStoreTests {
             projectRoot: root,
             transactionFault: .afterOperation(0)
         )
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: "reports/recovered.json"),
-            role: .output,
-            kind: .report,
-            format: .json
-        )
-
         await #expect(throws: XcircuiteWorkspaceTransactionError.injectedFailure(.afterOperation(0))) {
             _ = try await interruptedStore.persistProjectArtifact(
                 content: Data("recovered".utf8),
-                id: try ArtifactID(rawValue: "recovered-report"),
-                locator: locator
+                logicalID: "recovered-report",
+                relativePath: try artifactRelativePath("reports/recovered.json"),
+                descriptor: ArtifactDescriptor(
+                    role: .output,
+                    kind: .report,
+                    format: .json
+                )
             )
         }
 
@@ -572,6 +637,17 @@ struct XcircuiteWorkspaceStoreTests {
             }
             #expect(issues.contains { $0.code == .digestMismatch })
         }
+
+        do {
+            _ = try await store.loadArtifactContent(for: reference)
+            Issue.record("Expected bounded artifact loading to preserve the digest failure.")
+        } catch let error as XcircuiteWorkspaceStoreError {
+            guard case .artifactIntegrityFailed(_, let issues) = error else {
+                Issue.record("Unexpected bounded-read error: \(error.localizedDescription)")
+                return
+            }
+            #expect(issues.contains { $0.code == .digestMismatch })
+        }
     }
 
     @Test
@@ -605,24 +681,31 @@ struct XcircuiteWorkspaceStoreTests {
 
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let path = ".xcircuite/runs/run-1/missing.json"
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: .output,
-            kind: .report,
-            format: .json
-        )
         let digest = try ContentDigest(
             algorithm: .sha256,
             hexadecimalValue: String(repeating: "0", count: 64)
         )
-        let reference = ArtifactReference(
-            locator: locator,
+        let reference = try ArtifactReference(
             digest: digest,
-            byteCount: 0
+            byteCount: 0,
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .report,
+                format: .json
+            )
+        )
+        let binding = try FlowArtifactBinding(
+            logicalID: "missing-report",
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: store.artifactRootID,
+                relativePath: artifactRelativePath(path)
+            )
         )
 
         await #expect(throws: XcircuiteWorkspaceStoreError.missingArtifact(path)) {
-            _ = try await store.verify(reference)
+            _ = try await store.verify(binding)
         }
     }
 
@@ -638,16 +721,26 @@ struct XcircuiteWorkspaceStoreTests {
     private func makeReference(
         for path: String,
         store: XcircuiteWorkspaceStore
-    ) async throws -> ArtifactReference {
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: .output,
-            kind: .report,
-            format: .json
+    ) async throws -> FlowArtifactBinding {
+        let content = try await store.read(from: path)
+        return try await store.persistProjectArtifact(
+            content: content,
+            logicalID: path.replacingOccurrences(of: "/", with: "-"),
+            relativePath: artifactRelativePath(path),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .report,
+                format: .json
+            ),
+            mode: .replaceable
         )
-        return try LocalArtifactReferencer().reference(
-            locator,
-            relativeTo: store.projectRoot
+    }
+
+    private func artifactRelativePath(
+        _ path: String
+    ) throws -> ArtifactRelativePath {
+        try ArtifactRelativePath(
+            segments: path.split(separator: "/").map(String.init)
         )
     }
 

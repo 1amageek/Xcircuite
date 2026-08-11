@@ -2,7 +2,7 @@ public struct XcircuiteSymbolicPlannerPlanReplayValidator: Sendable {
     public init() {}
 
     public func validate(
-        candidatePlan: XcircuiteCandidatePlan,
+        candidatePlan: XcircuitePlanningCandidateDraft,
         pddlExport: XcircuiteSymbolicPlannerPDDLExport
     ) -> XcircuiteSymbolicPlannerPlanReplayValidation {
         let initialAtoms = pddlExport.atomMappings

@@ -9,8 +9,8 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
     public var reportCases: [ReportCase]
     public var missingRequirements: [MissingRequirement]
     public var suggestedActions: [SuggestedAction]
-    public var policyArtifact: ArtifactReference?
-    public var auditArtifact: ArtifactReference?
+    public var policyArtifact: FlowArtifactBinding?
+    public var auditArtifact: FlowArtifactBinding?
 
     public init(
         schemaVersion: Int = 1,
@@ -20,8 +20,8 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
         reportCases: [ReportCase],
         missingRequirements: [MissingRequirement],
         suggestedActions: [SuggestedAction],
-        policyArtifact: ArtifactReference? = nil,
-        auditArtifact: ArtifactReference? = nil
+        policyArtifact: FlowArtifactBinding? = nil,
+        auditArtifact: FlowArtifactBinding? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.auditID = auditID

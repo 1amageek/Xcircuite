@@ -9,6 +9,12 @@ import TimingCore
 import ToolQualification
 @testable import Xcircuite
 
+private enum DFTFlowStageExecutorTestError: Error {
+    case expectedLocalAvailability(String)
+    case availabilityIdentityMismatch(String)
+    case unexpectedArtifactRoot(String)
+}
+
 @Suite("DFT flow stage executors")
 struct DFTFlowStageExecutorTests {
     @Test("scan insertion executes through the canonical flow context")
@@ -35,7 +41,7 @@ struct DFTFlowStageExecutorTests {
             role: .input
         )
         let libraryManifest = makeCellLibraryManifest(
-            pdkDigest: pdkArtifact.digest.hexadecimalValue
+            pdkDigest: pdkArtifact.reference.digest.hexadecimalValue
         )
         let libraryData = try DFTCellLibraryManifestCodec.encode(libraryManifest)
         let libraryArtifact = try writeArtifact(
@@ -61,12 +67,13 @@ struct DFTFlowStageExecutorTests {
             designArtifact: designArtifact,
             designDigest: try LogicDesignSnapshotCodec.digest(sourceSnapshot),
             cellLibraryReference: DFTCellLibraryReference(
-                artifact: libraryArtifact,
+                artifact: libraryArtifact.reference,
                 processID: libraryManifest.processID,
                 version: libraryManifest.version,
                 manifestDigest: try DFTCellLibraryManifestCodec.digest(libraryManifest),
-                timingLibraryArtifact: timingArtifact
+                timingLibraryArtifact: timingArtifact.reference
             ),
+            additionalInputBindings: [libraryArtifact, timingArtifact],
             pdkArtifact: pdkArtifact
         )
         try DFTArtifactJSONEncoder().encode(request).write(
@@ -84,7 +91,7 @@ struct DFTFlowStageExecutorTests {
         )
         #expect(result.status == .succeeded)
         #expect(result.gates.contains { $0.gateID == "dft" && $0.status == .passed })
-        #expect(Set(result.artifacts.map(\.artifactID)) == [
+        #expect(Set(result.artifacts.map(\.logicalID)) == [
             "design",
             "constraints",
             "pdk",
@@ -98,12 +105,13 @@ struct DFTFlowStageExecutorTests {
         ])
         let transformed = try #require(
             result.artifacts.first {
-                $0.artifactID == "dft-transformed-design"
+                $0.logicalID == "dft-transformed-design"
             }
         )
+        let transformedURL = try localArtifactURL(for: transformed, root: root)
         #expect(
             FileManager.default.fileExists(
-                atPath: root.appending(path: transformed.path).path
+                atPath: transformedURL.path(percentEncoded: false)
             )
         )
     }
@@ -133,7 +141,7 @@ struct DFTFlowStageExecutorTests {
             role: .input
         )
         let library = makeCellLibraryManifest(
-            pdkDigest: pdkArtifact.digest.hexadecimalValue
+            pdkDigest: pdkArtifact.reference.digest.hexadecimalValue
         )
         let libraryArtifact = try writeArtifact(
             root: root,
@@ -153,11 +161,11 @@ struct DFTFlowStageExecutorTests {
             role: .input
         )
         let libraryReference = DFTCellLibraryReference(
-            artifact: libraryArtifact,
+            artifact: libraryArtifact.reference,
             processID: library.processID,
             version: library.version,
             manifestDigest: try DFTCellLibraryManifestCodec.digest(library),
-            timingLibraryArtifact: timingArtifact
+            timingLibraryArtifact: timingArtifact.reference
         )
         let scanRequest = try makeRequest(
             root: root,
@@ -165,6 +173,7 @@ struct DFTFlowStageExecutorTests {
             designArtifact: sourceArtifact,
             designDigest: try LogicDesignSnapshotCodec.digest(sourceSnapshot),
             cellLibraryReference: libraryReference,
+            additionalInputBindings: [libraryArtifact, timingArtifact],
             pdkArtifact: pdkArtifact
         )
         try DFTArtifactJSONEncoder().encode(scanRequest).write(
@@ -186,29 +195,30 @@ struct DFTFlowStageExecutorTests {
         #expect(scanStage.status == .succeeded)
         let transformedArtifact = try #require(
             scanStage.artifacts.first {
-                $0.artifactID == "dft-transformed-design"
+                $0.logicalID == "dft-transformed-design"
             }
         )
         let implementationArtifact = try #require(
             scanStage.artifacts.first {
-                $0.artifactID == "dft-scan-implementation"
+                $0.logicalID == "dft-scan-implementation"
             }
         )
         let transformedSnapshot = try LogicDesignSnapshotCodec.decode(
-            Data(
-                contentsOf: root.appending(
-                    path: transformedArtifact.path
-                )
-            )
+            Data(contentsOf: try localArtifactURL(for: transformedArtifact, root: root))
         )
         let transformedDigest = try #require(
             transformedSnapshot.designDigest
         )
+        let transformedInput = try dftBinding(from: transformedArtifact)
+        let implementationInput = try dftBinding(from: implementationArtifact)
         let atpgRequest = DFTRequest(
             runID: runID,
-            inputs: [transformedArtifact, implementationArtifact],
+            inputBindings: scanRequest.inputBindings + [
+                transformedInput,
+                implementationInput,
+            ],
             design: LogicDesignReference(
-                artifact: transformedArtifact,
+                artifact: transformedArtifact.reference,
                 topDesignName: "top",
                 designDigest: transformedDigest
             ),
@@ -216,7 +226,7 @@ struct DFTFlowStageExecutorTests {
             pdk: scanRequest.pdk,
             cellLibrary: libraryReference,
             scanImplementation: DFTScanImplementationReference(
-                artifact: implementationArtifact,
+                artifact: implementationArtifact.reference,
                 transformedDesignDigest: transformedDigest
             ),
             operation: .atpg,
@@ -249,19 +259,19 @@ struct DFTFlowStageExecutorTests {
             $0.gateID == "dft" && $0.status == .passed
         })
         #expect(atpgStage.artifacts.contains {
-            $0.artifactID == "dft-scan-pattern-execution-plan"
+            $0.logicalID == "dft-scan-pattern-execution-plan"
                 && $0.kind == .testPattern
                 && $0.format == .json
         })
         let resultArtifact = try #require(
-            atpgStage.artifacts.first { $0.artifactID == "dft-result" }
+            atpgStage.artifacts.first { $0.logicalID == "dft-result" }
         )
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let retainedResult = try decoder.decode(
             DFTResult.self,
             from: Data(
-                contentsOf: root.appending(path: resultArtifact.path)
+                contentsOf: try localArtifactURL(for: resultArtifact, root: root)
             )
         )
         #expect(retainedResult.status == .completed)
@@ -346,19 +356,20 @@ struct DFTFlowStageExecutorTests {
         }
     }
 
-    @Test("DFT correlation and ToolQualification process evidence execute as separate stages")
+    @Test("Process evidence requires explicit availability and succeeds with exact stage inputs")
     func executesCorrelationAndProcessEvidenceStages() async throws {
         let root = try makeRoot()
         defer { removeRoot(root) }
         let runID = "dft-qualification-run"
         let now = Date()
-        let buildRequest = try makeProcessQualificationBuildRequest(
+        let processQualification = try makeProcessQualificationBuildRequest(
             root: root,
             processID: "fixture-process",
             toolID: "qualified-scan",
             implementationID: "qualified-scan",
             now: now
         )
+        let buildRequest = processQualification.request
         try JSONEncoder().encode(buildRequest).write(
             to: root.appending(path: "dft-process-evidence-request.json"),
             options: .atomic
@@ -393,12 +404,12 @@ struct DFTFlowStageExecutorTests {
             caseID: "scan-case",
             operation: .scanInsertion,
             requestDigest: requestDigest,
-            result: DFTResult(
+            result: try DFTResult(
                 schemaVersion: DFTRequest.currentSchemaVersion,
                 runID: "native-case-run",
                 status: .completed,
                 provenance: try ExecutionProvenance(
-                    producer: ProducerIdentity(
+                    producer: try ProducerIdentity(
                         kind: .engine,
                         identifier: "qualified-scan",
                         version: "1.0.0"
@@ -433,9 +444,12 @@ struct DFTFlowStageExecutorTests {
         #expect(correlationResult.gates.contains {
             $0.gateID == "dft-oracle-correlation" && $0.status == .passed
         })
-        #expect(correlationResult.artifacts.contains { $0.id.rawValue == "dft-evidence-provenance" })
         #expect(correlationResult.artifacts.contains {
-            $0.id.rawValue == "dft-process-qualification-evidence"
+            $0.logicalID == "dft-evidence-provenance"
+                && isExactLocalBinding($0)
+        })
+        #expect(correlationResult.artifacts.contains {
+            $0.logicalID == "dft-process-qualification-evidence"
         } == false)
 
         let evidenceResult = try await ProcessQualificationEvidenceBuilderFlowStageExecutor(
@@ -448,12 +462,39 @@ struct DFTFlowStageExecutorTests {
             context: try await makeContext(root: root, runID: runID)
         )
 
-        #expect(evidenceResult.status == .succeeded)
+        #expect(evidenceResult.status == .blocked)
         #expect(evidenceResult.gates.contains {
+            $0.gateID == "tool-process-qualification-evidence" && $0.status == .blocked
+        })
+        #expect(evidenceResult.diagnostics.contains {
+            $0.code == "TOOL_PROCESS_QUALIFICATION_EVIDENCE_INVALID"
+                && $0.message.contains("availability")
+        })
+        #expect(evidenceResult.artifacts.isEmpty)
+
+        let admittedContext = try await makeContext(root: root, runID: runID)
+            .withStageInputArtifacts(processQualification.bindings)
+        let admittedEvidenceResult = try await ProcessQualificationEvidenceBuilderFlowStageExecutor(
+            buildRequestInput: .path("dft-process-evidence-request.json")
+        ).execute(
+            stage: FlowStageDefinition(
+                stageID: "tool-qualification.process-evidence-build",
+                displayName: "Tool process qualification evidence"
+            ),
+            context: admittedContext
+        )
+
+        #expect(admittedEvidenceResult.status == .succeeded)
+        #expect(admittedEvidenceResult.gates.contains {
             $0.gateID == "tool-process-qualification-evidence" && $0.status == .passed
         })
-        #expect(evidenceResult.artifacts.contains {
-            $0.id.rawValue == "tool-process-qualification-evidence"
+        #expect(admittedEvidenceResult.artifacts.contains {
+            $0.logicalID == "tool-process-qualification-evidence-build-request"
+                && isExactLocalBinding($0)
+        })
+        #expect(admittedEvidenceResult.artifacts.contains {
+            $0.logicalID == "tool-process-qualification-evidence"
+                && isExactLocalBinding($0)
         })
     }
 
@@ -463,7 +504,10 @@ struct DFTFlowStageExecutorTests {
         toolID: String,
         implementationID: String,
         now: Date
-    ) throws -> ToolProcessQualificationEvidenceBuildRequest {
+    ) throws -> (
+        request: ToolProcessQualificationEvidenceBuildRequest,
+        bindings: [FlowArtifactBinding]
+    ) {
         let toolProducer = try ProducerIdentity(
             kind: .tool,
             identifier: implementationID,
@@ -488,26 +532,26 @@ struct DFTFlowStageExecutorTests {
             producer: oracleProducer
         )
         let identity = ToolProcessQualificationArtifacts(
-            toolExecutable: tool,
-            processProfile: processProfile,
-            pdk: pdk,
-            ruleDeck: ruleDeck,
-            oracleExecutable: oracleTool
+            toolExecutable: tool.reference,
+            processProfile: processProfile.reference,
+            pdk: pdk.reference,
+            ruleDeck: ruleDeck.reference,
+            oracleExecutable: oracleTool.reference
         )
         let scope = ToolQualificationScope(
             implementationID: implementationID,
             toolVersion: "1.0.0",
-            binaryDigest: tool.digest.hexadecimalValue,
+            binaryDigest: tool.reference.digest.hexadecimalValue,
             algorithmVersion: "dft-v1",
             processProfileID: processID,
-            processProfileDigest: processProfile.digest.hexadecimalValue,
-            deckDigest: ruleDeck.digest.hexadecimalValue,
+            processProfileDigest: processProfile.reference.digest.hexadecimalValue,
+            deckDigest: ruleDeck.reference.digest.hexadecimalValue,
             pdkID: "fixture-pdk",
-            pdkDigest: pdk.digest.hexadecimalValue,
+            pdkDigest: pdk.reference.digest.hexadecimalValue,
             oracle: ToolOracleQualificationScope(
                 implementationID: "independent-dft-oracle",
                 version: "2.0.0",
-                binaryDigest: oracleTool.digest.hexadecimalValue
+                binaryDigest: oracleTool.reference.digest.hexadecimalValue
             )
         )
         let input = try writeQualificationArtifact(root: root, name: "input")
@@ -539,8 +583,8 @@ struct DFTFlowStageExecutorTests {
                 toolID: toolID,
                 scope: scope,
                 issuer: issuer,
-                inputArtifacts: [input],
-                outputArtifacts: [output],
+                inputArtifacts: [input.reference],
+                outputArtifacts: [output.reference],
                 cases: [passingCase],
                 checkedAt: checkedAt
             ).canonicalData(),
@@ -556,9 +600,9 @@ struct DFTFlowStageExecutorTests {
                 oracleToolID: "independent-dft-oracle",
                 scope: scope,
                 issuer: issuer,
-                inputArtifacts: [input],
-                primaryOutputArtifacts: [output],
-                oracleOutputArtifacts: [oracleOutput],
+                inputArtifacts: [input.reference],
+                primaryOutputArtifacts: [output.reference],
+                oracleOutputArtifacts: [oracleOutput.reference],
                 cases: [
                     ToolOracleCaseComparison(
                         caseID: "dft-case",
@@ -586,34 +630,50 @@ struct DFTFlowStageExecutorTests {
                 toolID: toolID,
                 scope: scope,
                 issuer: issuer,
-                inputArtifacts: [input],
-                outputArtifacts: [output],
+                inputArtifacts: [input.reference],
+                outputArtifacts: [output.reference],
                 checkedAt: checkedAt
             ).canonicalData(),
             producer: issuer
         )
-        return ToolProcessQualificationEvidenceBuildRequest(
-            qualificationID: "dft-process-qualification",
-            toolID: toolID,
-            scope: scope,
-            identityArtifacts: identity,
-            corpusResultArtifacts: [corpus],
-            oracleResultArtifacts: [oracle],
-            healthResultArtifacts: [health],
-            inputArtifacts: [input],
-            outputArtifacts: [output, oracleOutput],
-            qualifiedAt: now.addingTimeInterval(-60),
-            expiresAt: now.addingTimeInterval(3_600)
+        return (
+            request: ToolProcessQualificationEvidenceBuildRequest(
+                qualificationID: "dft-process-qualification",
+                toolID: toolID,
+                scope: scope,
+                identityArtifacts: identity,
+                corpusResultArtifacts: [corpus.reference],
+                oracleResultArtifacts: [oracle.reference],
+                healthResultArtifacts: [health.reference],
+                inputArtifacts: [input.reference],
+                outputArtifacts: [output.reference, oracleOutput.reference],
+                qualifiedAt: now.addingTimeInterval(-60),
+                expiresAt: now.addingTimeInterval(3_600)
+            ),
+            bindings: [
+                tool,
+                processProfile,
+                pdk,
+                ruleDeck,
+                oracleTool,
+                corpus,
+                oracle,
+                health,
+                input,
+                output,
+                oracleOutput,
+            ]
         )
     }
 
     private func makeRequest(
         root: URL,
         runID: String,
-        designArtifact: ArtifactReference,
+        designArtifact: DFTArtifactBinding,
         designDigest: String,
         cellLibraryReference: DFTCellLibraryReference? = nil,
-        pdkArtifact: ArtifactReference? = nil,
+        additionalInputBindings: [DFTArtifactBinding] = [],
+        pdkArtifact: DFTArtifactBinding? = nil,
         pdkDigest: String? = nil
     ) throws -> DFTRequest {
         let constraints = try writeArtifact(
@@ -631,35 +691,40 @@ struct DFTFlowStageExecutorTests {
             format: .sdc,
             role: .input
         )
-        let pdk = try pdkArtifact ?? writeArtifact(
-            root: root,
-            path: "pdk.json",
-            artifactID: "pdk",
-            data: Data(Self.pdkManifest.utf8),
-            kind: .technology,
-            role: .input
-        )
-        var inputs = [designArtifact]
-        if let cellLibraryReference {
-            inputs.append(cellLibraryReference.artifact)
+        let pdk: DFTArtifactBinding
+        if let pdkArtifact {
+            pdk = pdkArtifact
+        } else {
+            pdk = try writeArtifact(
+                root: root,
+                path: "pdk.json",
+                artifactID: "pdk",
+                data: Data(Self.pdkManifest.utf8),
+                kind: .technology,
+                role: .input
+            )
         }
+        var inputBindings = [designArtifact, constraints, pdk] + additionalInputBindings
+        var seenBindings = Set<DFTArtifactBinding>()
+        inputBindings = inputBindings.filter { seenBindings.insert($0).inserted }
         return DFTRequest(
             runID: runID,
-            inputs: inputs,
+            inputBindings: inputBindings,
             design: LogicDesignReference(
-                artifact: designArtifact,
+                artifact: designArtifact.reference,
                 topDesignName: "top",
                 designDigest: designDigest
             ),
             constraints: DFTConstraintReference(
-                artifact: constraints,
+                artifact: constraints.reference,
                 modeIDs: ["test"]
             ),
             pdk: PDKReference(
-                manifest: pdk,
+                manifest: pdk.reference,
+                manifestLocator: try pdk.flowArtifactBinding().localLocator(),
                 processID: "fixture-process",
                 version: "1",
-                digest: pdkDigest ?? pdk.digest.hexadecimalValue
+                digest: pdkDigest ?? pdk.reference.digest.hexadecimalValue
             ),
             cellLibrary: cellLibraryReference,
             operation: .scanInsertion,
@@ -738,29 +803,45 @@ struct DFTFlowStageExecutorTests {
         format: ArtifactFormat = .json,
         role: ArtifactRole = .output,
         producer: ProducerIdentity? = nil
-    ) throws -> ArtifactReference {
+    ) throws -> DFTArtifactBinding {
+        try dftBinding(
+            from: writeFlowArtifact(
+                root: root,
+                path: path,
+                artifactID: artifactID,
+                data: data,
+                kind: kind,
+                format: format,
+                role: role,
+                producer: producer
+            )
+        )
+    }
+
+    private func writeFlowArtifact(
+        root: URL,
+        path: String,
+        artifactID: String,
+        data: Data,
+        kind: ArtifactKind,
+        format: ArtifactFormat = .json,
+        role: ArtifactRole = .output,
+        producer: ProducerIdentity? = nil
+    ) throws -> FlowArtifactBinding {
         let url = root.appending(path: path)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
         try data.write(to: url, options: .atomic)
-        let referenced = try LocalArtifactReferencer().reference(
-            ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: role,
-                kind: kind,
-                format: format
-            ),
-            relativeTo: root,
+        return try StageArtifactReferenceBuilder().reference(
+            for: url,
+            projectRoot: root,
+            artifactID: artifactID,
+            role: role,
+            kind: kind,
+            format: format,
             producer: producer
-        )
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: artifactID),
-            locator: referenced.locator,
-            digest: referenced.digest,
-            byteCount: referenced.byteCount,
-            producer: referenced.producer
         )
     }
 
@@ -769,8 +850,8 @@ struct DFTFlowStageExecutorTests {
         name: String,
         data: Data? = nil,
         producer: ProducerIdentity? = nil
-    ) throws -> ArtifactReference {
-        try writeArtifact(
+    ) throws -> FlowArtifactBinding {
+        try writeFlowArtifact(
             root: root,
             path: "qualification/\(name).json",
             artifactID: "qualification-\(name)",
@@ -778,6 +859,40 @@ struct DFTFlowStageExecutorTests {
             kind: .evidence,
             producer: producer
         )
+    }
+
+    private func dftBinding(
+        from binding: FlowArtifactBinding
+    ) throws -> DFTArtifactBinding {
+        try DFTArtifactBinding(
+            logicalID: binding.logicalID,
+            reference: binding.reference,
+            availability: binding.availability
+        )
+    }
+
+    private func localArtifactURL(
+        for binding: FlowArtifactBinding,
+        root: URL
+    ) throws -> URL {
+        guard case .local(let artifactID, let rootID, let relativePath) = binding.availability else {
+            throw DFTFlowStageExecutorTestError.expectedLocalAvailability(binding.logicalID)
+        }
+        guard artifactID == binding.reference.id else {
+            throw DFTFlowStageExecutorTestError.availabilityIdentityMismatch(binding.logicalID)
+        }
+        guard rootID == XcircuiteWorkspaceStore.workspaceArtifactRootID else {
+            throw DFTFlowStageExecutorTestError.unexpectedArtifactRoot(rootID.rawValue)
+        }
+        return root.appending(path: relativePath.stringValue)
+    }
+
+    private func isExactLocalBinding(_ binding: FlowArtifactBinding) -> Bool {
+        guard case .local(let artifactID, let rootID, _) = binding.availability else {
+            return false
+        }
+        return artifactID == binding.reference.id
+            && rootID == XcircuiteWorkspaceStore.workspaceArtifactRootID
     }
 
     private func makeGateSnapshot() -> LogicDesignSnapshot {

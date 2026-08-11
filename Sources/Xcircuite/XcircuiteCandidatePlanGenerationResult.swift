@@ -3,6 +3,8 @@ import CircuiteFoundation
 import DesignFlowKernel
 
 public struct XcircuiteCandidatePlanGenerationResult: Codable, Sendable, Hashable {
+    public static let currentSchemaVersion = 2
+
     public var schemaVersion: Int
     public var status: String
     public var runID: String
@@ -10,25 +12,25 @@ public struct XcircuiteCandidatePlanGenerationResult: Codable, Sendable, Hashabl
     public var planID: String
     public var executionReadiness: String
     public var problemPath: String
-    public var candidatePlanArtifact: ArtifactReference
-    public var problemTranslationAuditArtifact: ArtifactReference?
-    public var actionDomainSnapshotArtifact: ArtifactReference?
+    public var candidatePlanArtifact: FlowArtifactBinding
+    public var problemTranslationAuditArtifact: FlowArtifactBinding?
+    public var actionDomainSnapshotArtifact: FlowArtifactBinding?
     public var symbolicPlannerTrace: XcircuiteSymbolicPlannerTrace?
-    public var symbolicPlannerTraceArtifact: ArtifactReference?
+    public var symbolicPlannerTraceArtifact: FlowArtifactBinding?
 
     public init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = Self.currentSchemaVersion,
         status: String,
         runID: String,
         problemID: String,
         planID: String,
         executionReadiness: String,
         problemPath: String,
-        candidatePlanArtifact: ArtifactReference,
-        problemTranslationAuditArtifact: ArtifactReference? = nil,
-        actionDomainSnapshotArtifact: ArtifactReference? = nil,
+        candidatePlanArtifact: FlowArtifactBinding,
+        problemTranslationAuditArtifact: FlowArtifactBinding? = nil,
+        actionDomainSnapshotArtifact: FlowArtifactBinding? = nil,
         symbolicPlannerTrace: XcircuiteSymbolicPlannerTrace? = nil,
-        symbolicPlannerTraceArtifact: ArtifactReference? = nil
+        symbolicPlannerTraceArtifact: FlowArtifactBinding? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.status = status

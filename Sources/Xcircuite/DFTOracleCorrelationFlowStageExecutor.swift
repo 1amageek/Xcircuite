@@ -11,7 +11,6 @@ public struct DFTOracleCorrelationFlowStageExecutor: FlowStageExecutor {
     private let corpusInput: XcircuiteFlowInputReference
     private let observationsInput: XcircuiteFlowInputReference
     private let support: LogicEngineStageExecutionSupport
-    private let artifactBuilder: StageArtifactReferenceBuilder
 
     public init(
         stageID: String = "dft.oracle-correlation",
@@ -24,7 +23,6 @@ public struct DFTOracleCorrelationFlowStageExecutor: FlowStageExecutor {
         self.corpusInput = corpusInput
         self.observationsInput = observationsInput
         self.support = LogicEngineStageExecutionSupport()
-        self.artifactBuilder = StageArtifactReferenceBuilder()
     }
 
     public func execute(
@@ -35,26 +33,48 @@ public struct DFTOracleCorrelationFlowStageExecutor: FlowStageExecutor {
             try await context.checkCancellation()
             try support.validate(stage: stage, stageID: stageID, toolID: toolID)
 
-            let corpusURL = try await corpusInput.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
+            let projectRoot = try context.xcircuiteProjectRoot()
+            let runDirectory = try context.xcircuiteRunDirectory()
+            let corpusBinding = try await corpusInput.resolveArtifactReference(
+                projectRoot: projectRoot,
+                runDirectory: runDirectory,
+                infrastructure: context.infrastructure,
+                artifactID: "dft-oracle-corpus",
+                kind: .report,
+                format: .json
             )
-            let observationsURL = try await observationsInput.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
+            let observationsBinding = try await observationsInput.resolveArtifactReference(
+                projectRoot: projectRoot,
+                runDirectory: runDirectory,
+                infrastructure: context.infrastructure,
+                artifactID: "dft-oracle-observations",
+                kind: .report,
+                format: .json
             )
-            let corpus = try decode(corpusURL, as: DFTOracleCorpus.self)
-            let observations = try decode(observationsURL, as: [DFTOracleCaseObservation].self)
-            var artifacts = [
-                try reference(for: corpusURL, artifactID: "dft-oracle-corpus", kind: .report, context: context),
-                try reference(for: observationsURL, artifactID: "dft-oracle-observations", kind: .report, context: context),
-            ]
+            let corpus = try decode(
+                await context.infrastructure.loadArtifactContent(for: corpusBinding),
+                as: DFTOracleCorpus.self
+            )
+            let observations = try decode(
+                await context.infrastructure.loadArtifactContent(for: observationsBinding),
+                as: [DFTOracleCaseObservation].self
+            )
+            var artifacts = [corpusBinding, observationsBinding]
 
             let correlation = try await DFTOracleCorrelationEngine(
-                artifactLoader: FileSystemDFTOracleArtifactLoader(rootURL: try context.xcircuiteProjectRoot())
+                artifactLoader: FileSystemDFTOracleArtifactLoader(
+                    artifactReader: FlowDFTArtifactReader(
+                        infrastructure: context.infrastructure
+                    )
+                )
             ).correlate(corpus: corpus, observations: observations)
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: [corpusBinding.reference, observationsBinding.reference]
+                        + corpus.cases.map(\.oracleArtifact.reference),
+                    stageID: stage.stageID,
+                    context: context
+                )
             let correlationArtifact = try await persist(
                 correlation,
                 fileName: "dft-oracle-correlation.json",
@@ -135,23 +155,8 @@ public struct DFTOracleCorrelationFlowStageExecutor: FlowStageExecutor {
         }
     }
 
-    private func decode<Value: Decodable>(_ url: URL, as type: Value.Type) throws -> Value {
-        try JSONDecoder().decode(Value.self, from: Data(contentsOf: url))
-    }
-
-    private func reference(
-        for url: URL,
-        artifactID: String,
-        kind: ArtifactKind,
-        context: FlowExecutionContext
-    ) throws -> ArtifactReference {
-        try artifactBuilder.reference(
-            for: url,
-            projectRoot: try context.xcircuiteProjectRoot(),
-            artifactID: artifactID,
-            kind: kind,
-            format: .json
-        )
+    private func decode<Value: Decodable>(_ data: Data, as type: Value.Type) throws -> Value {
+        try JSONDecoder().decode(Value.self, from: data)
     }
 
     private func persist<Value: Encodable>(
@@ -160,7 +165,7 @@ public struct DFTOracleCorrelationFlowStageExecutor: FlowStageExecutor {
         artifactID: String,
         kind: ArtifactKind,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await context.persistJSONArtifact(
             value,
             artifactID: artifactID,
@@ -173,7 +178,7 @@ public struct DFTOracleCorrelationFlowStageExecutor: FlowStageExecutor {
 
     private func blocked(
         diagnostics: [FlowDiagnostic],
-        artifacts: [ArtifactReference]
+        artifacts: [FlowArtifactBinding]
     ) -> FlowStageResult {
         FlowStageResult(
             stageID: stageID,

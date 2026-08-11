@@ -5,16 +5,13 @@ import DesignFlowKernel
 public struct XcircuiteSymbolicPlannerPDDLExporter: Sendable {
     private let workspaceStore: XcircuiteWorkspaceStore
     private let artifactStore: XcircuitePlanningArtifactStore
-    private let artifactVerifier: LocalArtifactVerifier
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        artifactStore: XcircuitePlanningArtifactStore
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
-        self.artifactVerifier = artifactVerifier
     }
 
     public func exportSymbolicPlannerProblem(
@@ -23,17 +20,17 @@ public struct XcircuiteSymbolicPlannerPDDLExporter: Sendable {
     ) async throws -> XcircuiteSymbolicPlannerPDDLExportResult {
         try FlowIdentifierValidator().validate(request.runID, kind: .runID)
         let manifest = try await loadRunManifest(runID: request.runID)
-        let problemReference = try await requiredProblemReference(
+        let problemBinding = try await requiredProblemBinding(
             explicitPath: request.problemPath,
             artifactID: request.problemArtifactID ?? XcircuitePlanningArtifactStore.problemArtifactID,
             manifest: manifest,
             runID: request.runID,
             projectRoot: projectRoot
         )
-        let problemPath = problemReference.path
+        let problemPath = problemBinding.path
         let problem = try await workspaceStore.readJSON(
             XcircuiteCircuitPlanningProblem.self,
-            from: problemPath
+            from: problemBinding
         )
         guard problem.runID == request.runID else {
             throw XcircuiteSymbolicPlannerPDDLExportError.runMismatch(
@@ -51,7 +48,7 @@ public struct XcircuiteSymbolicPlannerPDDLExporter: Sendable {
             problemPath: problemPath,
             projectRoot: projectRoot
         )
-        let actionDomainContext = try await loadOrPersistActionDomainSnapshot(
+        let actionDomainContext = try await loadRequiredActionDomainSnapshot(
             explicitPath: request.actionDomainPath,
             artifactID: request.actionDomainArtifactID,
             manifest: manifest,
@@ -233,6 +230,16 @@ public struct XcircuiteSymbolicPlannerPDDLExporter: Sendable {
                         severity: "error",
                         code: "action-domain-maturity-mismatch",
                         message: "Candidate action \(action.actionID) declares \(action.maturity), but the action domain declares \(operation.maturity).",
+                        actionID: action.actionID
+                    )
+                )
+            }
+            if let operation, !operation.candidateMutationExecutable {
+                diagnostics.append(
+                    XcircuiteSymbolicPlannerPDDLDiagnostic(
+                        severity: "error",
+                        code: "candidate-action-not-registered-mutation",
+                        message: "Candidate action \(action.actionID) references \(action.domainID)/\(action.operationID), but no concrete mutation handler is registered.",
                         actionID: action.actionID
                     )
                 )
@@ -506,7 +513,7 @@ public struct XcircuiteSymbolicPlannerPDDLExporter: Sendable {
         try await workspaceStore.loadRunManifest(runID: runID)
     }
 
-    private func loadOrPersistActionDomainSnapshot(
+    private func loadRequiredActionDomainSnapshot(
         explicitPath: String?,
         artifactID: String?,
         manifest: FlowRunManifest,
@@ -516,11 +523,10 @@ public struct XcircuiteSymbolicPlannerPDDLExporter: Sendable {
         let resolved: XcircuiteResolvedActionDomainSnapshot
         do {
             resolved = try await XcircuiteActionDomainSnapshotResolver(
-                workspaceStore: workspaceStore,
-                artifactStore: artifactStore
+                workspaceStore: workspaceStore
             ).loadExplicitOrDefault(
                 explicitPath: explicitPath,
-                artifactID: artifactID,
+                logicalID: artifactID,
                 manifest: manifest,
                 runID: runID,
                 projectRoot: projectRoot
@@ -539,22 +545,23 @@ public struct XcircuiteSymbolicPlannerPDDLExporter: Sendable {
         return ActionDomainSnapshotContext(snapshot: resolved.snapshot, reference: resolved.reference)
     }
 
-    private func requiredProblemReference(
+    private func requiredProblemBinding(
         explicitPath: String?,
         artifactID: String?,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         if let explicitPath {
-            let reference = try await workspaceStore.makeArtifactReference(
+            let binding = try await workspaceStore.makeArtifactBinding(
                 forProjectRelativePath: explicitPath,
-                artifactID: artifactID,
+                logicalID: artifactID,
                 kind: .other,
                 format: .json
             )
-            try validateProblemReferenceShape(reference, field: "planning-problem", runID: runID)
-            return reference
+            try validateProblemBindingShape(binding, field: "planning-problem", runID: runID)
+            try await validateArtifactIntegrity(binding, field: "planning-problem")
+            return binding
         }
         guard let artifactID else {
             throw XcircuiteSymbolicPlannerPDDLExportError.missingProblemReference
@@ -573,44 +580,43 @@ public struct XcircuiteSymbolicPlannerPDDLExporter: Sendable {
                 count: matches.count
             )
         }
-        let reference = matches[0]
-        try validateProblemReferenceShape(reference, field: "planning-problem", runID: runID)
-        try validateArtifactIntegrity(reference, field: "planning-problem", projectRoot: projectRoot)
-        return reference
+        let binding = matches[0]
+        try validateProblemBindingShape(binding, field: "planning-problem", runID: runID)
+        try await validateArtifactIntegrity(binding, field: "planning-problem")
+        return binding
     }
 
-    private func validateProblemReferenceShape(
-        _ reference: ArtifactReference,
+    private func validateProblemBindingShape(
+        _ binding: FlowArtifactBinding,
         field: String,
         runID: String
     ) throws {
-        guard reference.kind == .other else {
+        guard binding.kind == .other else {
             throw XcircuiteSymbolicPlannerPDDLExportError.invalidArtifactReference(
                 field: field,
-                path: reference.path,
-                reason: "expected file kind \(ArtifactKind.other.rawValue), got \(reference.kind.rawValue)"
+                path: binding.path,
+                reason: "expected file kind \(ArtifactKind.other.rawValue), got \(binding.kind.rawValue)"
             )
         }
-        guard reference.format == .json else {
+        guard binding.format == .json else {
             throw XcircuiteSymbolicPlannerPDDLExportError.invalidArtifactReference(
                 field: field,
-                path: reference.path,
-                reason: "expected format \(ArtifactFormat.json.rawValue), got \(reference.format.rawValue)"
+                path: binding.path,
+                reason: "expected format \(ArtifactFormat.json.rawValue), got \(binding.format.rawValue)"
             )
         }
     }
 
     private func validateArtifactIntegrity(
-        _ reference: ArtifactReference,
-        field: String,
-        projectRoot: URL
-    ) throws {
-        let integrity = artifactVerifier.verify(reference, relativeTo: projectRoot)
+        _ binding: FlowArtifactBinding,
+        field: String
+    ) async throws {
+        let integrity = await workspaceStore.verifyArtifact(binding)
         guard integrity.isVerified else {
             throw XcircuiteSymbolicPlannerPDDLExportError.artifactIntegrityFailed(
                 field: field,
-                artifactID: reference.artifactID,
-                path: reference.path,
+                artifactID: binding.logicalID,
+                path: binding.path,
                 status: integrity.flowVerificationStatus,
                 message: integrity.diagnosticMessage
             )
@@ -626,7 +632,7 @@ public struct XcircuiteSymbolicPlannerPDDLExporter: Sendable {
 
     private struct ActionDomainSnapshotContext {
         var snapshot: XcircuitePlanningActionDomainSnapshot
-        var reference: ArtifactReference
+        var reference: FlowArtifactBinding
     }
 
     private struct AtomRoleAccumulator {

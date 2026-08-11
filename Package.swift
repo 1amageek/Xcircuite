@@ -28,11 +28,21 @@ func workspaceDependency(named name: String, revision: String) -> Package.Depend
     )
 }
 
+let databaseFrameworkDependency: Package.Dependency = .package(
+    url: "https://github.com/1amageek/database-framework.git",
+    exact: "26.0809.1",
+    traits: ["SQLite"]
+)
+
 let package = Package(
     name: "Xcircuite",
     platforms: [.macOS(.v26)],
     products: [
         .library(name: "Xcircuite", targets: ["Xcircuite"]),
+        .library(
+            name: "XcircuiteDatabaseProviders",
+            targets: ["XcircuiteDatabaseProviders"]
+        ),
         .library(name: "XcircuiteFlowCLISupport", targets: ["XcircuiteFlowCLISupport"]),
         .executable(name: "xcircuite-flow", targets: ["XcircuiteFlowCLI"]),
     ],
@@ -41,6 +51,23 @@ let package = Package(
             named: "CircuiteFoundation",
             revision: "1dd75ecf2b8758c54c4e008ff5fd59e263cce0e6"
         ),
+        workspaceDependency(
+            named: "DesignDatabase",
+            revision: "747275e3d40f3dffa050e703c7207ae18b237a63"
+        ),
+        workspaceDependency(named: "LogicDesignDatabaseIntegration", revision: "main"),
+        workspaceDependency(named: "PDKDesignDatabaseIntegration", revision: "main"),
+        workspaceDependency(
+            named: "StandardCellLibraryDesignDatabaseIntegration",
+            revision: "main"
+        ),
+        workspaceDependency(named: "CircuitDesignDatabaseIntegration", revision: "main"),
+        workspaceDependency(named: "LayoutDesignDatabaseIntegration", revision: "main"),
+        workspaceDependency(named: "PhysicalDesignDatabaseIntegration", revision: "main"),
+        workspaceDependency(named: "ParasiticDesignDatabaseIntegration", revision: "main"),
+        workspaceDependency(named: "TimingDesignDatabaseIntegration", revision: "main"),
+        workspaceDependency(named: "DFTDesignDatabaseIntegration", revision: "main"),
+        workspaceDependency(named: "EDAInteroperability", revision: "main"),
         workspaceDependency(
             named: "ToolQualification",
             revision: "c489783a5673bc2dd0b94c438c2f53a65d9a2d8b"
@@ -109,12 +136,95 @@ let package = Package(
             named: "ReleaseEngine",
             revision: "fec08a135e4e67d894e0c6957890ed23477defc6"
         ),
+        databaseFrameworkDependency,
     ],
     targets: [
+        .target(
+            name: "XcircuiteDatabaseProviders",
+            dependencies: [
+                .product(name: "DesignDatabaseCore", package: "DesignDatabase"),
+                .product(name: "DesignDatabaseRuntime", package: "DesignDatabase"),
+                .product(name: "Database", package: "database-framework"),
+            ]
+        ),
         .target(
             name: "Xcircuite",
             dependencies: [
                 .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),
+                .product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"),
+                .product(name: "CircuiteFoundationFoundation", package: "CircuiteFoundation"),
+                .product(name: "CircuiteFoundationFileSystem", package: "CircuiteFoundation"),
+                .product(name: "DesignDatabaseCore", package: "DesignDatabase"),
+                .product(name: "DesignDatabaseRuntime", package: "DesignDatabase"),
+                .product(
+                    name: "LogicDesignDatabaseRuntimeAdapter",
+                    package: "LogicDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "LogicDesignDatabaseSchema",
+                    package: "LogicDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "PDKDesignDatabaseRuntimeAdapter",
+                    package: "PDKDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "PDKDesignDatabaseSchema",
+                    package: "PDKDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "StandardCellLibraryDesignDatabaseRuntimeAdapter",
+                    package: "StandardCellLibraryDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "CircuitDesignDatabaseRuntimeAdapter",
+                    package: "CircuitDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "CircuitDesignDatabaseSchema",
+                    package: "CircuitDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "LayoutDesignDatabaseRuntimeAdapter",
+                    package: "LayoutDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "LayoutDesignDatabaseSchema",
+                    package: "LayoutDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "PhysicalDesignDatabaseRuntimeAdapter",
+                    package: "PhysicalDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "ParasiticDesignDatabaseRuntimeAdapter",
+                    package: "ParasiticDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "TimingDesignDatabaseRuntimeAdapter",
+                    package: "TimingDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "TimingDesignDatabaseSchema",
+                    package: "TimingDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "DFTDesignDatabaseRuntimeAdapter",
+                    package: "DFTDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "DFTDesignDatabaseSchema",
+                    package: "DFTDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "StandardCellLibraryDesignDatabaseSchema",
+                    package: "StandardCellLibraryDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "OpenDBDesignDatabaseRuntimeAdapter",
+                    package: "EDAInteroperability"
+                ),
+                .product(name: "Database", package: "database-framework"),
                 .product(name: "ToolQualification", package: "ToolQualification"),
                 .product(name: "DesignFlowKernel", package: "DesignFlowKernel"),
                 .product(name: "DRCEngine", package: "DRCEngine"),
@@ -166,8 +276,20 @@ let package = Package(
             name: "XcircuiteFlowCLISupport",
             dependencies: [
                 "Xcircuite",
+                "XcircuiteDatabaseProviders",
                 .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),
+                .product(
+                    name: "CircuiteFoundationCrypto",
+                    package: "CircuiteFoundation"
+                ),
+                .product(
+                    name: "CircuiteFoundationFileSystem",
+                    package: "CircuiteFoundation"
+                ),
+                .product(name: "DesignDatabaseCore", package: "DesignDatabase"),
+                .product(name: "DesignDatabaseService", package: "DesignDatabase"),
                 .product(name: "DesignFlowKernel", package: "DesignFlowKernel"),
+                .product(name: "ReleaseCore", package: "ReleaseEngine"),
             ]
         ),
         .executableTarget(
@@ -180,6 +302,26 @@ let package = Package(
                 "Xcircuite",
                 "XcircuiteFlowCLISupport",
                 .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),
+                .product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"),
+                .product(
+                    name: "CircuiteFoundationFoundation",
+                    package: "CircuiteFoundation"
+                ),
+                .product(name: "CircuiteFoundationFileSystem", package: "CircuiteFoundation"),
+                .product(name: "DesignDatabaseCore", package: "DesignDatabase"),
+                .product(name: "DesignDatabaseRuntime", package: "DesignDatabase"),
+                .product(name: "DesignDatabaseService", package: "DesignDatabase"),
+                .product(
+                    name: "CircuitDesignDatabaseSchema",
+                    package: "CircuitDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "CircuitDesignDatabaseRuntimeAdapter",
+                    package: "CircuitDesignDatabaseIntegration"
+                ),
+                .product(name: "CoreSpiceIR", package: "CoreSpice"),
+                "XcircuiteDatabaseProviders",
+                .product(name: "Database", package: "database-framework"),
                 .product(name: "DRCEngine", package: "DRCEngine"),
                 .product(name: "LVSEngine", package: "LVSEngine"),
                 .product(name: "PEXEngine", package: "PEXEngine"),
@@ -189,6 +331,10 @@ let package = Package(
                 .product(name: "RTLVerificationEngine", package: "RTLVerificationEngine"),
                 .product(name: "RTLVerificationCore", package: "RTLVerificationEngine"),
                 .product(name: "LogicIR", package: "LogicDesign"),
+                .product(
+                    name: "LogicDesignDatabaseSchema",
+                    package: "LogicDesignDatabaseIntegration"
+                ),
                 .product(name: "PowerIntent", package: "LogicDesign"),
                 .product(name: "SystemVerilogFrontend", package: "LogicDesign"),
                 .product(name: "LogicEngineCore", package: "LogicEngine"),
@@ -198,10 +344,22 @@ let package = Package(
                 .product(name: "LogicEvidence", package: "LogicEngine"),
                 .product(name: "PhysicalDesignCore", package: "PhysicalDesignEngine"),
                 .product(name: "DFTCore", package: "DFTEngine"),
+                .product(
+                    name: "DFTDesignDatabaseSchema",
+                    package: "DFTDesignDatabaseIntegration"
+                ),
                 .product(name: "PDKCore", package: "PDKKit"),
+                .product(
+                    name: "PDKDesignDatabaseSchema",
+                    package: "PDKDesignDatabaseIntegration"
+                ),
                 .product(name: "PDKDiscovery", package: "PDKKit"),
                 .product(name: "PDKStandardViews", package: "PDKKit"),
                 .product(name: "PDKValidation", package: "PDKKit"),
+                .product(
+                    name: "StandardCellLibraryDesignDatabaseSchema",
+                    package: "StandardCellLibraryDesignDatabaseIntegration"
+                ),
                 .product(name: "TimingCore", package: "TimingEngine"),
                 .product(name: "LayoutAutoGen", package: "semiconductor-layout"),
                 .product(name: "LayoutLVSExtraction", package: "semiconductor-layout"),

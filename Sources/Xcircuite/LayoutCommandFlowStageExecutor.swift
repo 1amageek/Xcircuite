@@ -17,7 +17,6 @@ public struct LayoutCommandFlowStageExecutor: FlowStageExecutor {
     private let artifactBuilder: StageArtifactReferenceBuilder
     private let outputPathGuard: StageArtifactOutputPathGuard
     private let layoutDocumentSerializer: LayoutDocumentSerializer
-    private let artifactVerifier: LocalArtifactVerifier
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
@@ -38,7 +37,6 @@ public struct LayoutCommandFlowStageExecutor: FlowStageExecutor {
         self.artifactBuilder = StageArtifactReferenceBuilder()
         self.outputPathGuard = StageArtifactOutputPathGuard()
         self.layoutDocumentSerializer = LayoutDocumentSerializer()
-        self.artifactVerifier = LocalArtifactVerifier()
         self.decoder = JSONDecoder()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -199,15 +197,6 @@ public struct LayoutCommandFlowStageExecutor: FlowStageExecutor {
             throw LayoutCommandFlowStageExecutorError.runnerReportedUnpassedStatus(result.status)
         }
         try validateOutputDirectories(expectedPaths, projectRoot: projectRoot)
-        _ = try outputPathGuard.validateOutputDirectory(
-            for: URL(filePath: result.outputArtifact.path),
-            projectRoot: projectRoot
-        )
-        try requirePath(
-            result.outputArtifact.path,
-            equals: expectedPaths.outputDocumentURL,
-            field: "outputArtifact.path"
-        )
         try validateOutputDocumentIntegrity(
             result,
             expectedOutputURL: expectedPaths.outputDocumentURL,
@@ -235,33 +224,39 @@ public struct LayoutCommandFlowStageExecutor: FlowStageExecutor {
     ) throws {
         guard result.outputArtifact.kind == .layout,
               result.outputArtifact.format == .json,
-              result.outputArtifact.locator.role.rawValue == "output-layout-document" else {
+              result.outputArtifact.descriptor.role.rawValue == "output-layout-document" else {
             throw LayoutCommandFlowStageExecutorError.outputDocumentReferenceInvalid(
                 path: canonicalPath(expectedOutputURL)
             )
         }
-        let integrity = artifactVerifier.verify(result.outputArtifact, relativeTo: projectRoot)
-        guard let issue = integrity.issues.first else {
+        let measured = try artifactBuilder.reference(
+            for: expectedOutputURL,
+            projectRoot: projectRoot,
+            artifactID: "layout-document",
+            role: result.outputArtifact.descriptor.role,
+            kind: result.outputArtifact.kind,
+            format: result.outputArtifact.format
+        )
+        guard measured.reference != result.outputArtifact else {
             return
         }
-        if issue.code == .byteCountMismatch {
+        if measured.byteCount != result.outputArtifact.byteCount {
             throw LayoutCommandFlowStageExecutorError.outputDocumentByteCountMismatch(
                 path: canonicalPath(expectedOutputURL),
-                expected: Int64(clamping: issue.expectedByteCount ?? result.outputArtifact.byteCount),
-                actual: Int64(clamping: issue.actualByteCount ?? 0)
+                expected: Int64(clamping: result.outputArtifact.byteCount),
+                actual: Int64(clamping: measured.byteCount)
             )
         }
-        if issue.code == .digestMismatch {
+        if measured.digest != result.outputArtifact.digest {
             throw LayoutCommandFlowStageExecutorError.outputDocumentDigestMismatch(
                 path: canonicalPath(expectedOutputURL),
-                expected: issue.expectedDigest?.hexadecimalValue
-                    ?? result.outputArtifact.digest.hexadecimalValue,
-                actual: issue.actualDigest?.hexadecimalValue ?? "unavailable"
+                expected: result.outputArtifact.digest.hexadecimalValue,
+                actual: measured.digest.hexadecimalValue
             )
         }
         throw LayoutCommandFlowStageExecutorError.outputDocumentIntegrityFailure(
             path: canonicalPath(expectedOutputURL),
-            issue: issue.code.rawValue
+            issue: "identity-mismatch"
         )
     }
 
@@ -281,62 +276,21 @@ public struct LayoutCommandFlowStageExecutor: FlowStageExecutor {
             )
         }
 
-        guard result.outputArtifact.producer == manifest.provenance.producer else {
-            throw LayoutCommandFlowStageExecutorError.runnerProducerMismatch(
-                path: canonicalPath(expectedPaths.outputDocumentURL)
-            )
-        }
-
-        var artifactsByPath: [String: ArtifactReference] = [:]
-        for artifact in manifest.artifacts {
-            let artifactURL = try artifact.locator.location.resolvedFileURL(relativeTo: projectRoot)
-            let relativePath = try ProjectPathBoundary().relativePath(
-                for: artifactURL,
-                projectRoot: projectRoot
-            )
-            let path = canonicalPath(artifactURL)
-            guard artifactsByPath[path] == nil else {
-                throw LayoutCommandFlowStageExecutorError.duplicateEvidenceArtifactPath(path)
-            }
-            let isInput = manifest.provenance.inputs.contains(artifact)
-            if !isInput, artifact.producer != manifest.provenance.producer {
-                throw LayoutCommandFlowStageExecutorError.runnerProducerMismatch(path: path)
-            }
-            let normalized = try artifactBuilder.reference(
-                for: artifactURL,
-                projectRoot: projectRoot,
-                role: artifact.locator.role,
-                kind: artifact.kind,
-                format: artifact.format,
-                producer: artifact.producer
-            )
-            guard normalized.digest == artifact.digest else {
-                throw LayoutCommandFlowStageExecutorError.runnerArtifactDigestMismatch(
-                    path: relativePath,
-                    expected: artifact.digest.hexadecimalValue,
-                    actual: normalized.digest.hexadecimalValue
-                )
-            }
-            guard normalized.byteCount == artifact.byteCount else {
-                throw LayoutCommandFlowStageExecutorError.runnerArtifactByteCountMismatch(
-                    path: relativePath,
-                    expected: artifact.byteCount,
-                    actual: normalized.byteCount
-                )
-            }
-            artifactsByPath[path] = artifact
-        }
-
         let outputPath = canonicalPath(expectedPaths.outputDocumentURL)
-        guard let manifestOutput = artifactsByPath[outputPath] else {
+        guard manifest.artifacts.contains(result.outputArtifact) else {
             throw LayoutCommandFlowStageExecutorError.missingEvidenceArtifact(path: outputPath)
         }
-        guard manifestOutput == result.outputArtifact else {
-            throw LayoutCommandFlowStageExecutorError.resultEvidenceMismatch(path: outputPath)
-        }
-
+        let measuredResult = try artifactBuilder.reference(
+            for: expectedPaths.resultURL,
+            projectRoot: projectRoot,
+            artifactID: "layout-command-result",
+            role: try ArtifactRole(validatingRawValue: "result"),
+            kind: .report,
+            format: .json,
+            producer: manifest.provenance.producer
+        )
         let resultPath = canonicalPath(expectedPaths.resultURL)
-        guard artifactsByPath[resultPath] != nil else {
+        guard manifest.artifacts.contains(measuredResult.reference) else {
             throw LayoutCommandFlowStageExecutorError.missingEvidenceArtifact(path: resultPath)
         }
         return manifest
@@ -562,33 +516,28 @@ public struct LayoutCommandFlowStageExecutor: FlowStageExecutor {
         standardLayoutArtifacts: [StandardLayoutArtifact],
         runnerEvidence: EvidenceManifest,
         context: FlowExecutionContext
-    ) throws -> [ArtifactReference] {
+    ) throws -> [FlowArtifactBinding] {
         let projectRoot = try context.xcircuiteProjectRoot()
-        let inputArtifacts = Set(runnerEvidence.provenance.inputs)
-        var artifacts = try runnerEvidence.artifacts.compactMap { source -> ArtifactReference? in
-            guard !inputArtifacts.contains(source) else {
-                return nil
-            }
-            let url = try source.locator.location.resolvedFileURL(relativeTo: projectRoot)
-            let path = canonicalPath(url)
-            let artifactID: String
-            if path == canonicalPath(expectedPaths.outputDocumentURL) {
-                artifactID = "layout-document"
-            } else if path == canonicalPath(expectedPaths.resultURL) {
-                artifactID = "layout-command-result"
-            } else {
-                artifactID = source.id.rawValue
-            }
-            return try artifactBuilder.reference(
-                for: url,
+        var artifacts = [
+            try artifactBuilder.reference(
+                for: expectedPaths.outputDocumentURL,
                 projectRoot: projectRoot,
-                artifactID: artifactID,
-                role: source.locator.role,
-                kind: source.kind,
-                format: source.format,
-                producer: source.producer
-            )
-        }
+                artifactID: "layout-document",
+                role: try ArtifactRole(validatingRawValue: "output-layout-document"),
+                kind: .layout,
+                format: .json,
+                producer: runnerEvidence.provenance.producer
+            ),
+            try artifactBuilder.reference(
+                for: expectedPaths.resultURL,
+                projectRoot: projectRoot,
+                artifactID: "layout-command-result",
+                role: try ArtifactRole(validatingRawValue: "result"),
+                kind: .report,
+                format: .json,
+                producer: runnerEvidence.provenance.producer
+            ),
+        ]
         artifacts.append(contentsOf: [
             try artifactBuilder.reference(
                 for: expectedPaths.artifactManifestURL,

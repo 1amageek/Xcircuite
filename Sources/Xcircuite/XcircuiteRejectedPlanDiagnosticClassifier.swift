@@ -135,6 +135,8 @@ public struct XcircuiteRejectedPlanDiagnosticClassifier: Sendable {
         if containsAny(text, [
             "unsupported-action-domain",
             "unsupported-operation",
+            "operation-not-registered-mutation",
+            "candidate-action-not-registered-mutation",
             "operation-not-implemented",
             "action-domain-maturity-mismatch",
         ]) {

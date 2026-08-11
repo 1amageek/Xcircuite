@@ -48,7 +48,7 @@ struct LogicEngineFlowStageExecutorTests {
         )
         let context = try await makeContext(root: root, runID: "logic-evidence-validation-stage")
         let result = try await LogicEvidenceValidationFlowStageExecutor(
-            reportInput: .path(reportReference.locator.location.value)
+            reportInput: .path(reportReference.path)
         ).execute(
             stage: FlowStageDefinition(stageID: "logic.evidence-validation", displayName: "Logic evidence validation"),
             context: context
@@ -87,7 +87,7 @@ struct LogicEngineFlowStageExecutorTests {
         )
         let context = try await makeContext(root: root, runID: "logic-evidence-validation-forged-report")
         let result = try await LogicEvidenceValidationFlowStageExecutor(
-            reportInput: .path(reportReference.locator.location.value)
+            reportInput: .path(reportReference.path)
         ).execute(
             stage: FlowStageDefinition(stageID: "logic.evidence-validation", displayName: "Logic evidence validation"),
             context: context
@@ -123,9 +123,9 @@ struct LogicEngineFlowStageExecutorTests {
         let snapshotDigest = try #require(snapshot.designDigest)
         let request = LogicLoweringRequest(
             runID: "logic-lowering-stage",
-            inputs: [snapshotReference],
+            inputBindings: [try snapshotReference.logicArtifactBinding()],
             design: LogicDesignReference(
-                artifact: snapshotReference,
+                artifact: snapshotReference.reference,
                 topDesignName: "flow_top",
                 designDigest: snapshotDigest
             )
@@ -152,9 +152,12 @@ struct LogicEngineFlowStageExecutorTests {
         let stimulusReference = try writeStimulus(to: root)
         let request = LogicSimulationRequest(
             runID: "logic-simulation-stage",
-            inputs: [designReference.artifact, stimulusReference],
-            design: designReference,
-            stimulus: stimulusReference
+            inputBindings: [
+                try designReference.binding.logicArtifactBinding(),
+                try stimulusReference.logicArtifactBinding(),
+            ],
+            design: designReference.design,
+            stimulus: try stimulusReference.logicArtifactBinding()
         )
         let requestPath = try writeRequest(request, name: "simulation-request.json", root: root)
         let context = try await makeContext(root: root, runID: request.runID)
@@ -197,7 +200,7 @@ struct LogicEngineFlowStageExecutorTests {
         )
         let designReference = try writeJSON(document, name: "signed-design.json", root: root, kind: .netlist)
         let design = LogicDesignReference(
-            artifact: designReference,
+            artifact: designReference.reference,
             topDesignName: document.topDesignName,
             canonicalDesignDigest: designReference.digest
         )
@@ -216,9 +219,12 @@ struct LogicEngineFlowStageExecutorTests {
         let stimulusReference = try writeJSON(stimulus, name: "signed-stimulus.json", root: root, kind: .testPattern)
         let request = LogicSimulationRequest(
             runID: "logic-signed-simulation-stage",
-            inputs: [designReference, stimulusReference],
+            inputBindings: [
+                try designReference.logicArtifactBinding(),
+                try stimulusReference.logicArtifactBinding(),
+            ],
             design: design,
-            stimulus: stimulusReference
+            stimulus: try stimulusReference.logicArtifactBinding()
         )
         let requestPath = try writeRequest(request, name: "signed-simulation-request.json", root: root)
         let context = try await makeContext(root: root, runID: request.runID)
@@ -260,14 +266,27 @@ struct LogicEngineFlowStageExecutorTests {
         let pdkDigest = pdk.digest.hexadecimalValue
         let request = LogicSynthesisRequest(
             runID: "logic-synthesis-stage",
-            inputs: [designReference.artifact, library, constraints, pdk],
-            design: designReference,
-            libraries: [TimingLibraryReference(artifact: library, cornerIDs: ["typical"])],
-            constraints: constraints,
-            pdk: PDKReference(manifest: pdk, processID: "fixture", version: "1", digest: pdkDigest)
+            inputBindings: [try designReference.binding.logicArtifactBinding()],
+            design: designReference.design,
+            libraries: [TimingLibraryReference(
+                artifact: try library.timingArtifactBinding(),
+                cornerIDs: ["typical"]
+            )],
+            constraints: try constraints.logicArtifactBinding(),
+            pdk: PDKReference(
+                manifest: pdk.reference,
+                manifestLocator: try pdk.localLocator(),
+                processID: "fixture",
+                version: "1",
+                digest: pdkDigest
+            )
         )
         let requestPath = try writeRequest(request, name: "synthesis-request.json", root: root)
-        let context = try await makeContext(root: root, runID: request.runID)
+        let context = try await makeContext(
+            root: root,
+            runID: request.runID,
+            retaining: [designReference.binding, library, constraints, pdk]
+        )
         let result = try await LogicSynthesisFlowStageExecutor(
             requestInput: .path(requestPath)
         ).execute(
@@ -280,6 +299,435 @@ struct LogicEngineFlowStageExecutorTests {
         #expect(result.artifacts.contains { $0.artifactID == "logic-synthesis-provenance" })
         #expect(result.artifacts.contains { $0.artifactID == "logic-equivalence-request" })
         #expect(result.artifacts.contains { $0.artifactID == "logic-synthesis-result" })
+    }
+
+    @Test("logic stage output projection rejects missing and stale semantic IDs")
+    func logicOutputProjectionRejectsIncompleteMapping() async throws {
+        let root = try makeRoot(name: "logic-output-projection")
+        defer { removeRoot(root) }
+        let returned = try writeTextJSON(
+            "{\"returned\":true}",
+            name: "returned.json",
+            root: root,
+            kind: .report
+        )
+        let stale = try writeTextJSON(
+            "{\"stale\":true}",
+            name: "stale.json",
+            root: root,
+            kind: .report
+        )
+        let binding = try returned.logicArtifactBinding()
+        let context = try await makeContext(root: root, runID: "logic-output-projection")
+        let producer = try ProducerIdentity(
+            kind: .engine,
+            identifier: "logic-output-projection",
+            version: "1.0.0"
+        )
+
+        #expect(
+            throws: LogicArtifactFlowBindingError.missingLogicalID(
+                artifactID: returned.reference.id.description
+            )
+        ) {
+            try LogicEngineStageExecutionSupport().logicArtifactBindings(
+                [binding],
+                logicalIDsByReference: [:],
+                producer: producer,
+                context: context
+            )
+        }
+        #expect(
+            throws: LogicArtifactFlowBindingError.staleLogicalIDProjection(
+                logicalID: "stale-output"
+            )
+        ) {
+            try LogicEngineStageExecutionSupport().logicArtifactBindings(
+                [binding],
+                logicalIDsByReference: [stale.reference: "stale-output"],
+                producer: producer,
+                context: context
+            )
+        }
+    }
+
+    @Test("synthesis attests the exact candidate request and prerequisites", .timeLimit(.minutes(1)))
+    func synthesisCandidateAttestation() async throws {
+        let root = try makeRoot(name: "logic-synthesis-candidate-attestation")
+        defer { removeRoot(root) }
+        let runID = "logic-synthesis-candidate-attestation"
+        let stageID = "logic.synthesize"
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let designReference = try writeDesign(to: root)
+        let library = try writeTextJSON(
+            "{\"schemaVersion\":1,\"libraryName\":\"candidate\",\"cells\":[{\"name\":\"AND2_X1\",\"kind\":\"and\",\"inputCount\":2,\"area\":1.0,\"power\":0.1,\"driveStrength\":1}]}",
+            name: "candidate-logic-cells.json",
+            root: root,
+            kind: .timingLibrary
+        )
+        let constraints = try writeTextJSON(
+            "{\"schemaVersion\":1,\"maximumArea\":2.0}",
+            name: "candidate-logic-constraints.json",
+            root: root,
+            kind: .constraint
+        )
+        let pdk = try writeTextJSON(
+            "{\"processID\":\"fixture\",\"version\":\"1\"}",
+            name: "candidate-pdk.json",
+            root: root,
+            kind: .technology
+        )
+        let request = LogicSynthesisRequest(
+            runID: runID,
+            inputBindings: [try designReference.binding.logicArtifactBinding()],
+            design: designReference.design,
+            libraries: [TimingLibraryReference(
+                artifact: try library.timingArtifactBinding(),
+                cornerIDs: ["typical"]
+            )],
+            constraints: try constraints.logicArtifactBinding(),
+            pdk: PDKReference(
+                manifest: pdk.reference,
+                manifestLocator: try pdk.localLocator(),
+                processID: "fixture",
+                version: "1",
+                digest: pdk.digest.hexadecimalValue
+            )
+        )
+        let requestBinding = try writeJSON(
+            request,
+            name: "candidate-synthesis-request.json",
+            root: root,
+            kind: .request
+        )
+        let exactInputs = [
+            requestBinding,
+            designReference.binding,
+            library,
+            constraints,
+            pdk,
+        ]
+        let commitReceipt = try await store.persistProjectArtifact(
+            content: Data("{\"candidate\":\"committed\"}".utf8),
+            logicalID: "logic-synthesis-commit-receipt",
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "candidate-verification-contexts", runID,
+                "commit-receipt.json",
+            ]),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .evidence,
+                format: .json
+            ),
+            mode: .immutable
+        )
+        let candidateRevision = DesignRevisionReference(
+            databaseID: try DesignDatabaseID(high: 301, low: 1),
+            revisionID: DesignRevisionID(high: 301, low: 2)
+        )
+        let semanticGraphDigest = try ContentDigest(
+            algorithm: .sha256,
+            hexadecimalValue: String(repeating: "a", count: 64)
+        )
+        let verificationContext = XcircuiteCandidateVerificationContext(
+            runID: runID,
+            stageID: stageID,
+            evidenceType: "logic-synthesis-evidence",
+            candidateRevision: candidateRevision,
+            semanticGraphDigest: semanticGraphDigest,
+            commitReceipt: commitReceipt.reference,
+            inputDeclarations: exactInputs.map {
+                .artifact($0.reference)
+            },
+            canonicalResultLogicalID: "logic-synthesis-result",
+            attestationLogicalID: "logic.synthesize-candidate-attestation",
+            maximumArtifactByteCount: 1_048_576
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let contextBinding = try await store.persistProjectArtifact(
+            content: encoder.encode(verificationContext),
+            logicalID: try XcircuiteCandidateVerificationContext.logicalID(
+                for: stageID
+            ),
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "candidate-verification-contexts", runID,
+                stageID, "context.json",
+            ]),
+            descriptor: ArtifactDescriptor(
+                role: .input,
+                kind: .evidence,
+                format: .json
+            ),
+            mode: .immutable
+        )
+        let runtime = try await QualifiedToolFixtures.runtime(
+            executors: [LogicSynthesisFlowStageExecutor(
+                requestInput: .artifact(requestBinding)
+            )],
+            descriptors: [LogicToolDescriptors.synthesis()],
+            projectRoot: root
+        )
+        let manifest = try await store.loadManifest()
+
+        let result = try await runtime.run(request: FlowOperationRequest(
+            workspaceID: try FlowWorkspaceID(rawValue: manifest.identity.projectID),
+            runID: runID,
+            intent: "Verify exact candidate synthesis inputs",
+            stages: [FlowStageDefinition(
+                stageID: stageID,
+                displayName: "Candidate logic synthesis"
+            )],
+            stageInputs: [FlowStageInputBinding(
+                stageID: stageID,
+                artifacts: [contextBinding] + exactInputs
+            )]
+        ))
+
+        #expect(result.status == .succeeded)
+        let stage = try #require(result.stages.first)
+        let attestationBinding = try #require(stage.artifacts.first {
+            $0.logicalID == verificationContext.attestationLogicalID
+        })
+        let attestation = try JSONDecoder().decode(
+            FlowCandidateStageAttestation.self,
+            from: await store.loadArtifactContent(for: attestationBinding)
+        )
+        try FlowCandidateStageAttestationValidator().validate(attestation)
+        #expect(attestation.candidateRevision == candidateRevision)
+        #expect(attestation.semanticGraphDigest == semanticGraphDigest)
+        #expect(attestation.commitReceipt == commitReceipt.reference)
+        #expect(attestation.inputArtifacts == exactInputs.map(\.reference))
+        let consumptionLogicalID = try XcircuiteCandidateVerificationContext
+            .consumptionLogicalID(for: stageID)
+        #expect(stage.artifacts.contains {
+            $0.logicalID == consumptionLogicalID
+        })
+    }
+
+    @Test(
+        "equivalence attests exact inputs resolved from a retained synthesis result",
+        .timeLimit(.minutes(1))
+    )
+    func equivalenceCandidateAttestationResolvesStageOutputs() async throws {
+        let root = try makeRoot(name: "logic-equivalence-candidate-attestation")
+        defer { removeRoot(root) }
+        let runID = "logic-equivalence-candidate-attestation"
+        let synthesisStageID = "logic.synthesize"
+        let equivalenceStageID = "logic.equivalence"
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let designReference = try writeDesign(to: root)
+        let library = try writeTextJSON(
+            "{\"schemaVersion\":1,\"libraryName\":\"dynamic-candidate\",\"cells\":[{\"name\":\"AND2_X1\",\"kind\":\"and\",\"inputCount\":2,\"area\":1.0,\"power\":0.1,\"driveStrength\":1}]}",
+            name: "dynamic-candidate-cells.json",
+            root: root,
+            kind: .timingLibrary
+        )
+        let constraints = try writeTextJSON(
+            "{\"schemaVersion\":1,\"maximumArea\":2.0}",
+            name: "dynamic-candidate-constraints.json",
+            root: root,
+            kind: .constraint
+        )
+        let pdk = try writeTextJSON(
+            "{\"processID\":\"fixture\",\"version\":\"1\"}",
+            name: "dynamic-candidate-pdk.json",
+            root: root,
+            kind: .technology
+        )
+        let synthesisRequest = LogicSynthesisRequest(
+            runID: runID,
+            inputBindings: [try designReference.binding.logicArtifactBinding()],
+            design: designReference.design,
+            libraries: [TimingLibraryReference(
+                artifact: try library.timingArtifactBinding(),
+                cornerIDs: ["typical"]
+            )],
+            constraints: try constraints.logicArtifactBinding(),
+            pdk: PDKReference(
+                manifest: pdk.reference,
+                manifestLocator: try pdk.localLocator(),
+                processID: "fixture",
+                version: "1",
+                digest: pdk.digest.hexadecimalValue
+            )
+        )
+        let synthesisRequestBinding = try writeJSON(
+            synthesisRequest,
+            name: "dynamic-candidate-synthesis-request.json",
+            root: root,
+            kind: .request
+        )
+        let commitReceipt = try await store.persistProjectArtifact(
+            content: Data("{\"candidate\":\"committed\"}".utf8),
+            logicalID: "dynamic-candidate-commit-receipt",
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "candidate-verification-contexts", runID,
+                "commit-receipt.json",
+            ]),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .evidence,
+                format: .json
+            ),
+            mode: .immutable
+        )
+        let candidateRevision = DesignRevisionReference(
+            databaseID: try DesignDatabaseID(high: 302, low: 1),
+            revisionID: DesignRevisionID(high: 302, low: 2)
+        )
+        let graphDigest = try ContentDigest(
+            algorithm: .sha256,
+            hexadecimalValue: String(repeating: "b", count: 64)
+        )
+        let synthesisInputs = [
+            synthesisRequestBinding,
+            designReference.binding,
+            library,
+            constraints,
+            pdk,
+        ]
+        let synthesisContext = XcircuiteCandidateVerificationContext(
+            runID: runID,
+            stageID: synthesisStageID,
+            evidenceType: "logic-synthesis-evidence",
+            candidateRevision: candidateRevision,
+            semanticGraphDigest: graphDigest,
+            commitReceipt: commitReceipt.reference,
+            inputDeclarations: synthesisInputs.map {
+                .artifact($0.reference)
+            },
+            canonicalResultLogicalID: "logic-synthesis-result",
+            attestationLogicalID: "logic.synthesize-candidate-attestation",
+            maximumArtifactByteCount: 1_048_576
+        )
+        let synthesisContextBinding = try await persistVerificationContext(
+            synthesisContext,
+            store: store
+        )
+
+        let requestSelector = XcircuiteFlowInputReference.StageArtifact(
+            stageID: synthesisStageID,
+            artifactID: "logic.synthesize-logic-artifact-3",
+            kind: .request,
+            format: .json
+        )
+        let mappedDesignSelector = XcircuiteFlowInputReference.StageArtifact(
+            stageID: synthesisStageID,
+            artifactID: "logic.synthesize-logic-artifact-1",
+            kind: .netlist,
+            format: .json
+        )
+        let provenanceSelector = XcircuiteFlowInputReference.StageArtifact(
+            stageID: synthesisStageID,
+            artifactID: "logic.synthesize-logic-artifact-2",
+            kind: .report,
+            format: .json
+        )
+        let equivalenceContext = XcircuiteCandidateVerificationContext(
+            runID: runID,
+            stageID: equivalenceStageID,
+            evidenceType: "logic-equivalence-evidence",
+            candidateRevision: candidateRevision,
+            semanticGraphDigest: graphDigest,
+            commitReceipt: commitReceipt.reference,
+            inputDeclarations: [
+                .stageArtifact(requestSelector),
+                .artifact(designReference.binding.reference),
+                .stageArtifact(mappedDesignSelector),
+                .stageArtifact(provenanceSelector),
+                .artifact(pdk.reference),
+            ],
+            canonicalResultLogicalID: "logic-equivalence-result",
+            attestationLogicalID: "logic.equivalence-candidate-attestation",
+            maximumArtifactByteCount: 1_048_576
+        )
+        let equivalenceContextBinding = try await persistVerificationContext(
+            equivalenceContext,
+            store: store
+        )
+        let runtime = try await QualifiedToolFixtures.runtime(
+            executors: [
+                LogicSynthesisFlowStageExecutor(
+                    requestInput: .artifact(synthesisRequestBinding)
+                ),
+                LogicEquivalenceFlowStageExecutor(
+                    requestInput: .stageArtifact(requestSelector)
+                ),
+            ],
+            descriptors: [
+                LogicToolDescriptors.synthesis(),
+                LogicToolDescriptors.equivalence(),
+            ],
+            projectRoot: root
+        )
+        let manifest = try await store.loadManifest()
+
+        let result = try await runtime.run(request: FlowOperationRequest(
+            workspaceID: try FlowWorkspaceID(
+                rawValue: manifest.identity.projectID
+            ),
+            runID: runID,
+            intent: "Verify dynamic candidate equivalence inputs",
+            stages: [
+                FlowStageDefinition(
+                    stageID: synthesisStageID,
+                    displayName: "Candidate logic synthesis"
+                ),
+                FlowStageDefinition(
+                    stageID: equivalenceStageID,
+                    displayName: "Candidate logic equivalence"
+                ),
+            ],
+            stageInputs: [
+                FlowStageInputBinding(
+                    stageID: synthesisStageID,
+                    artifacts: [synthesisContextBinding] + synthesisInputs
+                ),
+                FlowStageInputBinding(
+                    stageID: equivalenceStageID,
+                    artifacts: [
+                        equivalenceContextBinding,
+                        designReference.binding,
+                        pdk,
+                    ]
+                ),
+            ]
+        ))
+
+        #expect(result.status == .succeeded)
+        let synthesisStage = try #require(result.stages.first {
+            $0.stageID == synthesisStageID
+        })
+        let equivalenceStage = try #require(result.stages.first {
+            $0.stageID == equivalenceStageID
+        })
+        let requestOutput = try #require(synthesisStage.artifacts.first {
+            $0.logicalID == requestSelector.artifactID
+        })
+        let mappedDesignOutput = try #require(synthesisStage.artifacts.first {
+            $0.logicalID == mappedDesignSelector.artifactID
+        })
+        let provenanceOutput = try #require(synthesisStage.artifacts.first {
+            $0.logicalID == provenanceSelector.artifactID
+        })
+        let attestationBinding = try #require(equivalenceStage.artifacts.first {
+            $0.logicalID == equivalenceContext.attestationLogicalID
+        })
+        let attestation = try JSONDecoder().decode(
+            FlowCandidateStageAttestation.self,
+            from: await store.loadArtifactContent(for: attestationBinding)
+        )
+        try FlowCandidateStageAttestationValidator().validate(attestation)
+        #expect(attestation.inputArtifacts == [
+            requestOutput.reference,
+            designReference.binding.reference,
+            mappedDesignOutput.reference,
+            provenanceOutput.reference,
+            pdk.reference,
+        ])
     }
 
     @Test("equivalence stage proves mapped synthesis and emits acceptance evidence", .timeLimit(.minutes(1)))
@@ -308,30 +756,49 @@ struct LogicEngineFlowStageExecutorTests {
         let pdkDigest = pdk.digest.hexadecimalValue
         let synthesisRequest = LogicSynthesisRequest(
             runID: "logic-equivalence-stage",
-            inputs: [designReference.artifact, library, constraints, pdk],
-            design: designReference,
-            libraries: [TimingLibraryReference(artifact: library, cornerIDs: ["typical"])],
-            constraints: constraints,
-            pdk: PDKReference(manifest: pdk, processID: "fixture", version: "1", digest: pdkDigest)
+            inputBindings: [try designReference.binding.logicArtifactBinding()],
+            design: designReference.design,
+            libraries: [TimingLibraryReference(
+                artifact: try library.timingArtifactBinding(),
+                cornerIDs: ["typical"]
+            )],
+            constraints: try constraints.logicArtifactBinding(),
+            pdk: PDKReference(
+                manifest: pdk.reference,
+                manifestLocator: try pdk.localLocator(),
+                processID: "fixture",
+                version: "1",
+                digest: pdkDigest
+            )
         )
         let synthesisRequestPath = try writeRequest(
             synthesisRequest,
             name: "equivalence-synthesis-request.json",
             root: root
         )
-        let context = try await makeContext(root: root, runID: synthesisRequest.runID)
+        let context = try await makeContext(
+            root: root,
+            runID: synthesisRequest.runID,
+            retaining: [designReference.binding, library, constraints, pdk]
+        )
         let synthesisResult = try await LogicSynthesisFlowStageExecutor(
             requestInput: .path(synthesisRequestPath)
         ).execute(
             stage: FlowStageDefinition(stageID: "logic.synthesize", displayName: "Logic synthesis"),
             context: context
         )
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        _ = try await persistTestStageResult(
+            synthesisResult,
+            runID: synthesisRequest.runID,
+            store: store
+        )
         let equivalenceRequestReference = try #require(
             synthesisResult.artifacts.first { $0.artifactID == "logic-equivalence-request" }
         )
 
         let equivalenceResult = try await LogicEquivalenceFlowStageExecutor(
-            requestInput: .path(equivalenceRequestReference.locator.location.value)
+            requestInput: .path(equivalenceRequestReference.path)
         ).execute(
             stage: FlowStageDefinition(stageID: "logic.equivalence", displayName: "Logic equivalence"),
             context: context
@@ -353,7 +820,7 @@ struct LogicEngineFlowStageExecutorTests {
         #expect(audit.nextActions.allSatisfy { !$0.hasPrefix("acceptance_state_") })
 
         let resumedResult = try await LogicEquivalenceFlowStageExecutor(
-            requestInput: .path(equivalenceRequestReference.locator.location.value),
+            requestInput: .path(equivalenceRequestReference.path),
             engine: UnexpectedRTLVerificationExecution()
         ).execute(
             stage: FlowStageDefinition(stageID: "logic.equivalence", displayName: "Logic equivalence"),
@@ -365,7 +832,7 @@ struct LogicEngineFlowStageExecutorTests {
         #expect(resumedResult.artifacts.contains { $0.artifactID == "logic-equivalence-audit" })
     }
 
-    private func writeDesign(to root: URL) throws -> LogicDesignReference {
+    private func writeDesign(to root: URL) throws -> LogicDesignFixture {
         let document = LogicDesignDocument(
             topDesignName: "flow_top",
             ports: [
@@ -377,14 +844,42 @@ struct LogicEngineFlowStageExecutorTests {
             nodes: [LogicNode(id: "and0", kind: .and, inputs: ["a", "b"], outputs: ["y"])]
         )
         let reference = try writeJSON(document, name: "design.json", root: root, kind: .netlist)
-        return LogicDesignReference(
-            artifact: reference,
-            topDesignName: document.topDesignName,
-            canonicalDesignDigest: reference.digest
+        return LogicDesignFixture(
+            design: LogicDesignReference(
+                artifact: reference.reference,
+                topDesignName: document.topDesignName,
+                canonicalDesignDigest: reference.digest
+            ),
+            binding: reference
         )
     }
 
-    private func writeStimulus(to root: URL) throws -> ArtifactReference {
+    private func persistVerificationContext(
+        _ context: XcircuiteCandidateVerificationContext,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> FlowArtifactBinding {
+        try XcircuiteCandidateVerificationContextValidator().validate(context)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try await store.persistProjectArtifact(
+            content: encoder.encode(context),
+            logicalID: try XcircuiteCandidateVerificationContext.logicalID(
+                for: context.stageID
+            ),
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "candidate-verification-contexts",
+                context.runID, context.stageID, "context.json",
+            ]),
+            descriptor: ArtifactDescriptor(
+                role: .input,
+                kind: .evidence,
+                format: .json
+            ),
+            mode: .immutable
+        )
+    }
+
+    private func writeStimulus(to root: URL) throws -> FlowArtifactBinding {
         let stimulus = LogicStimulusDocument(
             events: [LogicStimulusEvent(
                 time: 0,
@@ -416,22 +911,18 @@ struct LogicEngineFlowStageExecutorTests {
         name: String,
         root: URL,
         kind: ArtifactKind
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(value)
         try data.write(to: root.appending(path: name), options: .atomic)
-        let locator = try ArtifactLocator(
-            location: ArtifactLocation(workspaceRelativePath: name),
+        return try StageArtifactReferenceBuilder().reference(
+            for: root.appending(path: name),
+            projectRoot: root,
+            artifactID: name.replacingOccurrences(of: ".json", with: ""),
             role: .input,
             kind: kind,
             format: .json
-        )
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: name.replacingOccurrences(of: ".json", with: "")),
-            locator: locator,
-            digest: try SHA256ContentDigester().digest(data: data),
-            byteCount: UInt64(data.count)
         )
     }
 
@@ -440,27 +931,34 @@ struct LogicEngineFlowStageExecutorTests {
         name: String,
         root: URL,
         kind: ArtifactKind
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         try Data(text.utf8).write(to: root.appending(path: name), options: .atomic)
-        let data = Data(text.utf8)
-        let locator = try ArtifactLocator(
-            location: ArtifactLocation(workspaceRelativePath: name),
+        return try StageArtifactReferenceBuilder().reference(
+            for: root.appending(path: name),
+            projectRoot: root,
+            artifactID: name.replacingOccurrences(of: ".json", with: ""),
             role: .input,
             kind: kind,
             format: .json
         )
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: name.replacingOccurrences(of: ".json", with: "")),
-            locator: locator,
-            digest: try SHA256ContentDigester().digest(data: data),
-            byteCount: UInt64(data.count)
-        )
     }
 
-    private func makeContext(root: URL, runID: String) async throws -> FlowExecutionContext {
+    private func makeContext(
+        root: URL,
+        runID: String,
+        retaining artifacts: [FlowArtifactBinding] = []
+    ) async throws -> FlowExecutionContext {
         let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
         try await workspaceStore.createWorkspace()
         _ = try await prepareTestRun(runID: runID, store: workspaceStore)
+        for artifact in artifacts {
+            _ = try await retainTestArtifact(
+                artifact,
+                runID: runID,
+                store: workspaceStore,
+                projectRoot: root
+            )
+        }
         let manifest = try await workspaceStore.loadManifest()
         return FlowExecutionContext(
             workspaceID: try FlowWorkspaceID(rawValue: manifest.identity.projectID),
@@ -484,6 +982,11 @@ struct LogicEngineFlowStageExecutorTests {
             Issue.record("Failed to remove temporary root: \(error)")
         }
     }
+}
+
+private struct LogicDesignFixture {
+    let design: LogicDesignReference
+    let binding: FlowArtifactBinding
 }
 
 private struct UnexpectedRTLVerificationExecution: RTLVerificationExecuting {

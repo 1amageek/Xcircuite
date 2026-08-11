@@ -139,7 +139,10 @@ public struct PhysicalDesignFlowStageExecutor: FlowStageExecutor {
                 producer: result.provenance.producer,
                 mode: .replaceable
             )
-            let artifacts = result.artifacts + [requestArtifact, resultArtifact]
+            let engineArtifacts = try result.artifactBindings.map {
+                try $0.flowBinding(producer: result.provenance.producer)
+            }
+            let artifacts = engineArtifacts + [requestArtifact, resultArtifact]
             let integrityGate = StageArtifactIntegrityGateBuilder().gate(
                 for: artifacts,
                 projectRoot: try context.xcircuiteProjectRoot()
@@ -191,84 +194,85 @@ public struct PhysicalDesignFlowStageExecutor: FlowStageExecutor {
         runDirectory: URL,
         infrastructure: any FlowRunInfrastructure
     ) async throws -> PhysicalDesignRequest {
-        let designArtifact = if let designInput {
-            try await designInput.resolveArtifactReference(
+        let designBinding = if let designInput {
+            try PhysicalDesignArtifactBinding(flowBinding: try await designInput.resolveArtifactReference(
                 projectRoot: projectRoot,
                 runDirectory: runDirectory,
                 infrastructure: infrastructure,
                 artifactID: "physical-design-logic-input",
                 kind: .netlist,
                 format: .json
-            )
+            ))
         } else {
-            template.design.artifact
+            try template.requireBinding(for: template.design.artifact)
         }
-        let constraintsArtifact = if let constraintsInput {
-            try await constraintsInput.resolveArtifactReference(
+        let constraintsBinding = if let constraintsInput {
+            try PhysicalDesignArtifactBinding(flowBinding: try await constraintsInput.resolveArtifactReference(
                 projectRoot: projectRoot,
                 runDirectory: runDirectory,
                 infrastructure: infrastructure,
                 artifactID: "physical-design-constraints-input",
                 kind: .constraint,
                 format: .sdc
-            )
+            ))
         } else {
             template.constraints
         }
-        let pdkArtifact = if let pdkInput {
-            try await pdkInput.resolveArtifactReference(
+        let pdkBinding = if let pdkInput {
+            try PhysicalDesignArtifactBinding(flowBinding: try await pdkInput.resolveArtifactReference(
                 projectRoot: projectRoot,
                 runDirectory: runDirectory,
                 infrastructure: infrastructure,
                 artifactID: "physical-design-pdk-input",
                 kind: .technology,
                 format: .json
-            )
+            ))
         } else {
-            template.pdk.manifest
+            try template.requireBinding(for: template.pdk.manifest)
         }
-        let inputLayoutArtifact: ArtifactReference? = if let inputLayoutInput {
-            try await inputLayoutInput.resolveArtifactReference(
+        let inputLayoutBinding: PhysicalDesignArtifactBinding? = if let inputLayoutInput {
+            try PhysicalDesignArtifactBinding(flowBinding: try await inputLayoutInput.resolveArtifactReference(
                 projectRoot: projectRoot,
                 runDirectory: runDirectory,
                 infrastructure: infrastructure,
                 artifactID: "physical-design-layout-input",
                 kind: .layout
-            )
+            ))
         } else {
             nil
         }
-        let inputLayout = inputLayoutArtifact.map {
+        let inputLayout = inputLayoutBinding.map {
             PhysicalDesignReference(
                 layoutArtifact: $0,
                 topCell: template.inputLayout?.topCell
                     ?? template.initialSnapshot?.topCell
                     ?? template.design.topDesignName,
-                layoutDigest: $0.digest.hexadecimalValue
+                layoutDigest: $0.reference.digest.hexadecimalValue
             )
         } ?? template.inputLayout
         let replacedInputs = Set([
-            template.design.artifact,
+            try template.requireBinding(for: template.design.artifact),
             template.constraints,
-            template.pdk.manifest,
+            try template.requireBinding(for: template.pdk.manifest),
         ] + (template.inputLayout.map { [$0.layoutArtifact] } ?? []))
-        let additionalInputs = template.inputs.filter { !replacedInputs.contains($0) }
+        let additionalInputs = template.inputBindings.filter { !replacedInputs.contains($0) }
         return PhysicalDesignRequest(
             runID: template.runID,
-            inputs: additionalInputs,
+            inputBindings: additionalInputs + [designBinding, constraintsBinding, pdkBinding],
             design: LogicDesignReference(
-                artifact: designArtifact,
+                artifact: designBinding.reference,
                 topDesignName: template.design.topDesignName,
-                designDigest: designArtifact.digest.hexadecimalValue,
+                designDigest: designBinding.reference.digest.hexadecimalValue,
                 provenance: template.design.provenance
             ),
-            constraints: constraintsArtifact,
+            constraints: constraintsBinding,
             requestedModeIDs: template.requestedModeIDs,
             pdk: PDKReference(
-                manifest: pdkArtifact,
+                manifest: pdkBinding.reference,
+                manifestLocator: try pdkBinding.flowBinding().localLocator(),
                 processID: template.pdk.processID,
                 version: template.pdk.version,
-                digest: pdkArtifact.digest.hexadecimalValue
+                digest: pdkBinding.reference.digest.hexadecimalValue
             ),
             inputLayout: inputLayout,
             stage: template.stage,

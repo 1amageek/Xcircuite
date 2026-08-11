@@ -1,10 +1,5 @@
 import Foundation
 import CircuiteFoundation
-import DRCEngine
-import LayoutCore
-import LayoutIO
-import LVSEngine
-import PEXEngine
 import DesignFlowKernel
 
 extension XcircuiteCandidatePlanVerifier {
@@ -12,9 +7,9 @@ extension XcircuiteCandidatePlanVerifier {
         status: String,
         verification: XcircuitePlanVerification,
         candidatePlanRef: ArtifactReference,
-        verificationRef: ArtifactReference,
+        verificationRef: FlowArtifactBinding,
         projectRoot: URL
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         guard status == "rejected" || status == "blocked" else {
             return nil
         }
@@ -33,7 +28,7 @@ extension XcircuiteCandidatePlanVerifier {
                 .filter { $0.status == "failed" || $0.status == "blocked" }
                 .map(\.gateID),
             candidatePlanRef: candidatePlanRef,
-            planVerificationRef: verificationRef,
+            planVerificationRef: verificationRef.reference,
             artifactRefs: verification.artifactRefs,
             diagnostics: verification.diagnostics,
             diagnosticClassifications: XcircuiteRejectedPlanDiagnosticClassifier().classify(
@@ -59,14 +54,14 @@ extension XcircuiteCandidatePlanVerifier {
     func sourceParameterCandidateIDs(
         from verification: XcircuitePlanVerification
     ) async throws -> [String] {
-        let artifactReferences = verification.artifactRefs
+        let artifactBindings = verification.artifactBindings
         var ids: [String] = []
-        for reference in artifactReferences {
-            guard reference.id.rawValue.hasSuffix("-netlist-parameter-edit-report") else {
+        for binding in artifactBindings {
+            guard binding.logicalID.hasSuffix("-netlist-parameter-edit-report") else {
                 continue
             }
             let report: XcircuiteNetlistParameterEditReport = try await decodeRetainedArtifact(
-                reference,
+                binding,
                 as: XcircuiteNetlistParameterEditReport.self
             )
             if let sourceParameterCandidateID = report.sourceParameterCandidateID {
@@ -216,7 +211,7 @@ extension XcircuiteCandidatePlanVerifier {
     }
 
     func loadPlanningProblem(
-        for plan: XcircuiteCandidatePlan,
+        for plan: XcircuitePlanningCandidateDraft,
         manifest: FlowRunManifest
     ) async throws -> XcircuiteCircuitPlanningProblem? {
         guard plan.sourceProblemRef.path != nil || plan.sourceProblemRef.artifactID != nil else {
@@ -241,17 +236,17 @@ extension XcircuiteCandidatePlanVerifier {
     }
 
     func decodeRetainedArtifact<Value: Decodable>(
-        _ reference: ArtifactReference,
+        _ binding: FlowArtifactBinding,
         as type: Value.Type
     ) async throws -> Value {
         let content: Data
         do {
-            content = try await workspaceStore.loadArtifactContent(for: reference)
+            content = try await workspaceStore.loadArtifactContent(for: binding)
         } catch let error as XcircuiteWorkspaceStoreError {
             throw error
         } catch {
             throw XcircuiteCandidatePlanVerificationError.artifactIntegrityFailed(
-                path: reference.path,
+                path: binding.availabilityDescription,
                 status: .unreadableArtifact,
                 message: error.localizedDescription
             )
@@ -260,7 +255,7 @@ extension XcircuiteCandidatePlanVerifier {
             return try JSONDecoder().decode(type, from: content)
         } catch {
             throw XcircuiteCandidatePlanVerificationError.invalidArtifactPayload(
-                path: reference.path,
+                path: binding.availabilityDescription,
                 reason: error.localizedDescription
             )
         }
@@ -270,9 +265,13 @@ extension XcircuiteCandidatePlanVerifier {
         _ source: XcircuitePlanningReference,
         manifest: FlowRunManifest,
         runID: String
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let ledger = try await workspaceStore.loadRunLedger(runID: runID)
-        let retained = Set(manifest.artifacts + ledger.actions.flatMap(\.outputs))
+        let retained = Set(
+            manifest.artifacts
+                + ledger.artifacts
+                + ledger.stages.flatMap(\.artifacts)
+        )
         let matches = retained.filter { reference in
             let pathMatches = source.path.map { reference.path == $0 } ?? true
             let identifierMatches = source.artifactID.map { reference.artifactID == $0 } ?? true
@@ -284,7 +283,7 @@ extension XcircuiteCandidatePlanVerifier {
                 reason: "source planning problem must resolve to exactly one retained artifact; found \(matches.count)."
             )
         }
-        guard reference.locator.format == .json else {
+        guard reference.format == .json else {
             throw XcircuiteCandidatePlanVerificationError.invalidArtifactReference(
                 path: reference.path,
                 reason: "source planning problem must be a retained JSON artifact."
@@ -302,7 +301,7 @@ extension XcircuiteCandidatePlanVerifier {
 
     func validatedRiskApprovals(
         in ledger: FlowRunLedger,
-        for plan: XcircuiteCandidatePlan,
+        for plan: XcircuitePlanningCandidateDraft,
         candidatePlanReference: ArtifactReference
     ) async throws -> [FlowApprovalRecord] {
         let requiredApprovalIDs = Set(
@@ -334,15 +333,16 @@ extension XcircuiteCandidatePlanVerifier {
                 continue
             }
             guard approval.runID == plan.runID,
-                  approval.evidence.plan == candidatePlanReference,
-                  approval.evidence.stageResult == currentVerificationReference else {
+                  approval.evidence.plan.reference == candidatePlanReference,
+                  approval.evidence.stageResult.reference
+                    == currentVerificationReference.reference else {
                 throw XcircuiteCandidatePlanVerificationError.stalePlanVerification(
                     "Approval \(approvalID) is not bound to the current candidate plan and its current verification."
                 )
             }
             let expectedInputs = Set([
-                approval.evidence.plan,
-                approval.evidence.stageResult,
+                approval.evidence.plan.reference,
+                approval.evidence.stageResult.reference,
             ])
             let expectedActionStatus: FlowRunActionStatus = approval.verdict == .approved
                 ? .succeeded
@@ -356,11 +356,9 @@ extension XcircuiteCandidatePlanVerifier {
                     && Set(action.inputs) == expectedInputs
                     && action.outputs.count == 1
                     && action.outputs.allSatisfy { output in
-                        output.artifactID == "approval-\(approvalID)"
-                            && output.locator.role == .output
-                            && output.locator.kind == .report
-                            && output.locator.format == .json
-                            && output.path == ".xcircuite/runs/\(plan.runID)/approvals/\(approvalID).json"
+                        output.descriptor.role == .output
+                            && output.descriptor.kind == .report
+                            && output.descriptor.format == .json
                     }
             }
             guard approvalActions.count == 1 else {
@@ -368,7 +366,17 @@ extension XcircuiteCandidatePlanVerifier {
                     "Approval \(approvalID) must have exactly one attested action-artifact binding; found \(approvalActions.count)."
                 )
             }
-            let approvalArtifact = approvalActions[0].outputs[0]
+            let approvalArtifact = try await retainedArtifactBinding(
+                for: approvalActions[0].outputs[0],
+                runID: plan.runID
+            )
+            guard approvalArtifact.logicalID == "approval-\(approvalID)",
+                  approvalArtifact.path
+                    == ".xcircuite/runs/\(plan.runID)/approvals/\(approvalID).json" else {
+                throw XcircuiteCandidatePlanVerificationError.stalePlanVerification(
+                    "Approval \(approvalID) does not retain its exact action artifact binding."
+                )
+            }
             let retainedApproval: FlowApprovalRecord = try await decodeRetainedArtifact(
                 approvalArtifact,
                 as: FlowApprovalRecord.self
@@ -385,15 +393,19 @@ extension XcircuiteCandidatePlanVerifier {
 
     private func currentPlanVerificationReference(
         in ledger: FlowRunLedger,
-        for plan: XcircuiteCandidatePlan,
+        for plan: XcircuitePlanningCandidateDraft,
         candidatePlanReference: ArtifactReference
-    ) async throws -> ArtifactReference {
-        let retained = Set(ledger.artifacts + ledger.actions.flatMap(\.outputs))
-        var matchingReferences: Set<ArtifactReference> = []
-        for reference in retained where
-            reference.artifactID == XcircuitePlanningArtifactStore.planVerificationArtifactID {
+    ) async throws -> FlowArtifactBinding {
+        let retained = Set(
+            ledger.runManifest.artifacts
+                + ledger.artifacts
+                + ledger.stages.flatMap(\.artifacts)
+        )
+        var matchingBindings: Set<FlowArtifactBinding> = []
+        for binding in retained where
+            binding.logicalID == XcircuitePlanningArtifactStore.planVerificationArtifactID {
             let verification: XcircuitePlanVerification = try await decodeRetainedArtifact(
-                reference,
+                binding,
                 as: XcircuitePlanVerification.self
             )
             if verification.runID == plan.runID,
@@ -401,13 +413,15 @@ extension XcircuiteCandidatePlanVerifier {
                verification.problemID == plan.problemID,
                verification.candidatePlanRef == candidatePlanReference,
                verification.artifactRefs.contains(candidatePlanReference) {
-                matchingReferences.insert(reference)
+                matchingBindings.insert(binding)
             }
         }
         for action in ledger.actions.reversed() where
             action.actionKind == "planning.verify-candidate-plan" {
-            if let reference = action.outputs.first(where: matchingReferences.contains) {
-                return reference
+            if let binding = matchingBindings.first(where: {
+                action.outputs.contains($0.reference)
+            }) {
+                return binding
             }
         }
         throw XcircuiteCandidatePlanVerificationError.stalePlanVerification(
@@ -415,15 +429,14 @@ extension XcircuiteCandidatePlanVerifier {
         )
     }
 
-    func loadOrPersistActionDomainSnapshot(
+    func loadRequiredActionDomainSnapshot(
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
     ) async throws -> ActionDomainSnapshotContext {
         let resolved = try await XcircuiteActionDomainSnapshotResolver(
-            workspaceStore: workspaceStore,
-            artifactStore: artifactStore
-        ).loadDefaultOrPersist(
+            workspaceStore: workspaceStore
+        ).loadRequiredDefault(
             manifest: manifest,
             runID: runID,
             projectRoot: projectRoot
@@ -431,81 +444,65 @@ extension XcircuiteCandidatePlanVerifier {
         return ActionDomainSnapshotContext(snapshot: resolved.snapshot, reference: resolved.reference)
     }
 
-    func requiredCandidatePlanReference(
-        explicitPath: String?,
-        artifactID: String?,
+    func requiredCandidatePlanBinding(
+        explicitBinding: FlowArtifactBinding?,
         manifest: FlowRunManifest,
-        runID: String,
-        projectRoot: URL
-    ) throws -> ArtifactReference {
-        if let explicitPath {
-            let matches = manifest.artifacts.filter { $0.path == explicitPath }
-            guard matches.count <= 1 else {
+        runID: String
+    ) async throws -> FlowArtifactBinding {
+        if let explicitBinding {
+            let matches = manifest.artifacts.filter { $0 == explicitBinding }
+            guard matches.count == 1 else {
                 throw XcircuiteCandidatePlanVerificationError.invalidArtifactReference(
-                    path: explicitPath,
-                    reason: "multiple manifest artifacts reference the same explicit path."
+                    path: explicitBinding.availabilityDescription,
+                    reason: "the exact candidate plan binding is not uniquely retained by the run manifest."
                 )
             }
-            let reference = try matches.first ?? artifactBuilder.reference(
-                for: projectURL(for: explicitPath, projectRoot: projectRoot),
-                projectRoot: projectRoot,
-                artifactID: artifactID ?? XcircuitePlanningArtifactStore.candidatePlanArtifactID,
-                kind: .other,
-                format: .json
-            )
-            try validateCandidatePlanReference(
-                reference,
-                expectedArtifactID: artifactID,
-                runID: runID,
-                projectRoot: projectRoot
-            )
-            return reference
+            try await validateCandidatePlanBinding(explicitBinding)
+            return explicitBinding
         }
-        guard let artifactID else {
-            throw XcircuiteCandidatePlanVerificationError.missingCandidatePlanReference
+        let generatedBindings = XcircuitePlanningArtifactStore
+            .generatedCandidatePlanBindings(in: manifest)
+        guard generatedBindings.count <= 1 else {
+            throw XcircuiteCandidatePlanVerificationError.invalidArtifactReference(
+                path: XcircuitePlanningArtifactStore.generatedCandidatePlanDirectory,
+                reason: "multiple generated candidate plans are retained; provide an exact binding."
+            )
         }
-        let matches = manifest.artifacts.filter { $0.artifactID == artifactID }
+        let matches = generatedBindings.isEmpty
+            ? manifest.artifacts.filter {
+                $0.logicalID == XcircuitePlanningArtifactStore.candidatePlanArtifactID
+            }
+            : generatedBindings
         guard !matches.isEmpty else {
-            throw XcircuiteCandidatePlanVerificationError.artifactNotFound(runID: runID, artifactID: artifactID)
+            throw XcircuiteCandidatePlanVerificationError.artifactNotFound(
+                runID: runID,
+                artifactID: XcircuitePlanningArtifactStore.candidatePlanArtifactID
+            )
         }
         guard matches.count == 1 else {
             throw XcircuiteCandidatePlanVerificationError.invalidArtifactReference(
-                path: artifactID,
-                reason: "run manifest contains \(matches.count) artifacts with the same artifact ID."
+                path: XcircuitePlanningArtifactStore.candidatePlanArtifactID,
+                reason: "run manifest contains \(matches.count) default candidate plan bindings."
             )
         }
-        let reference = matches[0]
-        try validateCandidatePlanReference(
-            reference,
-            expectedArtifactID: artifactID,
-            runID: runID,
-            projectRoot: projectRoot
-        )
-        return reference
+        let binding = matches[0]
+        try await validateCandidatePlanBinding(binding)
+        return binding
     }
 
-    private func validateCandidatePlanReference(
-        _ reference: ArtifactReference,
-        expectedArtifactID: String?,
-        runID: String,
-        projectRoot: URL
-    ) throws {
-        if let expectedArtifactID, reference.artifactID != expectedArtifactID {
+    private func validateCandidatePlanBinding(
+        _ binding: FlowArtifactBinding
+    ) async throws {
+        guard binding.kind == .other, binding.format == .json else {
             throw XcircuiteCandidatePlanVerificationError.invalidArtifactReference(
-                path: reference.path,
-                reason: "artifactID does not match requested \(expectedArtifactID)."
-            )
-        }
-        guard reference.kind == .other, reference.format == .json else {
-            throw XcircuiteCandidatePlanVerificationError.invalidArtifactReference(
-                path: reference.path,
+                path: binding.availabilityDescription,
                 reason: "candidate plans must be JSON artifacts."
             )
         }
-        let integrity = artifactVerifier.verify(reference, relativeTo: projectRoot)
+        let integrity = await workspaceStore.verifyArtifact(binding)
         guard integrity.isVerified else {
             throw XcircuiteCandidatePlanVerificationError.artifactIntegrityFailed(
-                path: reference.path,
+                path: binding.availabilityDescription,
                 status: integrity.flowVerificationStatus,
                 message: integrity.diagnosticMessage
             )

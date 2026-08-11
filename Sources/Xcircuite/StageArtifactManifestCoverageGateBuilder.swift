@@ -10,7 +10,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
 
     func drcGate(
         manifestURL: URL?,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL,
         expectedProducer: ProducerIdentity
     ) -> FlowGateResult {
@@ -47,7 +47,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
 
     func lvsGate(
         manifestURL: URL?,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL,
         expectedProducer: ProducerIdentity
     ) -> FlowGateResult {
@@ -143,7 +143,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
 
     func pexGate(
         manifestURL: URL,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL
     ) -> FlowGateResult {
         foundationManifestGate(
@@ -161,8 +161,8 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
                 .map { record in
                     ManifestOutputRecord(
                         id: record.id.rawValue,
-                        kind: record.locator.kind.rawValue,
-                        path: record.locator.location.value,
+                        kind: record.descriptor.kind.rawValue,
+                        path: record.relativePath.stringValue,
                         byteCount: record.reference.flatMap { Int64(exactly: $0.byteCount) },
                         sha256: record.reference?.digest.hexadecimalValue
                     )
@@ -173,7 +173,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
     private func foundationManifestGate(
         gateID: String,
         manifestURL: URL?,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL,
         decodeOutputs: (Data) throws -> [ManifestOutputRecord]
     ) -> FlowGateResult {
@@ -293,7 +293,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
     private func currentLVSSchemaDiagnostics(
         manifest: LVSArtifactManifest,
         manifestURL: URL,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL
     ) -> [FlowDiagnostic] {
         var diagnostics: [FlowDiagnostic] = []
@@ -329,7 +329,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
     private func lvsRequiredOutputDiagnostics(
         manifest: LVSArtifactManifest,
         manifestURL: URL,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL
     ) -> [FlowDiagnostic] {
         let requirements: [(id: String, kind: LVSArtifactRecord.Kind, flowArtifactID: String?)] = [
@@ -410,7 +410,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
     private func lvsSummaryLineageDiagnostics(
         manifest: LVSArtifactManifest,
         manifestURL: URL,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL
     ) -> [FlowDiagnostic] {
         let summaryArtifacts = artifacts.filter { $0.artifactID == "lvs-summary" }
@@ -497,7 +497,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
     private func lvsOptionalArtifactLineageDiagnostics(
         manifest: LVSArtifactManifest,
         manifestURL: URL,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL
     ) -> [FlowDiagnostic] {
         let manifestOutputs = manifest.outputs.filter { output in
@@ -562,7 +562,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
     }
 
     private func optionalRunLineageDiagnostics(
-        artifact: ArtifactReference,
+        artifact: FlowArtifactBinding,
         expectedRunScope: String?
     ) -> [FlowDiagnostic] {
         guard let artifactRunScope = runScope(for: artifact) else {
@@ -580,8 +580,8 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
         return []
     }
 
-    private func runScope(for artifact: ArtifactReference) -> String? {
-        let components = artifact.locator.location.value.split(separator: "/")
+    private func runScope(for artifact: FlowArtifactBinding) -> String? {
+        let components = artifact.path.split(separator: "/")
         guard components.count >= 3,
               String(components[0]) == XcircuiteWorkspaceLayout.directoryName,
               components[1] == "runs" else {
@@ -601,9 +601,9 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
     private func requiredLVSLineageArtifacts(
         manifest: LVSArtifactManifest,
         manifestURL: URL,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL
-    ) -> [ArtifactReference] {
+    ) -> [FlowArtifactBinding] {
         ["report", "manifest", "lvs-correspondence"].compactMap { id in
             guard let output = manifest.outputs.first(where: { $0.id == id }) else {
                 return nil
@@ -620,9 +620,9 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
     private func indexedArtifact(
         for output: LVSArtifactRecord,
         manifestURL: URL,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         projectRoot: URL
-    ) -> ArtifactReference? {
+    ) -> FlowArtifactBinding? {
         let record = ManifestOutputRecord(
             id: output.id,
             kind: output.kind.rawValue,
@@ -641,7 +641,7 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
     }
 
     private func containedArtifactURL(
-        for artifact: ArtifactReference,
+        for artifact: FlowArtifactBinding,
         projectRoot: URL
     ) -> URL? {
         let url = artifact.path.hasPrefix("/")

@@ -1,4 +1,5 @@
 import Foundation
+import CircuiteFoundation
 import DesignFlowKernel
 
 public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
@@ -20,11 +21,11 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
         try validateInputs(report: report, policy: policy)
 
         let normalizedPolicy = normalize(policy)
-        let projectRoot = workspaceStore.projectRoot
+        let artifactValidation = await validateArtifacts(report: report, policy: normalizedPolicy)
         let failures = collectFailures(
             report: report,
             policy: normalizedPolicy,
-            projectRoot: projectRoot
+            artifactFailures: artifactValidation.failures
         )
         let status: XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Status = failures
             .contains { $0.severity == .error } ? .failed : .passed
@@ -33,7 +34,7 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
             policy: normalizedPolicy,
             status: status,
             failures: failures,
-            projectRoot: projectRoot,
+            integrityFailureCount: artifactValidation.integrityFailureCount,
             policyArtifact: nil,
             validationArtifact: nil
         )
@@ -56,10 +57,11 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
             path: policyPath
         )
 
+        let artifactValidation = await validateArtifacts(report: report, policy: normalizedPolicy)
         let failures = collectFailures(
             report: report,
             policy: normalizedPolicy,
-            projectRoot: projectRoot
+            artifactFailures: artifactValidation.failures
         )
         let status: XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Status = failures
             .contains { $0.severity == .error } ? .failed : .passed
@@ -68,7 +70,7 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
             policy: normalizedPolicy,
             status: status,
             failures: failures,
-            projectRoot: projectRoot,
+            integrityFailureCount: artifactValidation.integrityFailureCount,
             policyArtifact: policyArtifact,
             validationArtifact: nil
         )
@@ -137,7 +139,7 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
     private func collectFailures(
         report: XcircuiteGeneratedLayoutSignoffCorpusReport,
         policy: XcircuiteGeneratedLayoutSignoffCorpusValidationPolicy,
-        projectRoot: URL
+        artifactFailures: [XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Failure]
     ) -> [XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Failure] {
         var failures: [XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Failure] = []
         if policy.requireReportPassed && report.status != .passed {
@@ -236,13 +238,7 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
             )
         }
         failures.append(contentsOf: oracleReadinessFailures(report: report, policy: policy))
-        failures.append(
-            contentsOf: artifactFailures(
-                report: report,
-                policy: policy,
-                projectRoot: projectRoot
-            )
-        )
+        failures.append(contentsOf: artifactFailures)
         return failures.sorted(by: failureSortOrder)
     }
 
@@ -336,12 +332,12 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
         return failures
     }
 
-    private func artifactFailures(
+    private func validateArtifacts(
         report: XcircuiteGeneratedLayoutSignoffCorpusReport,
-        policy: XcircuiteGeneratedLayoutSignoffCorpusValidationPolicy,
-        projectRoot: URL
-    ) -> [XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Failure] {
+        policy: XcircuiteGeneratedLayoutSignoffCorpusValidationPolicy
+    ) async -> ArtifactValidation {
         var failures: [XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Failure] = []
+        var integrityFailureCount = 0
         for artifact in uniqueArtifacts(report) {
             if policy.requireArtifactHashes && artifact.digest.hexadecimalValue.isEmpty {
                 failures.append(
@@ -365,7 +361,10 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
                     )
                 )
             }
-            let integrity = LocalArtifactVerifier().verify(artifact, relativeTo: projectRoot)
+            let integrity = await workspaceStore.verifyArtifact(artifact)
+            if !integrity.isVerified {
+                integrityFailureCount += 1
+            }
             if policy.requireArtifactIntegrityPassed, !integrity.isVerified {
                 failures.append(
                     failure(
@@ -378,7 +377,10 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
                 )
             }
         }
-        return failures
+        return ArtifactValidation(
+            failures: failures,
+            integrityFailureCount: integrityFailureCount
+        )
     }
 
     private func makeResult(
@@ -386,18 +388,15 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
         policy: XcircuiteGeneratedLayoutSignoffCorpusValidationPolicy,
         status: XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Status,
         failures: [XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Failure],
-        projectRoot: URL,
-        policyArtifact: ArtifactReference?,
-        validationArtifact: ArtifactReference?
+        integrityFailureCount: Int,
+        policyArtifact: FlowArtifactBinding?,
+        validationArtifact: FlowArtifactBinding?
     ) -> XcircuiteGeneratedLayoutSignoffCorpusValidationResult {
         let artifacts = uniqueArtifacts(report)
         let sourceArtifactCount = sourceArtifactRefCount(report)
         let signoffArtifactCount = signoffArtifactRefCount(report)
         let missingHashCount = artifacts.filter { $0.digest.hexadecimalValue.isEmpty }.count
         let missingByteCount = artifacts.filter { $0.byteCount == 0 }.count
-        let integrityFailureCount = artifacts.filter {
-            !LocalArtifactVerifier().verify($0, relativeTo: projectRoot).isVerified
-        }.count
         let observedStageFamilies = observedStageFamilies(report)
         let readyOracleEvidenceStats = readyOracleEvidenceStats(report: report, policy: policy)
         let acceptedReadinessCaseCount = report.caseResults.filter { caseResult in
@@ -547,7 +546,7 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
 
     private func uniqueArtifacts(
         _ report: XcircuiteGeneratedLayoutSignoffCorpusReport
-    ) -> [ArtifactReference] {
+    ) -> [FlowArtifactBinding] {
         uniqueArtifactRefs(report.caseResults.flatMap { caseResult in
             caseResult.sourceArtifactRefs + caseResult.signoffArtifactRefs
         })
@@ -566,18 +565,18 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
     }
 
     private func uniqueArtifactRefs(
-        _ artifactRefs: [ArtifactReference]
-    ) -> [ArtifactReference] {
+        _ artifactRefs: [FlowArtifactBinding]
+    ) -> [FlowArtifactBinding] {
         var seen: Set<String> = []
-        var artifacts: [ArtifactReference] = []
+        var artifacts: [FlowArtifactBinding] = []
         for artifact in artifactRefs {
             guard isRetainedSignoffArtifact(artifact) else {
                 continue
             }
             let key = [
-                artifact.locator.role.rawValue,
+                artifact.role.rawValue,
                 artifact.artifactID,
-                artifact.path,
+                artifact.availabilityDescription,
             ].joined(separator: "|")
             if !seen.contains(key) {
                 seen.insert(key)
@@ -588,7 +587,7 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
     }
 
     private func isRetainedSignoffArtifact(
-        _ artifact: ArtifactReference
+        _ artifact: FlowArtifactBinding
     ) -> Bool {
         let artifactID = artifact.artifactID
         return [
@@ -630,16 +629,16 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
     }
 
     private func artifactSortOrder(
-        _ left: ArtifactReference,
-        _ right: ArtifactReference
+        _ left: FlowArtifactBinding,
+        _ right: FlowArtifactBinding
     ) -> Bool {
         if left.artifactID != right.artifactID {
             return left.artifactID < right.artifactID
         }
-        if left.locator.role != right.locator.role {
-            return left.locator.role.rawValue < right.locator.role.rawValue
+        if left.role != right.role {
+            return left.role.rawValue < right.role.rawValue
         }
-        return left.path < right.path
+        return left.availabilityDescription < right.availabilityDescription
     }
 
     private func failureSortOrder(
@@ -702,5 +701,9 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusValidator: Sendable {
         var refWithoutHashCount: Int
         var refWithoutByteCount: Int
     }
+
+    private struct ArtifactValidation: Sendable {
+        var failures: [XcircuiteGeneratedLayoutSignoffCorpusValidationResult.Failure]
+        var integrityFailureCount: Int
+    }
 }
-import CircuiteFoundation

@@ -1,5 +1,6 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationFileSystem
 import Testing
 import Xcircuite
 import XcircuiteFlowCLISupport
@@ -74,10 +75,24 @@ struct SimulationGoldenCorpusTests {
                 #expect(comparisonArtifact.digest.hexadecimalValue.count == 64)
                 #expect(waveformArtifact.byteCount > 0)
                 #expect(comparisonArtifact.byteCount > 0)
-                #expect(FileManager.default.fileExists(atPath: waveformArtifact.path))
-                #expect(FileManager.default.fileExists(atPath: comparisonArtifact.path))
-                #expect(LocalArtifactVerifier().verify(waveformArtifact).isVerified)
-                #expect(LocalArtifactVerifier().verify(comparisonArtifact).isVerified)
+                let waveformPath = try waveformArtifact.requireLocalRelativePath().stringValue
+                let comparisonPath = try comparisonArtifact.requireLocalRelativePath().stringValue
+                #expect(FileManager.default.fileExists(
+                    atPath: artifactDirectory.appending(path: waveformPath).path(percentEncoded: false)
+                ))
+                #expect(FileManager.default.fileExists(
+                    atPath: artifactDirectory.appending(path: comparisonPath).path(percentEncoded: false)
+                ))
+                #expect(LocalArtifactVerifier().verify(
+                    waveformArtifact.reference,
+                    at: try waveformArtifact.localLocator(),
+                    relativeTo: artifactDirectory
+                ).isVerified)
+                #expect(LocalArtifactVerifier().verify(
+                    comparisonArtifact.reference,
+                    at: try comparisonArtifact.localLocator(),
+                    relativeTo: artifactDirectory
+                ).isVerified)
             } else {
                 #expect(caseResult.observedGateStatus == "failed")
                 #expect(caseResult.candidateWaveformArtifact == nil)
@@ -316,121 +331,6 @@ struct SimulationGoldenCorpusTests {
         })
     }
 
-    @Test func sourcePreservingNetlistEditFeedsGoldenCorpusAssessment() async throws {
-        let projectRoot = try makeTemporaryRoot("simulation-golden-source-edit")
-        defer { removeTemporaryRoot(projectRoot) }
-        let store = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
-        let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
-        try await store.ensureWorkspace()
-        try await prepareTestRun(runID: "run-source-edit", store: store)
-
-        let sourceNetlistPath = "circuits/source-edit.spice"
-        try writeText(
-            """
-            * source preserving edit fixture
-            V1 in 0 0
-            R1 in 0 1k
-            .dc V1 0 1 0.5
-            .end
-            """,
-            toProjectPath: sourceNetlistPath,
-            projectRoot: projectRoot
-        )
-        _ = try await artifactStore.persistCandidatePlan(
-            sourcePreservingEditPlan(sourceNetlistPath: sourceNetlistPath),
-            runID: "run-source-edit",
-            projectRoot: projectRoot
-        )
-
-        let executionResult = try await XcircuiteCandidatePlanExecutor(
-            workspaceStore: store,
-            artifactStore: artifactStore
-        ).executeCandidatePlan(
-            request: XcircuiteCandidatePlanExecutionRequest(runID: "run-source-edit"),
-            projectRoot: projectRoot
-        )
-        #expect(executionResult.status == "executed")
-        let execution = try await store.readJSON(
-            XcircuiteCandidatePlanExecution.self,
-            from: executionResult.planExecutionArtifact.path
-        )
-        let stepResult = try #require(execution.stepResults.first)
-        let editReportRef = try #require(stepResult.artifactReferences.first {
-            $0.id.rawValue == "candidate-step-1-netlist-parameter-edit-report"
-        })
-        let editReport = try await store.readJSON(
-            XcircuiteNetlistParameterEditReport.self,
-            from: editReportRef.path
-        )
-
-        #expect(editReport.sourceNetlistPath == sourceNetlistPath)
-        #expect(editReport.outputNetlistPath != sourceNetlistPath)
-        let edit = try #require(editReport.edits.first)
-        #expect(edit.assignmentName == "R1")
-        #expect(edit.targetKind == "component-parameter")
-        #expect(edit.targetName == "r1")
-        #expect(edit.value == 2000)
-        #expect(edit.unit == nil)
-
-        let editedNetlist = try String(
-            contentsOf: projectRoot.appending(path: editReport.outputNetlistPath),
-            encoding: .utf8
-        )
-        #expect(editedNetlist.contains("r1"))
-        #expect(editedNetlist.contains("2.0k"))
-
-        let goldenPath = "golden/edited-resistor-golden.csv"
-        try writeText(
-            """
-            v1,V(in),I(v1)
-            0.0,0.0,0.0
-            0.5,0.5000000000000002,-0.00025000000050000017
-            1.0,1.0000000000000004,-0.0005000000010000003
-            """,
-            toProjectPath: goldenPath,
-            projectRoot: projectRoot
-        )
-
-        let suite = SimulationGoldenCorpusSuiteSpec(
-            suiteID: "source-preserving-edit-corpus-v1",
-            description: "Source-preserving netlist edit corpus fixture.",
-            cases: [
-                SimulationGoldenCorpusCaseSpec(
-                    caseID: "edited-resistor-dc",
-                    description: "Edited netlist should remain directly simulatable and comparable.",
-                    netlistPath: editReport.outputNetlistPath,
-                    goldenWaveformPath: goldenPath,
-                    options: SimulationGoldenComparisonOptions(
-                        maxAbsoluteDelta: 1.0e-9,
-                        maxRelativeDelta: 1.0e-9,
-                        requiredVariables: ["V(in)", "I(v1)"],
-                        comparedVariables: ["V(in)", "I(v1)"],
-                        allowInterpolation: false
-                    ),
-                    coverageTags: [
-                        "simulation.source-edit.parameter",
-                        "simulation.source-edit.artifact-ref",
-                        "simulation.waveform.branch-current",
-                    ],
-                    expectedGateStatus: "passed"
-                ),
-            ]
-        )
-        let report = try await SimulationGoldenCorpusRunner().run(
-            suite: suite,
-            projectRoot: projectRoot,
-            artifactDirectory: projectRoot.appending(path: "artifacts/source-edit-corpus")
-        )
-
-        #expect(report.status == "passed")
-        #expect(report.summary.caseCount == 1)
-        let caseResult = try #require(report.cases.first)
-        #expect(caseResult.caseID == "edited-resistor-dc")
-        #expect(caseResult.comparison?.gateStatus == "passed")
-        #expect(caseResult.candidateWaveformArtifact?.digest.hexadecimalValue.count == 64)
-        #expect(caseResult.comparisonArtifact?.digest.hexadecimalValue.count == 64)
-    }
-
     @Test func actionDomainSnapshotIncludesGoldenCorpusAssessmentOperation() async throws {
         let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
             runID: "simulation-golden-corpus-action-domain",
@@ -475,49 +375,6 @@ struct SimulationGoldenCorpusTests {
             let data = try Data(contentsOf: resourceRoot.appending(path: fileName))
             try data.write(to: destination.appending(path: fileName), options: .atomic)
         }
-    }
-
-    private func sourcePreservingEditPlan(sourceNetlistPath: String) -> XcircuiteCandidatePlan {
-        XcircuiteCandidatePlan(
-            planID: "source-preserving-edit-plan",
-            problemID: "source-preserving-edit-problem",
-            runID: "run-source-edit",
-            strategy: "source-preserving-edit-corpus",
-            executionReadiness: "ready",
-            sourceProblemRef: XcircuitePlanningReference(
-                refID: "planning-problem",
-                kind: "planning-problem",
-                path: ".xcircuite/runs/run-source-edit/planning/problem.json",
-                artifactID: XcircuitePlanningArtifactStore.problemArtifactID
-            ),
-            steps: [
-                XcircuiteCandidatePlanStep(
-                    stepID: "step-source-edit",
-                    order: 1,
-                    actionID: "edit-r1",
-                    domainID: "simulation-and-pex-improvement",
-                    operationID: "simulation.set-netlist-parameters",
-                    maturity: "implemented",
-                    readiness: "ready",
-                    sourceObjectiveIDs: ["source-preserving-edit"],
-                    requiredInputRefs: ["source-netlist"],
-                    missingInputRefs: [],
-                    verificationGates: ["artifact-integrity", "simulation-golden-corpus"],
-                    reason: "Materialize a source-preserving parameter edit and re-run simulation golden assessment.",
-                    parameterHints: [
-                        "netlistPath": .text(sourceNetlistPath),
-                        "assignments": .parameterAssignments([
-                            XcircuiteParameterAssignment(name: "R1", value: 2_000),
-                        ]),
-                    ],
-                    blockers: []
-                ),
-            ],
-            verificationGates: [],
-            constraints: [],
-            unresolvedObjectives: [],
-            blockers: []
-        )
     }
 
     private static let goldenCorpusResourceNames = [

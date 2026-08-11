@@ -5,9 +5,44 @@ import ToolQualification
 @testable import Xcircuite
 
 enum QualifiedToolFixtures {
+    private struct ArtifactFixture: Sendable, Hashable {
+        let binding: FlowArtifactBinding
+        let data: Data
+    }
+
     private struct EvidenceFixture: Sendable {
         let evidence: ToolEvidence
-        let data: Data
+        let artifact: ArtifactFixture
+    }
+
+    private enum FixtureError: Error, LocalizedError {
+        case duplicateAvailability(String)
+        case evidenceBindingMismatch(String)
+        case localAvailabilityRequired(String)
+        case materializedIdentityMismatch(String)
+        case temporaryArtifactCleanupFailed(path: String, primary: String?, cleanup: String)
+        case temporaryArtifactConstructionFailed
+
+        var errorDescription: String? {
+            switch self {
+            case .duplicateAvailability(let path):
+                "Qualified tool fixtures produced conflicting artifacts at '\(path)'."
+            case .evidenceBindingMismatch(let evidenceID):
+                "Qualification evidence '\(evidenceID)' does not reference its exact retained binding."
+            case .localAvailabilityRequired(let logicalID):
+                "Qualified tool fixture '\(logicalID)' requires local artifact availability."
+            case .materializedIdentityMismatch(let logicalID):
+                "Materialized qualified tool fixture '\(logicalID)' does not match its content identity."
+            case .temporaryArtifactCleanupFailed(let path, let primary, let cleanup):
+                if let primary {
+                    "Temporary artifact cleanup failed at '\(path)' after '\(primary)': \(cleanup)"
+                } else {
+                    "Temporary artifact cleanup failed at '\(path)': \(cleanup)"
+                }
+            case .temporaryArtifactConstructionFailed:
+                "Temporary artifact construction completed without a binding or an error."
+            }
+        }
     }
 
     private static let checkedAt = Date(timeIntervalSince1970: 1_784_000_000)
@@ -103,14 +138,19 @@ enum QualifiedToolFixtures {
             reading: XcircuiteWorkspaceStore(projectRoot: projectRoot),
             issuedAt: checkedAt
         )
-        let recordURL = projectRoot.appending(
-            path: qualificationRecordPath(for: descriptor.toolID)
+        let recordData = try record.canonicalData()
+        let recordArtifact = try artifactFixture(
+            logicalID: "\(descriptor.toolID)-qualification-record",
+            relativePath: qualificationRecordPath(for: descriptor.toolID),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .evidence,
+                format: .json
+            ),
+            data: recordData,
+            producer: record.issuer
         )
-        try FileManager.default.createDirectory(
-            at: recordURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try record.canonicalData().write(to: recordURL, options: .atomic)
+        try materializeArtifacts([recordArtifact], in: projectRoot)
         return record
     }
 
@@ -118,23 +158,23 @@ enum QualifiedToolFixtures {
         for descriptor: ToolDescriptor,
         level: ToolQualificationLevel,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let record = try await qualificationRecord(
             for: descriptor,
             level: level,
             projectRoot: projectRoot
         )
-        let relativePath = qualificationRecordPath(for: descriptor.toolID)
-        return try LocalArtifactReferencer().reference(
-            ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: relativePath),
+        return try artifactFixture(
+            logicalID: "\(descriptor.toolID)-qualification-record",
+            relativePath: qualificationRecordPath(for: descriptor.toolID),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .evidence,
                 format: .json
             ),
-            relativeTo: projectRoot,
+            data: record.canonicalData(),
             producer: record.issuer
-        )
+        ).binding
     }
 
     private static func qualificationRecordPath(for toolID: String) -> String {
@@ -228,33 +268,16 @@ enum QualifiedToolFixtures {
                 level: descriptor.trustProfile.level,
                 toolID: descriptor.toolID
             ) + [try healthFixture(toolID: descriptor.toolID)]
-            for fixture in fixtures {
-                let url = try fixture.evidence.artifact?.locator.location.resolvedFileURL(
-                    relativeTo: projectRoot
-                )
-                guard let url else {
-                    preconditionFailure("Qualified evidence fixture must retain an artifact.")
-                }
-                try FileManager.default.createDirectory(
-                    at: url.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try fixture.data.write(to: url, options: .atomic)
-            }
+            var artifacts = fixtures.map(\.artifact)
             let issuer = try qualificationIssuer(toolID: descriptor.toolID)
             for name in ["input", "output", "primary-output", "oracle-output", "health-output"] {
-                let reference = try supportingArtifact(
+                artifacts.append(try supportingArtifact(
                     toolID: descriptor.toolID,
                     name: name,
                     producer: issuer
-                )
-                let url = try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
-                try FileManager.default.createDirectory(
-                    at: url.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                try Data("\(descriptor.toolID):\(name)".utf8).write(to: url, options: .atomic)
+                ))
             }
+            try materializeArtifacts(artifacts, in: projectRoot)
         }
     }
 
@@ -303,12 +326,12 @@ enum QualifiedToolFixtures {
                 toolID: toolID,
                 name: "input",
                 producer: issuer
-            )],
+            ).binding.reference],
             outputArtifacts: [try supportingArtifact(
                 toolID: toolID,
                 name: "output",
                 producer: issuer
-            )],
+            ).binding.reference],
             checkedAt: checkedAt
         )
         return try evidenceFixture(
@@ -332,8 +355,12 @@ enum QualifiedToolFixtures {
                 toolID: toolID,
                 name: "input",
                 producer: issuer
-            )],
-            outputArtifacts: [try supportingArtifact(toolID: toolID, name: "output", producer: issuer)],
+            ).binding.reference],
+            outputArtifacts: [try supportingArtifact(
+                toolID: toolID,
+                name: "output",
+                producer: issuer
+            ).binding.reference],
             cases: [ToolQualificationCaseOutcome(
                 caseID: "fixture-case",
                 coverageTags: ["fixture"],
@@ -376,17 +403,17 @@ enum QualifiedToolFixtures {
                 toolID: toolID,
                 name: "input",
                 producer: issuer
-            )],
+            ).binding.reference],
             primaryOutputArtifacts: [try supportingArtifact(
                 toolID: toolID,
                 name: "primary-output",
                 producer: issuer
-            )],
+            ).binding.reference],
             oracleOutputArtifacts: [try supportingArtifact(
                 toolID: toolID,
                 name: "oracle-output",
                 producer: issuer
-            )],
+            ).binding.reference],
             cases: [ToolOracleCaseComparison(
                 caseID: "fixture-case",
                 primary: outcome,
@@ -420,12 +447,12 @@ enum QualifiedToolFixtures {
                 toolID: toolID,
                 name: "input",
                 producer: issuer
-            )],
+            ).binding.reference],
             outputArtifacts: [try supportingArtifact(
                 toolID: toolID,
                 name: "health-output",
                 producer: issuer
-            )],
+            ).binding.reference],
             checkedAt: checkedAt
         )
         return try evidenceFixture(
@@ -450,14 +477,18 @@ enum QualifiedToolFixtures {
             data: data,
             producer: issuer
         )
+        let evidence = ToolEvidence(
+            evidenceID: evidenceID,
+            kind: kind,
+            artifact: artifact.binding.reference,
+            checkedAt: checkedAt
+        )
+        guard evidence.artifact == artifact.binding.reference else {
+            throw FixtureError.evidenceBindingMismatch(evidenceID)
+        }
         return EvidenceFixture(
-            evidence: ToolEvidence(
-                evidenceID: evidenceID,
-                kind: kind,
-                artifact: artifact,
-                checkedAt: checkedAt
-            ),
-            data: data
+            evidence: evidence,
+            artifact: artifact
         )
     }
 
@@ -466,19 +497,16 @@ enum QualifiedToolFixtures {
         kind: ToolEvidenceKind,
         data: Data,
         producer: ProducerIdentity
-    ) throws -> ArtifactReference {
-        ArtifactReference(
-            id: try ArtifactID(rawValue: "\(toolID)-\(kind.rawValue)-evidence"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: "qualification/test-fixtures/\(toolID)-\(kind.rawValue).json"
-                ),
+    ) throws -> ArtifactFixture {
+        try artifactFixture(
+            logicalID: "\(toolID)-\(kind.rawValue)-evidence",
+            relativePath: "qualification/test-fixtures/\(toolID)-\(kind.rawValue).json",
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .evidence,
                 format: .json
             ),
-            digest: try SHA256ContentDigester().digest(data: data),
-            byteCount: UInt64(data.count),
+            data: data,
             producer: producer
         )
     }
@@ -487,21 +515,180 @@ enum QualifiedToolFixtures {
         toolID: String,
         name: String,
         producer: ProducerIdentity
-    ) throws -> ArtifactReference {
+    ) throws -> ArtifactFixture {
         let data = Data("\(toolID):\(name)".utf8)
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: "\(toolID)-\(name)"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: "qualification/test-fixtures/\(toolID)-\(name).json"
-                ),
+        return try artifactFixture(
+            logicalID: "\(toolID)-\(name)",
+            relativePath: "qualification/test-fixtures/\(toolID)-\(name).json",
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .evidence,
                 format: .json
             ),
-            digest: try SHA256ContentDigester().digest(data: data),
-            byteCount: UInt64(data.count),
+            data: data,
             producer: producer
+        )
+    }
+
+    private static func artifactFixture(
+        logicalID: String,
+        relativePath: String,
+        descriptor: ArtifactDescriptor,
+        data: Data,
+        producer: ProducerIdentity?
+    ) throws -> ArtifactFixture {
+        let temporaryRoot = FileManager.default.temporaryDirectory.appending(
+            path: "QualifiedToolFixtures-\(UUID().uuidString)",
+            directoryHint: .isDirectory
+        )
+        let temporaryURL = temporaryRoot.appending(path: "artifact")
+        var binding: FlowArtifactBinding?
+        var primaryError: (any Error)?
+        do {
+            try FileManager.default.createDirectory(
+                at: temporaryRoot,
+                withIntermediateDirectories: true
+            )
+            try data.write(to: temporaryURL, options: .atomic)
+            let fingerprint = try LocalFileFingerprinter().fingerprint(fileAt: temporaryURL)
+            let reference = try ArtifactReference(
+                digest: fingerprint.digest,
+                byteCount: fingerprint.byteCount,
+                descriptor: descriptor
+            )
+            binding = try FlowArtifactBinding(
+                logicalID: logicalID,
+                reference: reference,
+                availability: .local(
+                    artifactID: reference.id,
+                    rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID,
+                    relativePath: try artifactRelativePath(relativePath)
+                ),
+                producer: producer
+            )
+        } catch {
+            primaryError = error
+        }
+
+        var cleanupError: (any Error)?
+        if FileManager.default.fileExists(atPath: temporaryRoot.path(percentEncoded: false)) {
+            do {
+                try FileManager.default.removeItem(at: temporaryRoot)
+            } catch {
+                cleanupError = error
+            }
+        }
+        if let cleanupError {
+            throw FixtureError.temporaryArtifactCleanupFailed(
+                path: temporaryRoot.path(percentEncoded: false),
+                primary: primaryError.map { String(describing: $0) },
+                cleanup: String(describing: cleanupError)
+            )
+        }
+        if let primaryError {
+            throw primaryError
+        }
+        guard let binding else {
+            throw FixtureError.temporaryArtifactConstructionFailed
+        }
+        return ArtifactFixture(binding: binding, data: data)
+    }
+
+    private static func materializeArtifacts(
+        _ artifacts: [ArtifactFixture],
+        in projectRoot: URL
+    ) throws {
+        guard !artifacts.isEmpty else {
+            return
+        }
+        let normalizedRoot = projectRoot.standardizedFileURL
+        let layout = XcircuiteWorkspaceLayout(projectRoot: normalizedRoot)
+        try FileManager.default.createDirectory(
+            at: layout.workspaceURL,
+            withIntermediateDirectories: true
+        )
+
+        var artifactsByPath: [ArtifactRelativePath: ArtifactFixture] = [:]
+        for artifact in artifacts {
+            guard case .local(_, let rootID, let relativePath) = artifact.binding.availability,
+                  rootID == XcircuiteWorkspaceStore.workspaceArtifactRootID else {
+                throw FixtureError.localAvailabilityRequired(artifact.binding.logicalID)
+            }
+            if let existing = artifactsByPath[relativePath], existing != artifact {
+                throw FixtureError.duplicateAvailability(relativePath.stringValue)
+            }
+            artifactsByPath[relativePath] = artifact
+        }
+
+        let lockURL = layout.workspaceURL.appending(path: ".workspace.lock")
+        try XcircuiteWorkspaceFileLock.withExclusiveLock(at: lockURL) {
+            let coordinator = XcircuiteWorkspaceTransactionCoordinator(
+                projectRoot: normalizedRoot,
+                workspaceRoot: layout.workspaceURL,
+                fileManager: .default
+            )
+            try coordinator.recoverPendingTransactions()
+
+            var manifest: XcircuiteProjectManifest
+            if FileManager.default.fileExists(atPath: layout.manifestURL.path(percentEncoded: false)) {
+                manifest = try JSONDecoder().decode(
+                    XcircuiteProjectManifest.self,
+                    from: Data(contentsOf: layout.manifestURL, options: [.mappedIfSafe])
+                )
+            } else {
+                let displayName = normalizedRoot.lastPathComponent.isEmpty
+                    ? "Untitled"
+                    : normalizedRoot.lastPathComponent
+                manifest = XcircuiteProjectManifest.makeDefault(displayName: displayName)
+            }
+
+            for (relativePath, artifact) in artifactsByPath {
+                manifest.files.removeAll { existing in
+                    guard case .local(_, let rootID, let existingPath) = existing.availability else {
+                        return false
+                    }
+                    return rootID == XcircuiteWorkspaceStore.workspaceArtifactRootID
+                        && existingPath == relativePath
+                }
+                manifest.files.append(artifact.binding)
+            }
+            manifest.files.sort {
+                ($0.path, $0.logicalID, $0.reference.id.description)
+                    < ($1.path, $1.logicalID, $1.reference.id.description)
+            }
+            try manifest.validate()
+
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            var operations = artifactsByPath
+                .map { relativePath, artifact in
+                    XcircuiteWorkspaceTransaction.Operation(
+                        projectRelativePath: relativePath.stringValue,
+                        content: artifact.data
+                    )
+                }
+                .sorted { $0.projectRelativePath < $1.projectRelativePath }
+            operations.append(XcircuiteWorkspaceTransaction.Operation(
+                projectRelativePath: ".xcircuite/\(XcircuiteWorkspaceLayout.manifestFileName)",
+                content: try encoder.encode(manifest)
+            ))
+            try coordinator.commit(operations, fault: nil)
+        }
+
+        for (relativePath, artifact) in artifactsByPath {
+            let url = try layout.url(forProjectRelativePath: relativePath.stringValue)
+            let fingerprint = try LocalFileFingerprinter().fingerprint(fileAt: url)
+            guard fingerprint.digest == artifact.binding.reference.digest,
+                  fingerprint.byteCount == artifact.binding.reference.byteCount else {
+                throw FixtureError.materializedIdentityMismatch(artifact.binding.logicalID)
+            }
+        }
+    }
+
+    private static func artifactRelativePath(_ path: String) throws -> ArtifactRelativePath {
+        try XcircuiteWorkspaceLayout.validateProjectRelativePath(path)
+        return try ArtifactRelativePath(
+            segments: path.split(separator: "/").map(String.init)
         )
     }
 

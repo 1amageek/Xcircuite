@@ -16,14 +16,15 @@ import ToolQualification
 struct ElectricalSignoffFlowStageExecutorTests {
     @Test("maps completed per-axis envelopes to passed flow gates", .timeLimit(.minutes(1)))
     func mapsCompletedEnvelopes() async throws {
-        let request = try makeRequest(runID: "electrical-flow-run")
+        let runID = "electrical-flow-run"
+        let (store, context) = try await makeContext(runID: runID)
+        let request = try await makeRequest(runID: runID, store: store)
         let executor = ElectricalSignoffFlowStageExecutor(
             stageID: "electrical-signoff",
             request: request,
             axes: [.erc, .esd],
             engine: StubElectricalSignoffEngine()
         )
-        let (store, context) = try await makeContext(runID: request.runID)
         let result = try await executor.execute(
             stage: FlowStageDefinition(stageID: "electrical-signoff", displayName: "Electrical signoff"),
             context: context
@@ -36,23 +37,37 @@ struct ElectricalSignoffFlowStageExecutorTests {
             result.artifacts.first { $0.artifactID == "electrical-signoff-run-result" }
         )
         #expect(runResultReference.digest.hexadecimalValue.count == 64)
-        let persistedRunResult = try JSONDecoder().decode(
+        try await expectVerifiedLocalBinding(
+            runResultReference,
+            expectedPath: ".xcircuite/runs/\(runID)/stages/electrical-signoff/electrical-signoff/run-result.json",
+            store: store
+        )
+        let persistedRunResult = try await store.readJSON(
             ElectricalSignoffRunResult.self,
-            from: try await store.read(from: runResultReference.path)
+            from: runResultReference
         )
         #expect(persistedRunResult.evidence.provenance.inputs.count == 3)
+        #expect(runResultReference.producer == persistedRunResult.provenance.producer)
+        let evidenceBindings = result.artifacts.filter {
+            $0.logicalID.hasPrefix("stub-electrical-")
+        }
+        #expect(evidenceBindings.count == 2)
+        #expect(evidenceBindings.allSatisfy {
+            $0.producer == persistedRunResult.provenance.producer
+        })
     }
 
     @Test("failed electrical axes retain a typed repair plan artifact", .timeLimit(.minutes(1)))
     func failedAxisPersistsRepairPlan() async throws {
-        let request = try makeRequest(runID: "electrical-repair-plan-run")
+        let runID = "electrical-repair-plan-run"
+        let (store, context) = try await makeContext(runID: runID)
+        let request = try await makeRequest(runID: runID, store: store)
         let executor = ElectricalSignoffFlowStageExecutor(
             stageID: "electrical-signoff",
             request: request,
             axes: [.erc],
             engine: RepairCandidateElectricalSignoffEngine()
         )
-        let (store, context) = try await makeContext(runID: request.runID)
         let result = try await executor.execute(
             stage: FlowStageDefinition(stageID: "electrical-signoff", displayName: "Electrical signoff"),
             context: context
@@ -60,9 +75,14 @@ struct ElectricalSignoffFlowStageExecutorTests {
 
         #expect(result.status == FlowStageStatus.failed)
         let reference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-repair-plan" })
-        let plan = try JSONDecoder().decode(
+        try await expectVerifiedLocalBinding(
+            reference,
+            expectedPath: ".xcircuite/runs/\(runID)/stages/electrical-signoff/electrical-signoff/repair-plan.json",
+            store: store
+        )
+        let plan = try await store.readJSON(
             ElectricalSignoffRepairPlan.self,
-            from: try await store.read(from: reference.path)
+            from: reference
         )
         #expect(plan.candidates.count == 1)
         #expect(plan.candidates.first?.axis == .erc)
@@ -73,7 +93,9 @@ struct ElectricalSignoffFlowStageExecutorTests {
     func corpusStagePersistsRawObservations() async throws {
         let root = URL(filePath: NSTemporaryDirectory()).appending(path: "electrical-qualification-flow-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let request = try makeRequest(runID: "electrical-qualification-flow-run")
+        let runID = "electrical-qualification-flow-run"
+        let (store, context) = try await makeContext(root: root, runID: runID)
+        let request = try await makeRequest(runID: runID, store: store)
         let specification = ElectricalSignoffCorpusSpec(
             corpusID: "electrical-flow-corpus",
             corpusVersion: "1",
@@ -87,7 +109,6 @@ struct ElectricalSignoffFlowStageExecutorTests {
             )]
         )
         try JSONEncoder().encode(specification).write(to: root.appending(path: "qualification.json"))
-        let (store, context) = try await makeContext(root: root, runID: request.runID)
         let executor = ElectricalSignoffCorpusFlowStageExecutor(
             requestInput: .path("qualification.json"),
             runner: ElectricalSignoffCorpusRunner(engine: StubElectricalSignoffEngine())
@@ -103,18 +124,26 @@ struct ElectricalSignoffFlowStageExecutorTests {
         let inputManifestReference = try #require(result.artifacts.first {
             $0.artifactID == "electrical-signoff-input-manifest"
         })
-        let inputManifest = try JSONDecoder().decode(
+        try await expectVerifiedLocalBinding(inputManifestReference, store: store)
+        let inputManifest = try await store.readJSON(
             ElectricalSignoffInputArtifactManifest.self,
-            from: try await store.read(from: inputManifestReference.path)
+            from: inputManifestReference
         )
         try inputManifest.validate()
         #expect(inputManifest.inputArtifacts.count == 1)
+        let specificationBinding = try #require(inputManifest.inputArtifacts.first)
+        try await expectVerifiedLocalBinding(
+            specificationBinding,
+            expectedPath: "qualification.json",
+            store: store
+        )
         let reportReference = try #require(result.artifacts.first {
             $0.artifactID == "electrical-signoff-corpus-report"
         })
-        let report = try JSONDecoder().decode(
+        try await expectVerifiedLocalBinding(reportReference, store: store)
+        let report = try await store.readJSON(
             ElectricalSignoffCorpusReport.self,
-            from: try await store.read(from: reportReference.path)
+            from: reportReference
         )
         #expect(report.passed)
         #expect(report.observationMaturity == .corpusObserved)
@@ -124,7 +153,9 @@ struct ElectricalSignoffFlowStageExecutorTests {
     func corpusStageRetainsOracleArtifact() async throws {
         let root = URL(filePath: NSTemporaryDirectory()).appending(path: "electrical-qualification-oracle-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let request = try makeRequest(runID: "electrical-qualification-oracle-run")
+        let runID = "electrical-qualification-oracle-run"
+        let (store, context) = try await makeContext(root: root, runID: runID)
+        let request = try await makeRequest(runID: runID, store: store)
         let caseID = "clean-erc-oracle"
         let specification = ElectricalSignoffCorpusSpec(
             corpusID: "electrical-oracle-corpus",
@@ -157,7 +188,6 @@ struct ElectricalSignoffFlowStageExecutorTests {
         )
         try JSONEncoder().encode(specification).write(to: root.appending(path: "qualification.json"))
         try JSONEncoder().encode(oracleSet).write(to: root.appending(path: "oracle.json"))
-        let (store, context) = try await makeContext(root: root, runID: request.runID)
         let executor = ElectricalSignoffCorpusFlowStageExecutor(
             requestInput: .path("qualification.json"),
             oracleInput: .path("oracle.json"),
@@ -175,18 +205,28 @@ struct ElectricalSignoffFlowStageExecutorTests {
         let inputManifestReference = try #require(result.artifacts.first {
             $0.artifactID == "electrical-signoff-input-manifest"
         })
-        let inputManifest = try JSONDecoder().decode(
+        try await expectVerifiedLocalBinding(inputManifestReference, store: store)
+        let inputManifest = try await store.readJSON(
             ElectricalSignoffInputArtifactManifest.self,
-            from: try await store.read(from: inputManifestReference.path)
+            from: inputManifestReference
         )
         try inputManifest.validate()
         #expect(inputManifest.inputArtifacts.count == 2)
+        let inputPaths = try Set(inputManifest.inputArtifacts.map {
+            try $0.requireLocalRelativePath().stringValue
+        })
+        #expect(inputPaths == Set(["qualification.json", "oracle.json"]))
         let oracleReference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-oracle-observations" })
         #expect(oracleReference.digest.hexadecimalValue.count == 64)
+        try await expectVerifiedLocalBinding(
+            oracleReference,
+            expectedPath: "oracle.json",
+            store: store
+        )
         let reportReference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-corpus-report" })
-        let report = try JSONDecoder().decode(
+        let report = try await store.readJSON(
             ElectricalSignoffCorpusReport.self,
-            from: try await store.read(from: reportReference.path)
+            from: reportReference
         )
         #expect(report.observationMaturity == .oracleCorrelated)
     }
@@ -196,7 +236,8 @@ struct ElectricalSignoffFlowStageExecutorTests {
         let root = URL(filePath: NSTemporaryDirectory()).appending(path: "electrical-qualification-external-oracle-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let runID = "electrical-qualification-external-oracle-run"
-        let request = try makeRequest(runID: runID)
+        let (store, context) = try await makeContext(root: root, runID: runID)
+        let request = try await makeRequest(runID: runID, store: store)
         let caseID = "clean-erc-external-oracle"
         let specification = ElectricalSignoffCorpusSpec(
             corpusID: "electrical-external-oracle-corpus",
@@ -231,7 +272,6 @@ struct ElectricalSignoffFlowStageExecutorTests {
         let sourceOracleURL = root.appending(path: "external-oracle-source.json")
         try JSONEncoder().encode(specification).write(to: specURL)
         try JSONEncoder().encode(oracleSet).write(to: sourceOracleURL)
-        let (store, context) = try await makeContext(root: root, runID: runID)
         let configuration = ElectricalSignoffOracleProcessConfiguration(
             executablePath: "/bin/sh",
             arguments: [
@@ -257,16 +297,18 @@ struct ElectricalSignoffFlowStageExecutorTests {
         #expect(result.artifacts.contains { $0.artifactID == "electrical-signoff-oracle-stdout" })
         #expect(result.artifacts.contains { $0.artifactID == "electrical-signoff-oracle-stderr" })
         let executionReference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-oracle-execution" })
-        let execution = try JSONDecoder().decode(
+        try await expectVerifiedLocalBinding(executionReference, store: store)
+        let execution = try await store.readJSON(
             ElectricalSignoffOracleProcessExecution.self,
-            from: try await store.read(from: executionReference.path)
+            from: executionReference
         )
         #expect(execution.status == "completed")
         #expect(execution.exitCode == 0)
         #expect(execution.arguments.contains { $0.contains("oracle-complete") })
 
         let oracleReference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-oracle-observations" })
-        #expect(try await store.read(from: oracleReference.path).isEmpty == false)
+        try await expectVerifiedLocalBinding(oracleReference, store: store)
+        #expect(try await store.loadArtifactContent(for: oracleReference).isEmpty == false)
         #expect(result.artifacts.contains { $0 == executionReference })
         #expect(result.artifacts.contains { $0 == oracleReference })
     }
@@ -276,7 +318,8 @@ struct ElectricalSignoffFlowStageExecutorTests {
         let root = URL(filePath: NSTemporaryDirectory()).appending(path: "electrical-qualification-external-oracle-failure-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let runID = "electrical-qualification-external-oracle-failure-run"
-        let request = try makeRequest(runID: runID)
+        let (store, context) = try await makeContext(root: root, runID: runID)
+        let request = try await makeRequest(runID: runID, store: store)
         let specification = ElectricalSignoffCorpusSpec(
             corpusID: "electrical-external-oracle-failure-corpus",
             corpusVersion: "1",
@@ -291,7 +334,6 @@ struct ElectricalSignoffFlowStageExecutorTests {
             )]
         )
         try JSONEncoder().encode(specification).write(to: root.appending(path: "qualification.json"))
-        let (store, context) = try await makeContext(root: root, runID: runID)
         let configuration = ElectricalSignoffOracleProcessConfiguration(
             executablePath: "/bin/sh",
             arguments: [
@@ -316,9 +358,10 @@ struct ElectricalSignoffFlowStageExecutorTests {
         #expect(result.artifacts.contains { $0.artifactID == "electrical-signoff-oracle-stdout" })
         #expect(result.artifacts.contains { $0.artifactID == "electrical-signoff-oracle-stderr" })
         let executionReference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-oracle-execution" })
-        let execution = try JSONDecoder().decode(
+        try await expectVerifiedLocalBinding(executionReference, store: store)
+        let execution = try await store.readJSON(
             ElectricalSignoffOracleProcessExecution.self,
-            from: try await store.read(from: executionReference.path)
+            from: executionReference
         )
         #expect(execution.status == "failed")
         #expect(execution.exitCode == 7)
@@ -329,7 +372,8 @@ struct ElectricalSignoffFlowStageExecutorTests {
         let root = URL(filePath: NSTemporaryDirectory()).appending(path: "electrical-corpus-boundary-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let runID = "electrical-corpus-boundary-run"
-        let request = try makeRequest(runID: runID)
+        let (store, context) = try await makeContext(root: root, runID: runID)
+        let request = try await makeRequest(runID: runID, store: store)
         let specification = ElectricalSignoffCorpusSpec(
             corpusID: "electrical-boundary-corpus",
             corpusVersion: "1",
@@ -343,7 +387,6 @@ struct ElectricalSignoffFlowStageExecutorTests {
             )]
         )
         try JSONEncoder().encode(specification).write(to: root.appending(path: "corpus.json"))
-        let (_, context) = try await makeContext(root: root, runID: runID)
         let result = try await ElectricalSignoffCorpusFlowStageExecutor(
             requestInput: .path("corpus.json"),
             runner: ElectricalSignoffCorpusRunner(engine: StubElectricalSignoffEngine())
@@ -376,10 +419,6 @@ struct ElectricalSignoffFlowStageExecutorTests {
     ) async throws -> (store: XcircuiteWorkspaceStore, context: FlowExecutionContext) {
         let root = URL(filePath: NSTemporaryDirectory()).appending(path: "electrical-flow-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let fixture = Data("source".utf8)
-        for path in ["design.json", "layout.json", "pdk.json"] {
-            try fixture.write(to: root.appending(path: path), options: .atomic)
-        }
         return try await makeContext(root: root, runID: runID)
     }
 
@@ -387,6 +426,13 @@ struct ElectricalSignoffFlowStageExecutorTests {
         root: URL,
         runID: String
     ) async throws -> (store: XcircuiteWorkspaceStore, context: FlowExecutionContext) {
+        let fixture = Data("source".utf8)
+        for path in ["design.json", "layout.json", "pdk.json"] {
+            let url = root.appending(path: path)
+            if !FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
+                try fixture.write(to: url, options: .atomic)
+            }
+        }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         _ = try await prepareTestRun(runID: runID, store: store)
         let manifest = try await store.loadManifest()
@@ -400,44 +446,76 @@ struct ElectricalSignoffFlowStageExecutorTests {
         return (store, context)
     }
 
-    private func makeRequest(runID: String) throws -> ElectricalSignoffRequest {
-        let inputData = Data("source".utf8)
-        let reference = try makeFoundationArtifactReference(
-            id: "electrical-input",
-            path: "design.json",
+    private func makeRequest(
+        runID: String,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> ElectricalSignoffRequest {
+        let designBinding = try await store.makeArtifactBinding(
+            forProjectRelativePath: "design.json",
+            logicalID: "electrical-input",
             role: .input,
             kind: .netlist,
-            format: .json,
-            data: inputData
+            format: .json
         )
-        let layoutReference = try makeFoundationArtifactReference(
-            id: "electrical-layout",
-            path: "layout.json",
+        let layoutBinding = try await store.makeArtifactBinding(
+            forProjectRelativePath: "layout.json",
+            logicalID: "electrical-layout",
             role: .input,
             kind: .layout,
-            format: .json,
-            data: inputData
+            format: .json
         )
-        let pdkReference = try makeFoundationArtifactReference(
-            id: "electrical-pdk",
-            path: "pdk.json",
+        let pdkBinding = try await store.makeArtifactBinding(
+            forProjectRelativePath: "pdk.json",
+            logicalID: "electrical-pdk",
             role: .input,
             kind: .technology,
-            format: .json,
-            data: inputData
+            format: .json
         )
         return ElectricalSignoffRequest(
             runID: runID,
-            inputs: [reference],
-            design: LogicDesignReference(artifact: reference, topDesignName: "top", designDigest: "design"),
-            physicalDesign: PhysicalDesignReference(layoutArtifact: layoutReference, topCell: "top", layoutDigest: "layout"),
+            inputBindings: try [designBinding, layoutBinding, pdkBinding].map {
+                try ElectricalArtifactBinding(
+                    logicalID: $0.logicalID,
+                    reference: $0.reference,
+                    availability: $0.availability
+                )
+            },
+            design: LogicDesignReference(
+                artifact: designBinding.reference,
+                topDesignName: "top",
+                designDigest: "design"
+            ),
+            physicalDesign: PhysicalDesignReference(
+                layoutArtifact: try PhysicalDesignArtifactBinding(
+                    logicalID: layoutBinding.logicalID,
+                    reference: layoutBinding.reference,
+                    availability: layoutBinding.availability
+                ),
+                topCell: "top",
+                layoutDigest: "layout"
+            ),
             pdk: PDKReference(
-                manifest: pdkReference,
+                manifest: pdkBinding.reference,
+                manifestLocator: try pdkBinding.localLocator(),
                 processID: "fixture",
                 version: "1",
-                digest: pdkReference.digest.hexadecimalValue
+                digest: pdkBinding.reference.digest.hexadecimalValue
             )
         )
+    }
+
+    private func expectVerifiedLocalBinding(
+        _ binding: FlowArtifactBinding,
+        expectedPath: String? = nil,
+        store: XcircuiteWorkspaceStore
+    ) async throws {
+        #expect(binding.availability.artifactID == binding.reference.id)
+        #expect(try binding.requireLocalRootID() == store.artifactRootID)
+        if let expectedPath {
+            #expect(try binding.requireLocalRelativePath().stringValue == expectedPath)
+        }
+        let integrity = try await store.verify(binding)
+        #expect(integrity.isVerified)
     }
 
     private func makeOracleObservation(
@@ -445,17 +523,19 @@ struct ElectricalSignoffFlowStageExecutorTests {
         toolVersion: String,
         request: ElectricalSignoffRequest
     ) throws -> ElectricalSignoffOracleObservation {
-        let inputArtifact = try #require(request.inputs.first)
-        let evidenceArtifact = request.physicalDesign.layoutArtifact
+        let inputBinding = try #require(request.inputBindings.first)
+        let evidenceBinding = try request.requireBinding(
+            for: request.physicalDesign.layoutArtifact.reference
+        )
         return ElectricalSignoffOracleObservation(
             oracleID: oracleID,
             toolVersion: toolVersion,
             pdkDigest: request.pdk.digest,
             status: .completed,
             violationCount: 0,
-            inputArtifacts: [inputArtifact],
-            artifacts: [evidenceArtifact],
-            evidenceArtifact: evidenceArtifact
+            inputBindings: [inputBinding],
+            artifactBindings: [evidenceBinding],
+            evidenceBinding: evidenceBinding
         )
     }
 
@@ -480,20 +560,19 @@ private struct StubElectricalSignoffEngine: ElectricalSignoffExecuting {
             )
             let artifact = try makeStubElectricalArtifact(
                 request: request,
-                axis: axis,
-                producer: metadata.producer
+                axis: axis
             )
-            let result = ElectricalSignoffResult(
+            let result = try ElectricalSignoffResult(
                 schemaVersion: 1,
                 runID: request.runID,
                 status: .completed,
-                artifacts: [artifact],
+                artifactBindings: [artifact],
                 provenance: metadata,
                 payload: payload
             )
             return (axis, result)
         })
-        return ElectricalSignoffRunResult(
+        return try ElectricalSignoffRunResult(
             runID: request.runID,
             status: .completed,
             axisResults: results,
@@ -534,19 +613,18 @@ private struct RepairCandidateElectricalSignoffEngine: ElectricalSignoffExecutin
             )
             let artifact = try makeStubElectricalArtifact(
                 request: request,
-                axis: axis,
-                producer: metadata.producer
+                axis: axis
             )
-            return (axis, ElectricalSignoffResult(
+            return (axis, try ElectricalSignoffResult(
                 schemaVersion: 1,
                 runID: request.runID,
                 status: .completed,
-                artifacts: [artifact],
+                artifactBindings: [artifact],
                 provenance: metadata,
                 payload: payload
             ))
         })
-        return ElectricalSignoffRunResult(
+        return try ElectricalSignoffRunResult(
             runID: request.runID,
             status: .completed,
             axisResults: results,
@@ -578,7 +656,7 @@ private func makeCompletedPayload(
             pdkDigest: request.pdk.digest,
             parasiticDigest: request.parasitics?.digest.hexadecimalValue,
             topCell: request.physicalDesign.topCell,
-            inputArtifactIDs: request.executionInputArtifacts.map(\.id.rawValue).sorted()
+            inputArtifactIDs: request.executionInputArtifacts.map(\.id.description).sorted()
         ),
         analysisCoverage: .init(
             expectedEntityIDs: [coverageEntityID],
@@ -589,43 +667,23 @@ private func makeCompletedPayload(
 
 private func makeStubElectricalArtifact(
     request: ElectricalSignoffRequest,
-    axis: ElectricalSignoffAnalysisAxis,
-    producer: ProducerIdentity
-) throws -> ArtifactReference {
-    try makeFoundationArtifactReference(
-        id: "stub-electrical-\(axis.rawValue)-evidence",
-        path: request.physicalDesign.layoutArtifact.path,
-        role: .output,
-        kind: .report,
-        format: .json,
-        data: Data("source".utf8),
-        producer: producer
+    axis: ElectricalSignoffAnalysisAxis
+) throws -> ElectricalArtifactBinding {
+    let sourceBinding = try request.requireBinding(
+        for: request.physicalDesign.layoutArtifact.reference
     )
-}
-
-private func makeFoundationArtifactReference(
-    id: String,
-    path: String,
-    role: ArtifactRole,
-    kind: ArtifactKind,
-    format: ArtifactFormat,
-    data: Data,
-    producer: ProducerIdentity? = nil
-) throws -> ArtifactReference {
-    ArtifactReference(
-        id: try ArtifactID(rawValue: id),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: role,
-            kind: kind,
-            format: format
-        ),
-        digest: try ContentDigest(
-            algorithm: .sha256,
-            hexadecimalValue: try SHA256ContentDigester().digest(data: data).hexadecimalValue
-        ),
-        byteCount: UInt64(data.count),
-        producer: producer
+    let reference = ArtifactReference(
+        id: sourceBinding.reference.id,
+        descriptor: ArtifactDescriptor(
+            role: .output,
+            kind: .report,
+            format: .json
+        )
+    )
+    return try ElectricalArtifactBinding(
+        logicalID: "stub-electrical-\(axis.rawValue)-evidence",
+        reference: reference,
+        availability: sourceBinding.availability
     )
 }
 

@@ -11,7 +11,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             generatedAt: "2026-06-28T00:00:00Z"
         )
 
-        #expect(report.schemaVersion == 3)
+        #expect(report.schemaVersion == 4)
         #expect(report.reportID == "xcircuite-platform-capability-readiness")
         #expect(report.actionDomainRunID == "capability-run")
         #expect(report.summary.domainCount >= 5)
@@ -56,6 +56,12 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(agentLoop.status == .failed)
         #expect(agentLoop.requiredOperations.present.contains("simulation.export-metric-report"))
         #expect(agentLoop.requiredArtifacts.present.contains("simulation-metric-report"))
+        #expect(report.summary.verifiedAgentLoopLineageCount == 0)
+        #expect(report.agentLoopLineages.isEmpty)
+        #expect(agentLoop.diagnostics.contains {
+            $0.code == "agent-loop-lineage-missing"
+                && $0.nextActions.contains("audit-agent-loop-lineage")
+        })
 
         let humanReview = try #require(report.milestones.first { $0.milestoneID == "human-review-audit" })
         #expect(humanReview.status == .failed)
@@ -888,8 +894,8 @@ struct XcircuitePlatformCapabilityReadinessTests {
         ),
         "xci-candidate-plan-verification-contract": (
             "Xcircuite-Package",
-            "XcircuiteCandidatePlanVerifierTests/verifyCandidatePlanCLIWritesPlanVerificationAndActionRecord()",
-            "XcircuiteTests/XcircuiteCandidatePlanVerifierTests/verifyCandidatePlanCLIWritesPlanVerificationAndActionRecord()"
+            "XcircuiteFlowCLICandidateVerificationTests/requiresDispatchRequest()",
+            "XcircuiteTests/XcircuiteFlowCLICandidateVerificationTests/requiresDispatchRequest()"
         ),
         "xci-risk-approval-review-contract": (
             "Xcircuite-Package",
@@ -913,8 +919,8 @@ struct XcircuitePlatformCapabilityReadinessTests {
         ),
         "xci-numeric-repair-loop-feedback": (
             "Xcircuite-Package",
-            "XcircuiteNumericRepairLoopRunnerTests/numericRepairLoopCLIExecutesRejectedFeedbackLoopUntilSimulationMetricPasses()",
-            "XcircuiteTests/XcircuiteNumericRepairLoopRunnerTests/numericRepairLoopCLIExecutesRejectedFeedbackLoopUntilSimulationMetricPasses()"
+            "XcircuiteDatabaseNumericRepairCandidateExecutorTests/terminalizesChildRunForMissingExactTarget()",
+            "XcircuiteTests/XcircuiteDatabaseNumericRepairCandidateExecutorTests/terminalizesChildRunForMissingExactTarget()"
         ),
     ]
 

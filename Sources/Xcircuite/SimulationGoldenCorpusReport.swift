@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import DesignFlowKernel
 
 public struct SimulationGoldenCorpusReport: Codable, Sendable, Hashable {
     public struct Summary: Codable, Sendable, Hashable {
@@ -28,8 +29,8 @@ public struct SimulationGoldenCorpusReport: Codable, Sendable, Hashable {
         public var analysisLabel: String?
         public var coverageTags: [String]
         public var comparison: SimulationGoldenComparisonReport?
-        public var candidateWaveformArtifact: ArtifactReference?
-        public var comparisonArtifact: ArtifactReference?
+        public var candidateWaveformArtifact: FlowArtifactBinding?
+        public var comparisonArtifact: FlowArtifactBinding?
         public var diagnostics: [String]
 
         public init(
@@ -40,8 +41,8 @@ public struct SimulationGoldenCorpusReport: Codable, Sendable, Hashable {
             analysisLabel: String?,
             coverageTags: [String],
             comparison: SimulationGoldenComparisonReport?,
-            candidateWaveformArtifact: ArtifactReference?,
-            comparisonArtifact: ArtifactReference?,
+            candidateWaveformArtifact: FlowArtifactBinding?,
+            comparisonArtifact: FlowArtifactBinding?,
             diagnostics: [String]
         ) {
             self.caseID = caseID

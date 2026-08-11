@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import DesignDatabaseCore
 import DesignFlowKernel
 import Foundation
 import Testing
@@ -7,6 +8,86 @@ import XcircuiteFlowCLISupport
 
 @Suite("xcircuite-flow agent loop", .timeLimit(.minutes(2)))
 struct XcircuiteAgentLoopCLITests {
+    @Test func inspectDatabaseMountsReturnsCanonicalSecretFreeProjection() async throws {
+        let root = try makeTemporaryRoot("inspect-database-mounts")
+        defer { removeTemporaryRoot(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let mount = try XcircuiteDesignDatabaseMount(
+            mountID: XcircuiteDatabaseMountID(rawValue: "target"),
+            alias: XcircuiteDatabaseMountAlias(rawValue: "design"),
+            providerProfileID: XcircuiteDatabaseProviderProfileID(
+                rawValue: "managed-local"
+            ),
+            availabilityReference: XcircuiteDesignDatabaseAvailabilityReference(
+                namespace: "workspace",
+                segments: ["databases", "target"]
+            ),
+            expectedDatabaseID: try DesignDatabaseID(high: 900, low: 1),
+            requestedAuthorization: DesignDatabaseAuthorizationGrantSet([
+                .read,
+                .proposeCandidate,
+            ]),
+            requiredFeatureCapabilities: [],
+            necessity: .required,
+            cachePolicy: .providerOnly
+        )
+        _ = try await store.upsertDatabaseMount(mount)
+
+        let output = try await XcircuiteFlowCLICommand.run(arguments: [
+            "inspect-database-mounts",
+            "--project-root",
+            root.path(percentEncoded: false),
+            "--pretty",
+        ])
+        let inspection = try JSONDecoder().decode(
+            XcircuiteDatabaseMountInspection.self,
+            from: Data(output.utf8)
+        )
+
+        #expect(
+            inspection.schemaVersion
+                == XcircuiteDatabaseMountInspection.currentSchemaVersion
+        )
+        #expect(
+            inspection.projectManifestSchemaVersion
+                == XcircuiteProjectManifest.currentSchemaVersion
+        )
+        #expect(inspection.mounts == [mount])
+        #expect(inspection.projectIdentity.displayName == root.lastPathComponent)
+
+        var object = try #require(
+            JSONSerialization.jsonObject(with: Data(output.utf8))
+                as? [String: Any]
+        )
+        object["schemaVersion"] = 2
+        let unsupported = try JSONSerialization.data(withJSONObject: object)
+        #expect(throws: DecodingError.self) {
+            _ = try JSONDecoder().decode(
+                XcircuiteDatabaseMountInspection.self,
+                from: unsupported
+            )
+        }
+    }
+
+    @Test func inspectDatabaseMountsRejectsAnUninitializedWorkspace() async throws {
+        let root = try makeTemporaryRoot("inspect-database-mounts-missing")
+        defer { removeTemporaryRoot(root) }
+
+        do {
+            _ = try await XcircuiteFlowCLICommand.run(arguments: [
+                "inspect-database-mounts",
+                "--project-root",
+                root.path(percentEncoded: false),
+            ])
+            Issue.record("An uninitialized workspace was inspected as valid.")
+        } catch XcircuiteFlowCLIError.readFailed(let reason) {
+            #expect(reason.contains("canonical project manifest"))
+        } catch {
+            Issue.record("Unexpected mount inspection error: \(error)")
+        }
+    }
+
     @Test func evaluateRunGuardReportsMissingEvidence() async throws {
         let root = try makeTemporaryRoot("missing-evidence")
         defer { removeTemporaryRoot(root) }
@@ -74,13 +155,17 @@ struct XcircuiteAgentLoopCLITests {
         let result = try JSONDecoder().decode(FlowRunCrossArtifactEvaluationResult.self, from: data)
 
         #expect(result.evaluation.status == .accepted)
-        let evaluationArtifact = try #require(result.artifactReferences.first)
-        #expect(evaluationArtifact.id.rawValue == "cross-artifact-evaluation")
-        #expect(evaluationArtifact.locator.location.value.hasPrefix(
+        let evaluationReference = try #require(result.artifactReferences.first)
+        let ledger = try await store.loadRunLedger(runID: runID)
+        let evaluationArtifact = try #require(ledger.artifacts.first {
+            $0.logicalID == "cross-artifact-evaluation"
+                && $0.reference == evaluationReference
+        })
+        #expect(evaluationArtifact.path.hasPrefix(
             ".xcircuite/runs/\(runID)/reports/cross-artifact-evaluation-sha256-"
         ))
-        #expect(evaluationArtifact.locator.location.value.hasSuffix(".json"))
-        #expect(fileExists(evaluationArtifact.locator.location.value, in: root))
+        #expect(evaluationArtifact.path.hasSuffix(".json"))
+        #expect(fileExists(evaluationArtifact.path, in: root))
         let retainedContent = try await store.loadArtifactContent(for: evaluationArtifact)
         let retainedEvaluation = try JSONDecoder().decode(
             FlowCrossArtifactEvaluation.self,
@@ -124,16 +209,16 @@ struct XcircuiteAgentLoopCLITests {
             withIntermediateDirectories: true
         )
         try Data(#"{"status":"accepted"}"#.utf8).write(to: summaryURL, options: .atomic)
-        let reference = try await store.makeArtifactReference(
+        let binding = try await store.makeArtifactBinding(
             forProjectRelativePath: summaryPath,
-            artifactID: "simulation-summary",
+            logicalID: "simulation-summary",
             kind: .report,
-            format: .json,
+            format: .json
         )
         let envelope = FlowArtifactEnvelope(
             artifactID: "simulation-summary",
             role: "simulation-summary",
-            reference: reference,
+            binding: binding,
             evaluationResult: FlowEvaluationResult(
                 evaluationID: "simulation-evaluation",
                 specID: "opamp-spec",

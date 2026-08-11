@@ -51,6 +51,13 @@ struct EndToEndDesignFlowTests {
             name: "e2e-top.sv",
             root: root
         )
+        let sourceBinding = try inputBinding(
+            path: "e2e-top.sv",
+            artifactID: "e2e-top-source",
+            kind: .rtl,
+            format: .systemVerilog,
+            root: root
+        )
 
         let logicDocument = LogicDesignDocument(
             topDesignName: "e2e_top",
@@ -66,9 +73,10 @@ struct EndToEndDesignFlowTests {
             ],
             nodes: [LogicNode(id: "and0", kind: .and, inputs: ["a", "b"], outputs: ["y"])]
         )
-        let logicDesignReference = try writeJSON(
+        let logicDesignBinding = try writeJSON(
             logicDocument,
             name: "logic-design.json",
+            artifactID: "e2e-logic-design",
             root: root,
             kind: .netlist
         )
@@ -87,43 +95,49 @@ struct EndToEndDesignFlowTests {
                 expected: try LogicVector(string: "1")
             )]
         )
-        let stimulusReference = try writeJSON(
+        let stimulusBinding = try writeJSON(
             stimulus,
             name: "stimulus.json",
+            artifactID: "e2e-stimulus",
             root: root,
             kind: .testPattern
         )
         try await writeSTAInputs(to: root)
         try await writeStandardLayoutTechnology(root: root)
         let lvsExtraction = try writeStandardLVSExtractionArtifacts(to: root)
-        let pdkReference = try writeJSON(
+        let pdkBinding = try writeJSON(
             ["processID": "fixture-process", "version": "1"],
             name: "pdk.json",
+            artifactID: "e2e-pdk",
             root: root,
             kind: .technology
         )
-        let storedConstraintsReference = try await XcircuiteWorkspaceStore(projectRoot: root).makeArtifactReference(
+        let constraintsBinding = try await workspaceStore.makeArtifactBinding(
             forProjectRelativePath: "constraints.sdc",
-            artifactID: "e2e-constraints",
+            logicalID: "e2e-constraints",
+            role: .input,
             kind: .constraint,
-            format: .sdc,
+            format: .sdc
         )
-        let constraintsReference = storedConstraintsReference
+        let logicDesignDomainBinding = try PhysicalDesignArtifactBinding(flowBinding: logicDesignBinding)
+        let constraintsDomainBinding = try PhysicalDesignArtifactBinding(flowBinding: constraintsBinding)
+        let pdkDomainBinding = try PhysicalDesignArtifactBinding(flowBinding: pdkBinding)
         let physicalRequest = PhysicalDesignRequest(
             runID: runID,
-            inputs: [logicDesignReference, constraintsReference, pdkReference],
+            inputBindings: [logicDesignDomainBinding, constraintsDomainBinding, pdkDomainBinding],
             design: LogicIR.LogicDesignReference(
-                artifact: logicDesignReference,
+                artifact: logicDesignBinding.reference,
                 topDesignName: "e2e_top",
-                designDigest: logicDesignReference.digest.hexadecimalValue
+                designDigest: logicDesignBinding.reference.digest.hexadecimalValue
             ),
-            constraints: constraintsReference,
+            constraints: constraintsDomainBinding,
             requestedModeIDs: ["functional"],
             pdk: PDKReference(
-                manifest: pdkReference,
+                manifest: pdkBinding.reference,
+                manifestLocator: try pdkBinding.localLocator(),
                 processID: "fixture-process",
                 version: "1",
-                digest: pdkReference.digest.hexadecimalValue
+                digest: pdkBinding.reference.digest.hexadecimalValue
             ),
             stage: .floorplan,
             initialSnapshot: PhysicalDesignSnapshot(
@@ -131,21 +145,65 @@ struct EndToEndDesignFlowTests {
                 cells: [PhysicalDesignSnapshot.Cell(id: "U1", master: "AND2_X1")]
             )
         )
-        let physicalRequestPath = try writeJSON(
+        let physicalRequestBinding = try writeJSON(
             physicalRequest,
             name: "physical-design-request.json",
+            artifactID: "e2e-physical-design-request",
             root: root,
-            kind: .other
-        ).locator.location.value
+            kind: .request
+        )
 
         try await writeText(layoutCommandRequest(), name: "layout-command-request.json", root: root)
         try await writeText(matchingNetlist(), name: "schematic.spice", root: root)
 
+        let staDesignBinding = try inputBinding(
+            path: "sta-design.json",
+            artifactID: "e2e-sta-design",
+            kind: .netlist,
+            format: .json,
+            root: root
+        )
+        let timingLibraryBinding = try inputBinding(
+            path: "library.lib",
+            artifactID: "e2e-timing-library",
+            kind: .timingLibrary,
+            format: .liberty,
+            root: root
+        )
+        let technologyBinding = try inputBinding(
+            path: "tech/process.json",
+            artifactID: "e2e-layout-technology",
+            kind: .technology,
+            format: .json,
+            root: root
+        )
+        let extractionProfileBinding = try inputBinding(
+            path: lvsExtraction.profilePath,
+            artifactID: "e2e-lvs-extraction-profile",
+            kind: .technology,
+            format: .json,
+            root: root
+        )
+        let extractionDeckBinding = try inputBinding(
+            path: lvsExtraction.deckPath,
+            artifactID: "e2e-lvs-extraction-deck",
+            kind: .ruleDeck,
+            format: .unknown,
+            root: root
+        )
+        let schematicBinding = try inputBinding(
+            path: "schematic.spice",
+            artifactID: "e2e-schematic-netlist",
+            kind: .netlist,
+            format: .spice,
+            root: root
+        )
+
         let staInputs = TimingSTAFlowInputs(
-            design: .path("sta-design.json"),
-            libraries: [.path("library.lib")],
-            constraints: .path("constraints.sdc"),
-            pdkManifest: .path("pdk.json"),
+            design: .artifact(staDesignBinding),
+            libraries: [.artifact(timingLibraryBinding)],
+            constraints: .artifact(constraintsBinding),
+            pdkManifest: .artifact(pdkBinding),
             parasitics: .stageArtifact(.init(
                 stageID: "signoff.pex",
                 kind: .parasitics,
@@ -155,7 +213,7 @@ struct EndToEndDesignFlowTests {
             topDesignName: "top",
             processID: "fixture-process",
             pdkVersion: "1",
-            pdkDigest: pdkReference.digest.hexadecimalValue,
+            pdkDigest: pdkBinding.reference.digest.hexadecimalValue,
             modeIDs: ["functional"],
             cornerIDs: ["typical"],
             analysisKinds: [.setup],
@@ -164,7 +222,7 @@ struct EndToEndDesignFlowTests {
         let reviewManifestPath = "runs/\(runID)/physical-design/floorplan/run-manifest.json"
         let executors: [any FlowStageExecutor] = [
             LogicElaborationFlowStageExecutor(
-                sourceInput: .path("e2e-top.sv"),
+                sourceInput: .artifact(sourceBinding),
                 topDesignName: "e2e_top"
             ),
             LogicLoweringFlowStageExecutor(
@@ -183,9 +241,9 @@ struct EndToEndDesignFlowTests {
                     kind: .netlist,
                     format: .json
                 )),
-                pdkInput: .artifact(pdkReference),
+                pdkInput: .artifact(pdkBinding),
                 topDesignName: "e2e_top",
-                stimulusInput: .artifact(stimulusReference),
+                stimulusInput: .artifact(stimulusBinding),
                 seed: 7
             ),
             LayoutCommandFlowStageExecutor(
@@ -207,21 +265,21 @@ struct EndToEndDesignFlowTests {
                     LayoutCommandStandardLayoutExportSpec(
                         artifactID: "layout-gds",
                         format: .gds,
-                        technologyInput: .path("tech/process.json")
+                        technologyInput: .artifact(technologyBinding)
                     ),
                 ]
             ),
             PhysicalDesignFlowStageExecutor.local(
                 stageID: "physical.floorplan",
-                requestInput: .path(physicalRequestPath),
+                requestInput: .artifact(physicalRequestBinding),
                 designInput: .stageArtifact(.init(
                     stageID: "logic.lower",
                     artifactID: "logic-execution-design",
                     kind: .netlist,
                     format: .json
                 )),
-                constraintsInput: .artifact(constraintsReference),
-                pdkInput: .artifact(pdkReference)
+                constraintsInput: .artifact(constraintsBinding),
+                pdkInput: .artifact(pdkBinding)
             ),
             DRCFlowStageExecutor.native(
                 stageID: "signoff.drc",
@@ -242,11 +300,11 @@ struct EndToEndDesignFlowTests {
                     format: .gdsii
                 )),
                 layoutFormat: .gds,
-                schematicNetlistInput: .path("schematic.spice"),
+                schematicNetlistInput: .artifact(schematicBinding),
                 topCell: "top",
-                technologyInput: .path("tech/process.json"),
-                extractionProfileInput: .path(lvsExtraction.profilePath),
-                extractionDeckInput: .path(lvsExtraction.deckPath),
+                technologyInput: .artifact(technologyBinding),
+                extractionProfileInput: .artifact(extractionProfileBinding),
+                extractionDeckInput: .artifact(extractionDeckBinding),
                 processProfileID: lvsExtraction.processProfileID
             ),
             PEXFlowStageExecutor(
@@ -259,7 +317,7 @@ struct EndToEndDesignFlowTests {
                     format: .gdsii
                 )),
                 layoutFormat: .gds,
-                sourceNetlistInput: .path("schematic.spice"),
+                sourceNetlistInput: .artifact(schematicBinding),
                 topCell: "top",
                 corners: [
                     PEXCorner(id: PEXCornerID("tt"), name: "tt", temperature: 25),
@@ -271,7 +329,12 @@ struct EndToEndDesignFlowTests {
                 engine: makeFixturePEXEngine()
             ),
             TimingSTAFlowStageExecutor(inputs: staInputs),
-            PhysicalDesignReviewFlowStageExecutor(manifestInput: .path(reviewManifestPath)),
+            PhysicalDesignReviewFlowStageExecutor(manifestInput: .stageArtifact(.init(
+                stageID: "physical.floorplan",
+                kind: .report,
+                format: .json,
+                pathSuffix: reviewManifestPath
+            ))),
         ]
         let stages = [
             FlowStageDefinition(stageID: "logic.elaborate", displayName: "Logic elaboration"),
@@ -325,107 +388,113 @@ struct EndToEndDesignFlowTests {
             workspaceID: workspaceID
         )
         let elaboratedDesignArtifact = reviewBundle.artifacts.first(where: {
-            $0.stageID == "logic.elaborate" && $0.reference.artifactID == "logic-design"
+            $0.stageID == "logic.elaborate" && $0.binding.logicalID == "logic-design"
         })
         let elaboratedDesign = try #require(elaboratedDesignArtifact)
         let loweredDesignArtifact = reviewBundle.artifacts.first(where: {
-            $0.stageID == "logic.lower" && $0.reference.artifactID == "logic-execution-design"
+            $0.stageID == "logic.lower" && $0.binding.logicalID == "logic-execution-design"
         })
         let loweredDesign = try #require(loweredDesignArtifact)
-        let loweringResultReference = try #require(reviewBundle.artifacts.first(where: {
-            $0.stageID == "logic.lower" && $0.reference.artifactID == "logic-lowering-result"
-        })?.reference)
-        let loweringResult = try JSONDecoder().decode(
+        let loweringResultArtifact = try #require(reviewBundle.artifacts.first(where: {
+            $0.stageID == "logic.lower" && $0.binding.logicalID == "logic-lowering-result"
+        }))
+        let loweringResult = try await workspaceStore.readJSON(
             LogicLoweringResult.self,
-            from: Data(contentsOf: root.appending(path: loweringResultReference.path))
+            from: loweringResultArtifact.binding
         )
-        #expect(loweringResult.provenance.inputs.contains(elaboratedDesign.reference))
-        let simulationResultReference = try #require(reviewBundle.artifacts.first(where: {
-            $0.stageID == "logic.simulate" && $0.reference.artifactID == "logic-simulation-result"
-        })?.reference)
-        let simulationResult = try JSONDecoder().decode(
+        #expect(loweringResult.provenance.inputs.contains(elaboratedDesign.binding.reference))
+        let simulationResultArtifact = try #require(reviewBundle.artifacts.first(where: {
+            $0.stageID == "logic.simulate" && $0.binding.logicalID == "logic-simulation-result"
+        }))
+        let simulationResult = try await workspaceStore.readJSON(
             LogicSimulationResult.self,
-            from: Data(contentsOf: root.appending(path: simulationResultReference.path))
+            from: simulationResultArtifact.binding
         )
-        #expect(simulationResult.provenance.inputs.contains(loweredDesign.reference))
+        #expect(simulationResult.provenance.inputs.contains(loweredDesign.binding.reference))
         #expect(reviewBundle.artifacts.first(where: { $0.stageID == "timing.sta" }) != nil)
         let producedDRCLayoutArtifact = reviewBundle.artifacts.first(where: {
-            $0.stageID == "physical.layout" && $0.reference.artifactID == "drc-layout"
+            $0.stageID == "physical.layout" && $0.binding.logicalID == "drc-layout"
         })
         let producedDRCLayout = try #require(producedDRCLayoutArtifact)
         let producedGDSLayoutArtifact = reviewBundle.artifacts.first(where: {
-            $0.stageID == "physical.layout" && $0.reference.artifactID == "layout-gds"
+            $0.stageID == "physical.layout" && $0.binding.logicalID == "layout-gds"
         })
         let producedGDSLayout = try #require(producedGDSLayoutArtifact)
         #expect(producedDRCLayout.integrity?.status == .verified)
         #expect(producedGDSLayout.integrity?.status == .verified)
-        let physicalRequestReference = try #require(reviewBundle.artifacts.first(where: {
+        let physicalRequestArtifact = try #require(reviewBundle.artifacts.first(where: {
             $0.stageID == "physical.floorplan"
-                && $0.reference.artifactID == "physical.floorplan-request"
-        })?.reference)
-        let retainedPhysicalRequest = try JSONDecoder().decode(
+                && $0.binding.logicalID == "physical.floorplan-request"
+        }))
+        let retainedPhysicalRequest = try await workspaceStore.readJSON(
             PhysicalDesignRequest.self,
-            from: Data(contentsOf: root.appending(path: physicalRequestReference.path))
+            from: physicalRequestArtifact.binding
         )
-        #expect(retainedPhysicalRequest.design.artifact == loweredDesign.reference)
+        #expect(retainedPhysicalRequest.design.artifact == loweredDesign.binding.reference)
         #expect(retainedPhysicalRequest.inputLayout == nil)
         #expect(retainedPhysicalRequest.initialSnapshot?.topCell == "e2e_top")
         #expect(reviewBundle.artifacts.first(where: {
-            $0.stageID == "signoff.drc" && $0.reference.artifactID == "drc-summary"
+            $0.stageID == "signoff.drc" && $0.binding.logicalID == "drc-summary"
         }) != nil)
-        let drcManifestReference = try #require(reviewBundle.artifacts.first(where: {
-            $0.stageID == "signoff.drc"
-                && $0.reference.path.contains("drc-artifact-manifest-")
-                && $0.reference.path.hasSuffix(".json")
-        })?.reference)
-        let drcManifest = try JSONDecoder().decode(
+        let drcManifestCandidate = try localReviewArtifact(
+            in: reviewBundle.artifacts,
+            stageID: "signoff.drc",
+            kind: .report,
+            format: .json
+        ) {
+            $0.contains("drc-artifact-manifest-") && $0.hasSuffix(".json")
+        }
+        let drcManifestArtifact = try #require(drcManifestCandidate)
+        let drcManifest = try await workspaceStore.readJSON(
             DRCArtifactManifest.self,
-            from: Data(contentsOf: root.appending(path: drcManifestReference.path))
+            from: drcManifestArtifact.binding
         )
         #expect(drcManifest.inputs.contains {
             $0.kind == .layout
-                && $0.sha256 == producedDRCLayout.reference.digest.hexadecimalValue
+                && $0.sha256 == producedDRCLayout.binding.reference.digest.hexadecimalValue
         })
         #expect(reviewBundle.artifacts.first(where: {
-            $0.stageID == "signoff.lvs" && $0.reference.artifactID == "lvs-summary"
+            $0.stageID == "signoff.lvs" && $0.binding.logicalID == "lvs-summary"
         }) != nil)
-        let lvsExecutionReference = try #require(reviewBundle.artifacts.first(where: {
-            $0.stageID == "signoff.lvs" && $0.reference.artifactID == "lvs-execution-result"
-        })?.reference)
-        let lvsExecution = try JSONDecoder().decode(
+        let lvsExecutionArtifact = try #require(reviewBundle.artifacts.first(where: {
+            $0.stageID == "signoff.lvs" && $0.binding.logicalID == "lvs-execution-result"
+        }))
+        let lvsExecution = try await workspaceStore.readJSON(
             LVSExecutionResult.self,
-            from: Data(contentsOf: root.appending(path: lvsExecutionReference.path))
+            from: lvsExecutionArtifact.binding
         )
-        #expect(lvsExecution.provenance.inputs.contains(producedGDSLayout.reference))
+        #expect(lvsExecution.provenance.inputs.contains(producedGDSLayout.binding.reference))
         #expect(reviewBundle.artifacts.first(where: {
-            $0.stageID == "signoff.pex" && $0.reference.artifactID == "pex-summary"
+            $0.stageID == "signoff.pex" && $0.binding.logicalID == "pex-summary"
         }) != nil)
-        let pexExecutionReference = try #require(reviewBundle.artifacts.first(where: {
-            $0.stageID == "signoff.pex" && $0.reference.artifactID == "pex-run-result"
-        })?.reference)
-        let pexExecution = try JSONDecoder().decode(
+        let pexExecutionArtifact = try #require(reviewBundle.artifacts.first(where: {
+            $0.stageID == "signoff.pex" && $0.binding.logicalID == "pex-run-result"
+        }))
+        let pexExecution = try await workspaceStore.readJSON(
             PEXRunResult.self,
-            from: Data(contentsOf: root.appending(path: pexExecutionReference.path))
+            from: pexExecutionArtifact.binding
         )
-        #expect(pexExecution.provenance.inputs.contains(producedGDSLayout.reference))
-        let pexTimingArtifactCandidate = reviewBundle.artifacts.first { artifact in
-            guard artifact.stageID == "signoff.pex" else { return false }
-            guard artifact.reference.kind == .parasitics else { return false }
-            guard artifact.reference.format == .spef else { return false }
-            return artifact.reference.path.hasSuffix("tt.spef")
+        #expect(pexExecution.provenance.inputs.contains(producedGDSLayout.binding.reference))
+        let pexTimingArtifactCandidate = try localReviewArtifact(
+            in: reviewBundle.artifacts,
+            stageID: "signoff.pex",
+            kind: .parasitics,
+            format: .spef
+        ) {
+            $0.hasSuffix("tt.spef")
         }
         let pexTimingArtifact = try #require(pexTimingArtifactCandidate)
-        let timingExecutionReference = try #require(reviewBundle.artifacts.first(where: {
-            $0.stageID == "timing.sta" && $0.reference.artifactID == "timing-sta-result"
-        })?.reference)
-        let timingExecution = try JSONDecoder().decode(
+        let timingExecutionArtifact = try #require(reviewBundle.artifacts.first(where: {
+            $0.stageID == "timing.sta" && $0.binding.logicalID == "timing-sta-result"
+        }))
+        let timingExecution = try await workspaceStore.readJSON(
             STAExecutionResult.self,
-            from: Data(contentsOf: root.appending(path: timingExecutionReference.path))
+            from: timingExecutionArtifact.binding
         )
-        #expect(timingExecution.evidence.provenance.inputs.contains(pexTimingArtifact.reference))
+        #expect(timingExecution.evidence.provenance.inputs.contains(pexTimingArtifact.binding.reference))
         #expect(reviewBundle.artifacts.first(where: {
             $0.stageID == "physical.review"
-                && $0.reference.artifactID == "physical-design-review-packet"
+                && $0.binding.logicalID == "physical-design-review-packet"
                 && $0.integrity?.status == .verified
         }) != nil)
         #expect((reviewBundle.coverageRefs ?? []).contains {
@@ -484,7 +553,7 @@ struct EndToEndDesignFlowTests {
         } == true)
         #expect(retainedBundle.artifacts.first(where: {
             $0.stageID == "physical.review"
-                && $0.reference.artifactID == "physical-design-review-packet"
+                && $0.binding.logicalID == "physical-design-review-packet"
                 && $0.integrity?.status == .verified
         }) != nil)
     }
@@ -616,28 +685,59 @@ struct EndToEndDesignFlowTests {
     private func writeJSON<Value: Encodable>(
         _ value: Value,
         name: String,
+        artifactID: String,
         root: URL,
         kind: ArtifactKind
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(value).write(
             to: root.appending(path: name),
             options: .atomic
         )
-        let data = try Data(contentsOf: root.appending(path: name))
-        let locator = try ArtifactLocator(
-            location: ArtifactLocation(workspaceRelativePath: name),
+        return try inputBinding(
+            path: name,
+            artifactID: artifactID,
+            kind: kind,
+            format: .json,
+            root: root
+        )
+    }
+
+    private func inputBinding(
+        path: String,
+        artifactID: String,
+        kind: ArtifactKind,
+        format: ArtifactFormat,
+        root: URL
+    ) throws -> FlowArtifactBinding {
+        try StageArtifactReferenceBuilder().reference(
+            for: root.appending(path: path),
+            projectRoot: root,
+            artifactID: artifactID,
             role: .input,
             kind: kind,
-            format: .json
+            format: format
         )
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: name.replacingOccurrences(of: ".json", with: "")),
-            locator: locator,
-            digest: try SHA256ContentDigester().digest(data: data),
-            byteCount: UInt64(data.count)
-        )
+    }
+
+    private func localReviewArtifact(
+        in artifacts: [FlowRunReviewArtifact],
+        stageID: String,
+        kind: ArtifactKind,
+        format: ArtifactFormat,
+        matchingPath: (String) -> Bool
+    ) throws -> FlowRunReviewArtifact? {
+        for artifact in artifacts where artifact.stageID == stageID {
+            guard artifact.binding.kind == kind, artifact.binding.format == format else {
+                continue
+            }
+            let path = try artifact.binding.requireLocalRelativePath().stringValue
+            if matchingPath(path) {
+                return artifact
+            }
+        }
+        return nil
     }
 
     private func writeText(_ text: String, name: String, root: URL) async throws {

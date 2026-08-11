@@ -3,7 +3,7 @@ import DesignFlowKernel
 
 struct XcircuiteCandidatePlanRiskReviewer: Sendable {
     func riskReviews(
-        for plan: XcircuiteCandidatePlan,
+        for plan: XcircuitePlanningCandidateDraft,
         approvals: [FlowApprovalRecord] = []
     ) -> [XcircuitePlanRiskReview] {
         let approvalsByID = Dictionary(uniqueKeysWithValues: approvals.map { ($0.stageID, $0) })
@@ -94,7 +94,7 @@ struct XcircuiteCandidatePlanRiskReviewer: Sendable {
 
     func blockingStepIDs(
         from riskReviews: [XcircuitePlanRiskReview],
-        plan: XcircuiteCandidatePlan
+        plan: XcircuitePlanningCandidateDraft
     ) -> [String] {
         let stepIDs = riskReviews
             .filter {
@@ -150,7 +150,7 @@ struct XcircuiteCandidatePlanRiskReviewer: Sendable {
 
     private func affectedStepIDs(
         for risk: XcircuitePlanningRiskClassification,
-        plan: XcircuiteCandidatePlan
+        plan: XcircuitePlanningCandidateDraft
     ) -> [String] {
         let affectedActionIDs = Set(risk.affectedActionIDs)
         let affectedObjectiveIDs = Set(risk.affectedObjectiveIDs)

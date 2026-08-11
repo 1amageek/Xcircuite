@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import DesignFlowKernel
 import Foundation
 import SignoffToolSupport
 import Testing
@@ -73,8 +74,9 @@ struct XcircuitePlatformCapabilityRetainedEvidenceTests {
     @Test("digest drift invalidates retained readiness")
     func digestDriftInvalidatesRetainedReadiness() async throws {
         let fixture = try await makeFixture()
-        let reference = try #require(fixture.evidence.first?.resultArtifact)
-        let url = try reference.locator.location.resolvedFileURL(relativeTo: fixture.root)
+        let binding = try #require(fixture.evidence.first?.resultArtifact)
+        let relativePath = try binding.requireLocalRelativePath()
+        let url = fixture.root.appending(path: relativePath.stringValue)
         try Data("tampered".utf8).write(to: url, options: .atomic)
 
         let report = XcircuitePlatformCapabilityReadinessAssessor().assess(
@@ -149,18 +151,15 @@ struct XcircuitePlatformCapabilityRetainedEvidenceTests {
         )
         let retainedData = Data("stale".utf8)
         try retainedData.write(to: retainedURL, options: .atomic)
-        let retainedReference = ArtifactReference(
-            id: ArtifactID(stableKey: "stale-retained-artifact"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: "evidence/stale.json"),
-                role: .output,
-                kind: .report,
-                format: .json
-            ),
-            digest: try SHA256ContentDigester().digest(data: retainedData, using: .sha256),
-            byteCount: UInt64(retainedData.count)
+        let retainedBinding = try StageArtifactReferenceBuilder().reference(
+            for: retainedURL,
+            projectRoot: root,
+            artifactID: "stale-retained-artifact",
+            role: .output,
+            kind: .report,
+            format: .json
         )
-        declaration.retainedArtifacts = [retainedReference]
+        declaration.retainedArtifacts = [retainedBinding]
         let runner = XcircuitePlatformCapabilityTestRunner(
             processRunner: SuccessfulTestProcessRunner()
         )

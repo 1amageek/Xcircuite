@@ -14,55 +14,60 @@ struct XcircuiteImprovementPlanningArtifactTests {
         try await prepareTestRun(runID: "run-1", store: workspaceStore)
 
         let planningStore = XcircuitePlanningArtifactStore(workspaceStore: workspaceStore)
-        let thresholdRef = try await planningStore.persistMetricThresholdProfile(
+        let thresholdBinding = try await planningStore.persistMetricThresholdProfile(
             makeThresholdProfile(),
             runID: "run-1",
             projectRoot: root
         )
-        let calibrationRef = try await planningStore.persistCostCalibrationReport(
-            makeCalibrationReport(thresholdArtifactID: thresholdRef.artifactID),
+        let calibrationBinding = try await planningStore.persistCostCalibrationReport(
+            makeCalibrationReport(thresholdArtifactID: thresholdBinding.logicalID),
             runID: "run-1",
             projectRoot: root
         )
-        let paretoRef = try await planningStore.persistParetoCandidates(
-            try makeParetoSet(thresholdArtifactID: thresholdRef.artifactID, calibrationArtifactID: calibrationRef.artifactID),
+        let paretoBinding = try await planningStore.persistParetoCandidates(
+            try makeParetoSet(
+                thresholdArtifactID: thresholdBinding.logicalID,
+                calibrationArtifactID: calibrationBinding.logicalID
+            ),
             runID: "run-1",
             projectRoot: root
         )
-        let loopRef = try await planningStore.persistImprovementLoop(
+        let loopBinding = try await planningStore.persistImprovementLoop(
             makeImprovementLoop(
-                thresholdArtifactID: thresholdRef.artifactID,
-                calibrationArtifactID: calibrationRef.artifactID,
-                paretoArtifactID: paretoRef.artifactID
+                thresholdArtifactID: thresholdBinding.logicalID,
+                calibrationArtifactID: calibrationBinding.logicalID,
+                paretoArtifactID: paretoBinding.logicalID
             ),
             runID: "run-1",
             projectRoot: root
         )
 
-        #expect(thresholdRef.path == ".xcircuite/runs/run-1/planning/metric-threshold-profile.json")
-        #expect(calibrationRef.path == ".xcircuite/runs/run-1/planning/cost-calibration.json")
-        #expect(paretoRef.path == ".xcircuite/runs/run-1/planning/pareto-candidates.jsonl")
-        #expect(loopRef.path == ".xcircuite/runs/run-1/planning/improvement-loop.json")
-        #expect([thresholdRef, calibrationRef, paretoRef, loopRef].allSatisfy {
-            $0.digest.hexadecimalValue.utf8.count == 64 && $0.byteCount > 0
+        #expect(try thresholdBinding.requireLocalRelativePath().stringValue == ".xcircuite/runs/run-1/planning/metric-threshold-profile.json")
+        #expect(try calibrationBinding.requireLocalRelativePath().stringValue == ".xcircuite/runs/run-1/planning/cost-calibration.json")
+        #expect(try paretoBinding.requireLocalRelativePath().stringValue == ".xcircuite/runs/run-1/planning/pareto-candidates.jsonl")
+        #expect(try loopBinding.requireLocalRelativePath().stringValue == ".xcircuite/runs/run-1/planning/improvement-loop.json")
+        #expect([thresholdBinding, calibrationBinding, paretoBinding, loopBinding].allSatisfy {
+            $0.availability.artifactID == $0.reference.id
+                && $0.reference.digest.hexadecimalValue.utf8.count == 64
+                && $0.reference.byteCount > 0
         })
 
         let persistedProfile = try await workspaceStore.readJSON(
             XcircuiteMetricThresholdProfile.self,
-            from: thresholdRef.path
+            from: thresholdBinding
         )
         #expect(persistedProfile.thresholds.map(\.metricID) == ["metric-vfinal"])
 
         let persistedCalibration = try await workspaceStore.readJSON(
             XcircuiteCostCalibrationReport.self,
-            from: calibrationRef.path
+            from: calibrationBinding
         )
-        #expect(persistedCalibration.thresholdProfileArtifactID == thresholdRef.artifactID)
+        #expect(persistedCalibration.thresholdProfileArtifactID == thresholdBinding.logicalID)
         #expect(persistedCalibration.calibratedTerms.first?.calibratedWeight == 2.0)
 
         let paretoCandidates = try await readJSONLines(
             XcircuiteParetoCandidateSet.Candidate.self,
-            from: paretoRef.path,
+            from: paretoBinding,
             workspaceStore: workspaceStore
         )
         #expect(paretoCandidates.map(\.candidateID) == ["candidate-a", "candidate-b"])
@@ -70,19 +75,15 @@ struct XcircuiteImprovementPlanningArtifactTests {
 
         let persistedLoop = try await workspaceStore.readJSON(
             XcircuiteImprovementLoopResult.self,
-            from: loopRef.path
+            from: loopBinding
         )
-        #expect(persistedLoop.thresholdProfileArtifactID == thresholdRef.artifactID)
-        #expect(persistedLoop.costCalibrationArtifactID == calibrationRef.artifactID)
-        #expect(persistedLoop.paretoCandidateArtifactID == paretoRef.artifactID)
+        #expect(persistedLoop.thresholdProfileArtifactID == thresholdBinding.logicalID)
+        #expect(persistedLoop.costCalibrationArtifactID == calibrationBinding.logicalID)
+        #expect(persistedLoop.paretoCandidateArtifactID == paretoBinding.logicalID)
 
         let manifest = try await workspaceStore.loadRunLedger(runID: "run-1").runManifest
-        for reference in [thresholdRef, calibrationRef, paretoRef, loopRef] {
-            let manifestReference = manifest.artifacts.first {
-                $0.artifactID == reference.artifactID && $0.path == reference.path
-            }
-            #expect(manifestReference?.digest == reference.digest)
-            #expect(manifestReference?.byteCount == reference.byteCount)
+        for binding in [thresholdBinding, calibrationBinding, paretoBinding, loopBinding] {
+            #expect(manifest.artifacts.contains(binding))
         }
     }
 
@@ -249,13 +250,13 @@ struct XcircuiteImprovementPlanningArtifactTests {
             runID: "run-1",
             projectRoot: root
         )
-        let selectionTraceRef = try await planningStore.persistParameterCandidateSelectionTrace(
+        let selectionTraceBinding = try await planningStore.persistParameterCandidateSelectionTrace(
             makeSelectionTrace(),
             runID: "run-1",
             projectRoot: root
         )
         _ = try await planningStore.persistNumericRepairLoop(
-            try makeNumericRepairLoop(selectionTraceRef: selectionTraceRef),
+            try makeNumericRepairLoop(selectionTraceBinding: selectionTraceBinding),
             runID: "run-1",
             projectRoot: root
         )
@@ -278,22 +279,23 @@ struct XcircuiteImprovementPlanningArtifactTests {
         #expect(result.status == "generated")
         #expect(!result.accepted)
         #expect(result.iterationCount == 1)
-        #expect(result.thresholdProfileArtifact.path == ".xcircuite/runs/run-1/planning/metric-threshold-profile.json")
-        #expect(result.costCalibrationArtifact.path == ".xcircuite/runs/run-1/planning/cost-calibration.json")
-        #expect(result.paretoCandidatesArtifact.path == ".xcircuite/runs/run-1/planning/pareto-candidates.jsonl")
-        #expect(result.improvementLoopArtifact.path == ".xcircuite/runs/run-1/planning/improvement-loop.json")
-        #expect(result.rejectedFeedbackLearningReportArtifact?.path == ".xcircuite/runs/run-1/planning/rejected-feedback-learning-report.json")
+        #expect(try result.thresholdProfileArtifact.requireLocalRelativePath().stringValue == ".xcircuite/runs/run-1/planning/metric-threshold-profile.json")
+        #expect(try result.costCalibrationArtifact.requireLocalRelativePath().stringValue == ".xcircuite/runs/run-1/planning/cost-calibration.json")
+        #expect(try result.paretoCandidatesArtifact.requireLocalRelativePath().stringValue == ".xcircuite/runs/run-1/planning/pareto-candidates.jsonl")
+        #expect(try result.improvementLoopArtifact.requireLocalRelativePath().stringValue == ".xcircuite/runs/run-1/planning/improvement-loop.json")
+        let learningReportBinding = try #require(result.rejectedFeedbackLearningReportArtifact)
+        #expect(try learningReportBinding.requireLocalRelativePath().stringValue == ".xcircuite/runs/run-1/planning/rejected-feedback-learning-report.json")
 
         let profile = try await workspaceStore.readJSON(
             XcircuiteMetricThresholdProfile.self,
-            from: result.thresholdProfileArtifact.path
+            from: result.thresholdProfileArtifact
         )
         #expect(profile.thresholds.first?.metricID == "metric-vfinal")
         #expect(profile.thresholds.first?.targetValue == 0.889)
 
         let calibration = try await workspaceStore.readJSON(
             XcircuiteCostCalibrationReport.self,
-            from: result.costCalibrationArtifact.path
+            from: result.costCalibrationArtifact
         )
         #expect(calibration.observations.first?.candidateID == "iteration-1-candidate-a")
         #expect(calibration.observations.first?.failedGateIDs == ["simulation-metric-gate"])
@@ -301,7 +303,7 @@ struct XcircuiteImprovementPlanningArtifactTests {
 
         let paretoCandidates = try await readJSONLines(
             XcircuiteParetoCandidateSet.Candidate.self,
-            from: result.paretoCandidatesArtifact.path,
+            from: result.paretoCandidatesArtifact,
             workspaceStore: workspaceStore
         )
         #expect(paretoCandidates.first?.candidateID == "iteration-1-candidate-a")
@@ -309,25 +311,24 @@ struct XcircuiteImprovementPlanningArtifactTests {
 
         let loop = try await workspaceStore.readJSON(
             XcircuiteImprovementLoopResult.self,
-            from: result.improvementLoopArtifact.path
+            from: result.improvementLoopArtifact
         )
         #expect(loop.status == "iteration-limit-reached")
         #expect(loop.iterations.first?.failedGateIDs == ["simulation-metric-gate"])
 
         let manifest = try await workspaceStore.loadRunLedger(runID: "run-1").runManifest
-        for reference in [
+        let resultBindings = [
             result.thresholdProfileArtifact,
             result.costCalibrationArtifact,
             result.paretoCandidatesArtifact,
             result.improvementLoopArtifact,
-            result.rejectedFeedbackLearningReportArtifact,
-        ].compactMap({ $0 }) {
-            let manifestReference = manifest.artifacts.first {
-                $0.artifactID == reference.id.rawValue
-                    && $0.path == reference.locator.location.value
-            }
-            #expect(manifestReference?.digest == reference.digest)
-            #expect(reference.byteCount == manifestReference?.byteCount)
+            learningReportBinding,
+        ]
+        for binding in resultBindings {
+            #expect(binding.availability.artifactID == binding.reference.id)
+            #expect(binding.reference.digest.hexadecimalValue.utf8.count == 64)
+            #expect(binding.reference.byteCount > 0)
+            #expect(manifest.artifacts.contains(binding))
         }
     }
 
@@ -343,20 +344,21 @@ struct XcircuiteImprovementPlanningArtifactTests {
             runID: "run-1",
             projectRoot: root
         )
-        let rejectedPlansRef = try await planningStore.appendRejectedPlan(
+        let rejectedPlansBinding = try await planningStore.appendRejectedPlan(
             try makeRejectedPlanRecord(),
             runID: "run-1",
             projectRoot: root
         )
-        let selectionTraceRef = try await planningStore.persistParameterCandidateSelectionTrace(
-            makeRankChangingSelectionTrace(rejectedPlansPath: rejectedPlansRef.path),
+        let rejectedPlansPath = try rejectedPlansBinding.requireLocalRelativePath().stringValue
+        let selectionTraceBinding = try await planningStore.persistParameterCandidateSelectionTrace(
+            makeRankChangingSelectionTrace(rejectedPlansPath: rejectedPlansPath),
             runID: "run-1",
             projectRoot: root
         )
         _ = try await planningStore.persistNumericRepairLoop(
             try makeNumericRepairLoopWithRankChange(
-                selectionTraceRef: selectionTraceRef,
-                rejectedPlansRef: rejectedPlansRef
+                selectionTraceBinding: selectionTraceBinding,
+                rejectedPlansBinding: rejectedPlansBinding
             ),
             runID: "run-1",
             projectRoot: root
@@ -375,13 +377,13 @@ struct XcircuiteImprovementPlanningArtifactTests {
             XcircuiteImprovementPlanningArtifactGenerationResult.self,
             from: try #require(output.data(using: .utf8))
         )
-        let learningRef = try #require(result.rejectedFeedbackLearningReportArtifact)
+        let learningBinding = try #require(result.rejectedFeedbackLearningReportArtifact)
         let report = try await workspaceStore.readJSON(
             XcircuiteRejectedFeedbackLearningReport.self,
-            from: learningRef.locator.location.value
+            from: learningBinding
         )
 
-        #expect(report.rejectedPlansPath == rejectedPlansRef.path)
+        #expect(report.rejectedPlansPath == rejectedPlansPath)
         #expect(report.rejectedRecordCount == 1)
         #expect(report.impactedCandidateCount == 1)
         #expect(report.penalizedCandidateCount == 1)
@@ -399,12 +401,9 @@ struct XcircuiteImprovementPlanningArtifactTests {
         #expect(impact.sourcePlanIDs == ["plan-a"])
 
         let manifest = try await workspaceStore.loadRunLedger(runID: "run-1").runManifest
-        #expect(manifest.artifacts.contains {
-            $0.artifactID == XcircuitePlanningArtifactStore.rejectedFeedbackLearningReportArtifactID
-                && $0.path == learningRef.locator.location.value
-                && $0.digest == learningRef.digest
-                && learningRef.byteCount == $0.byteCount
-        })
+        #expect(learningBinding.logicalID == XcircuitePlanningArtifactStore.rejectedFeedbackLearningReportArtifactID)
+        #expect(learningBinding.availability.artifactID == learningBinding.reference.id)
+        #expect(manifest.artifacts.contains(learningBinding))
     }
 
     @Test func rejectedFeedbackLearningReportRejectsMalformedDecisionEvidence() async throws {
@@ -539,26 +538,27 @@ struct XcircuiteImprovementPlanningArtifactTests {
             runID: "run-1",
             projectRoot: root
         )
-        let selectionTraceRef = try await planningStore.persistParameterCandidateSelectionTrace(
+        let selectionTraceBinding = try await planningStore.persistParameterCandidateSelectionTrace(
             makeSelectionTrace(),
             runID: "run-1",
             projectRoot: root
         )
         _ = try await planningStore.persistNumericRepairLoop(
-            try makeNumericRepairLoop(selectionTraceRef: selectionTraceRef),
+            try makeNumericRepairLoop(selectionTraceBinding: selectionTraceBinding),
             runID: "run-1",
             projectRoot: root
         )
 
         let stalePath = ".xcircuite/runs/run-1/planning/stale-numeric-repair-loop.json"
         let ledgerURL = root.appending(path: ".xcircuite/runs/run-1/ledger.json")
-        let staleReference = try fixtureArtifactReference(
+        let staleBinding = try fixtureArtifactBinding(
             artifactID: XcircuitePlanningArtifactStore.numericRepairLoopArtifactID,
             path: stalePath,
             kind: .other,
             format: .json,
+            role: .output
         )
-        try XcircuiteRunLedgerTamper.append([staleReference], to: ledgerURL)
+        try appendBindingsToRunLedger([staleBinding], at: ledgerURL)
 
         let generator = XcircuiteImprovementPlanningArtifactGenerator(
             workspaceStore: workspaceStore,
@@ -594,12 +594,12 @@ struct XcircuiteImprovementPlanningArtifactTests {
             runID: "run-1",
             projectRoot: root
         )
-        let selectionTraceRef = try await planningStore.persistParameterCandidateSelectionTrace(
+        let selectionTraceBinding = try await planningStore.persistParameterCandidateSelectionTrace(
             makeSelectionTrace(),
             runID: "run-1",
             projectRoot: root
         )
-        var loop = try makeNumericRepairLoop(selectionTraceRef: selectionTraceRef)
+        var loop = try makeNumericRepairLoop(selectionTraceBinding: selectionTraceBinding)
         loop.iterationCount = 2
         _ = try await planningStore.persistNumericRepairLoop(
             loop,
@@ -637,13 +637,13 @@ struct XcircuiteImprovementPlanningArtifactTests {
             runID: "run-1",
             projectRoot: root
         )
-        let selectionTraceRef = try await planningStore.persistParameterCandidateSelectionTrace(
+        let selectionTraceBinding = try await planningStore.persistParameterCandidateSelectionTrace(
             makeSelectionTraceWithDuplicateCandidateID(),
             runID: "run-1",
             projectRoot: root
         )
         _ = try await planningStore.persistNumericRepairLoop(
-            try makeNumericRepairLoop(selectionTraceRef: selectionTraceRef),
+            try makeNumericRepairLoop(selectionTraceBinding: selectionTraceBinding),
             runID: "run-1",
             projectRoot: root
         )
@@ -680,13 +680,13 @@ struct XcircuiteImprovementPlanningArtifactTests {
         )
         var staleTrace = makeSelectionTrace()
         staleTrace.runID = "run-stale"
-        let selectionTraceRef = try await persistSelectionTraceWithoutRunGate(
+        let selectionTraceBinding = try await persistSelectionTraceWithoutRunGate(
             staleTrace,
             runID: "run-1",
             workspaceStore: workspaceStore
         )
         _ = try await planningStore.persistNumericRepairLoop(
-            try makeNumericRepairLoop(selectionTraceRef: selectionTraceRef),
+            try makeNumericRepairLoop(selectionTraceBinding: selectionTraceBinding),
             runID: "run-1",
             projectRoot: root
         )
@@ -994,14 +994,14 @@ struct XcircuiteImprovementPlanningArtifactTests {
             sourceParameterCandidateIDs: ["candidate-a"],
             failedStepIDs: ["step-a"],
             failedGateIDs: ["simulation-metric-gate"],
-            candidatePlanRef: try dummyPlanningReference(
+            candidatePlanRef: try dummyPlanningBinding(
                 artifactID: "planning-candidate-plan",
                 path: ".xcircuite/runs/run-1/planning/candidate-plan.json"
-            ),
-            planVerificationRef: try dummyPlanningReference(
+            ).reference,
+            planVerificationRef: try dummyPlanningBinding(
                 artifactID: "planning-plan-verification",
                 path: ".xcircuite/runs/run-1/planning/plan-verification.json"
-            ),
+            ).reference,
             artifactRefs: [],
             diagnostics: [
                 XcircuitePlanVerificationDiagnostic(
@@ -1016,20 +1016,21 @@ struct XcircuiteImprovementPlanningArtifactTests {
         )
     }
 
-    private func dummyPlanningReference(
+    private func dummyPlanningBinding(
         artifactID: String,
         path: String
-    ) throws -> ArtifactReference {
-        try fixtureArtifactReference(
+    ) throws -> FlowArtifactBinding {
+        try fixtureArtifactBinding(
             artifactID: artifactID,
             path: path,
             kind: .other,
             format: .json,
+            role: .output
         )
     }
 
     private func makeNumericRepairLoop(
-        selectionTraceRef: ArtifactReference
+        selectionTraceBinding: FlowArtifactBinding
     ) throws -> XcircuiteNumericRepairLoopResult {
         XcircuiteNumericRepairLoopResult(
             status: "iteration-limit-reached",
@@ -1054,7 +1055,7 @@ struct XcircuiteImprovementPlanningArtifactTests {
                     planID: "plan-a",
                     verificationStatus: "rejected",
                     accepted: false,
-                    selectionTraceArtifact: selectionTraceRef,
+                    selectionTraceArtifact: selectionTraceBinding,
                     diagnostics: [
                         XcircuiteNumericRepairLoopDiagnostic(
                             severity: "warning",
@@ -1079,8 +1080,8 @@ struct XcircuiteImprovementPlanningArtifactTests {
     }
 
     private func makeNumericRepairLoopWithRankChange(
-        selectionTraceRef: ArtifactReference,
-        rejectedPlansRef: ArtifactReference
+        selectionTraceBinding: FlowArtifactBinding,
+        rejectedPlansBinding: FlowArtifactBinding
     ) throws -> XcircuiteNumericRepairLoopResult {
         XcircuiteNumericRepairLoopResult(
             status: "iteration-limit-reached",
@@ -1105,8 +1106,8 @@ struct XcircuiteImprovementPlanningArtifactTests {
                     planID: "plan-b",
                     verificationStatus: "rejected",
                     accepted: false,
-                    selectionTraceArtifact: selectionTraceRef,
-                    rejectedPlansArtifact: rejectedPlansRef,
+                    selectionTraceArtifact: selectionTraceBinding,
+                    rejectedPlansArtifact: rejectedPlansBinding,
                     diagnostics: [
                         XcircuiteNumericRepairLoopDiagnostic(
                             severity: "warning",
@@ -1245,11 +1246,12 @@ struct XcircuiteImprovementPlanningArtifactTests {
 
     private func readJSONLines<T: Decodable>(
         _ type: T.Type,
-        from relativePath: String,
+        from binding: FlowArtifactBinding,
         workspaceStore: XcircuiteWorkspaceStore
     ) async throws -> [T] {
-        let text = try String(
-            decoding: await workspaceStore.read(from: relativePath),
+        let content = try await workspaceStore.loadArtifactContent(for: binding)
+        let text = String(
+            decoding: content,
             as: UTF8.self
         )
         let decoder = JSONDecoder()
@@ -1264,24 +1266,61 @@ struct XcircuiteImprovementPlanningArtifactTests {
         _ trace: XcircuiteParameterCandidateSelectionTrace,
         runID: String,
         workspaceStore: XcircuiteWorkspaceStore
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let tracePath = ".xcircuite/runs/\(runID)/planning/parameter-candidate-selection-trace.json"
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await workspaceStore.persistArtifact(
             content: encoder.encode(trace),
-            id: try ArtifactID(
-                rawValue: XcircuitePlanningArtifactStore.parameterCandidateSelectionTraceArtifactID
+            logicalID: XcircuitePlanningArtifactStore.parameterCandidateSelectionTraceArtifactID,
+            relativePath: try ArtifactRelativePath(
+                segments: tracePath.split(separator: "/").map(String.init)
             ),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: tracePath),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .other,
                 format: .json
             ),
             runID: runID,
+            producer: nil,
             mode: .replaceable
         )
+    }
+
+    private func appendBindingsToRunLedger(
+        _ bindings: [FlowArtifactBinding],
+        at ledgerURL: URL
+    ) throws {
+        let ledgerData = try Data(contentsOf: ledgerURL)
+        guard var ledger = try JSONSerialization.jsonObject(with: ledgerData) as? [String: Any] else {
+            throw XcircuiteRunLedgerTamperError.invalidLedgerObject
+        }
+        guard var runManifest = ledger["runManifest"] as? [String: Any] else {
+            throw XcircuiteRunLedgerTamperError.invalidRunManifestObject
+        }
+
+        let encodedBindings = try bindings.map { binding -> [String: Any] in
+            let data = try JSONEncoder().encode(binding)
+            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw XcircuiteRunLedgerTamperError.invalidArtifactObject
+            }
+            return object
+        }
+
+        var ledgerArtifacts = ledger["artifacts"] as? [[String: Any]] ?? []
+        ledgerArtifacts.append(contentsOf: encodedBindings)
+        ledger["artifacts"] = ledgerArtifacts
+
+        var manifestArtifacts = runManifest["artifacts"] as? [[String: Any]] ?? []
+        manifestArtifacts.append(contentsOf: encodedBindings)
+        runManifest["artifacts"] = manifestArtifacts
+        ledger["runManifest"] = runManifest
+
+        let updatedData = try JSONSerialization.data(
+            withJSONObject: ledger,
+            options: [.prettyPrinted, .sortedKeys]
+        )
+        try updatedData.write(to: ledgerURL, options: .atomic)
     }
 
     private func makeTemporaryRoot(_ name: String) throws -> URL {

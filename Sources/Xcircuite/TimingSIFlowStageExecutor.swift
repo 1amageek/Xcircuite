@@ -1,4 +1,6 @@
 import CircuiteFoundation
+import CircuiteFoundationFileSystem
+import CircuiteFoundationFoundation
 import DesignFlowKernel
 import Foundation
 import LogicIR
@@ -48,8 +50,8 @@ public struct TimingSIFlowStageExecutor: FlowStageExecutor {
                 executingEngine = engine
             } else {
                 executingEngine = NativeSignalIntegrityEngine(
-                    reader: ProjectSITimingArtifactReader(
-                        projectRoot: try context.xcircuiteProjectRoot()
+                    reader: FileSystemTimingArtifactReader(
+                        workspaceRoot: try context.xcircuiteProjectRoot()
                     ),
                     artifactStore: nil
                 )
@@ -57,7 +59,7 @@ public struct TimingSIFlowStageExecutor: FlowStageExecutor {
             let result = try await executingEngine.execute(request)
             try await context.checkCancellation()
             let resultArtifact = try await persistResult(result, context: context)
-            return makeStageResult(
+            return try makeStageResult(
                 result: result,
                 requestArtifact: requestArtifact,
                 resultArtifact: resultArtifact
@@ -92,7 +94,7 @@ public struct TimingSIFlowStageExecutor: FlowStageExecutor {
         let constraints = try await reference(input: inputs.constraints, context: context, artifactID: "timing-si-constraints", kind: .constraint, fallback: .sdc)
         let pdkManifest = try await reference(input: inputs.pdkManifest, context: context, artifactID: "timing-si-pdk-manifest", kind: .technology, fallback: .json)
         let parasitics = try await reference(input: inputs.parasitics, context: context, artifactID: "timing-si-parasitics", kind: .parasitics, fallback: .spef)
-        return SignalIntegrityRequest(
+        return try SignalIntegrityRequest(
             runID: context.runID,
             design: design,
             topDesignName: inputs.topDesignName,
@@ -114,7 +116,7 @@ public struct TimingSIFlowStageExecutor: FlowStageExecutor {
         artifactID: String,
         kind: ArtifactKind,
         fallback: ArtifactFormat
-    ) async throws -> ArtifactReference {
+    ) async throws -> TimingArtifactBinding {
         try await input.resolveArtifactReference(
             projectRoot: try context.xcircuiteProjectRoot(),
             runDirectory: try context.xcircuiteRunDirectory(),
@@ -122,13 +124,13 @@ public struct TimingSIFlowStageExecutor: FlowStageExecutor {
             artifactID: artifactID,
             kind: kind,
             format: fallback
-        )
+        ).timingArtifactBinding()
     }
 
     private func persistResult(
         _ result: SignalIntegrityExecutionResult,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await context.persistArtifact(
@@ -145,9 +147,9 @@ public struct TimingSIFlowStageExecutor: FlowStageExecutor {
 
     private func makeStageResult(
         result: SignalIntegrityExecutionResult,
-        requestArtifact: ArtifactReference,
-        resultArtifact: ArtifactReference
-    ) -> FlowStageResult {
+        requestArtifact: FlowArtifactBinding,
+        resultArtifact: FlowArtifactBinding
+    ) throws -> FlowStageResult {
         let diagnostics = result.diagnostics.map {
             FlowDiagnostic(severity: flowSeverity($0.severity), code: $0.code.rawValue, message: $0.summary)
         }
@@ -164,12 +166,18 @@ public struct TimingSIFlowStageExecutor: FlowStageExecutor {
         case .blocked: stageStatus = .blocked
         case .failed, .cancelled: stageStatus = .failed
         }
+        let producedArtifacts = try result.artifactBindings.enumerated().map { index, artifact in
+            try artifact.flowArtifactBinding(
+                logicalID: "timing-si-output-\(index)",
+                producer: result.evidence.provenance.producer
+            )
+        }
         return FlowStageResult(
             stageID: stageID,
             status: stageStatus,
             diagnostics: diagnostics,
             gates: [FlowGateResult(gateID: stageID, status: gateStatus, diagnostics: diagnostics)],
-            artifacts: [requestArtifact] + result.artifacts + [resultArtifact]
+            artifacts: [requestArtifact] + producedArtifacts + [resultArtifact]
         )
     }
 
@@ -181,44 +189,4 @@ public struct TimingSIFlowStageExecutor: FlowStageExecutor {
         }
     }
 
-}
-
-private struct ProjectSITimingArtifactReader: TimingArtifactReading {
-    let projectRoot: URL
-    let artifactVerifier = LocalArtifactVerifier()
-
-    func read(_ reference: ArtifactReference) async throws -> Data {
-        let url: URL
-        do {
-            url = try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
-        } catch {
-            throw TimingError.artifactReadFailed(
-                path: reference.path,
-                message: error.localizedDescription
-            )
-        }
-        let integrity = artifactVerifier.verify(reference, relativeTo: projectRoot)
-        if let issue = integrity.issues.first {
-            switch issue.code {
-            case .byteCountMismatch:
-                throw TimingError.artifactSizeMismatch(
-                    path: reference.path,
-                    expected: Int64(clamping: issue.expectedByteCount ?? reference.byteCount),
-                    actual: Int64(clamping: issue.actualByteCount ?? 0)
-                )
-            case .digestMismatch:
-                throw TimingError.artifactDigestMismatch(path: reference.path)
-            default:
-                throw TimingError.artifactReadFailed(
-                    path: reference.path,
-                    message: issue.detail ?? issue.location ?? issue.code.rawValue
-                )
-            }
-        }
-        do {
-            return try Data(contentsOf: url)
-        } catch {
-            throw TimingError.artifactReadFailed(path: reference.path, message: error.localizedDescription)
-        }
-    }
 }

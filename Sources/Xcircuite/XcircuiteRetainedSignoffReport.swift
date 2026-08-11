@@ -1,5 +1,6 @@
 import Foundation
 import CircuiteFoundation
+import DesignFlowKernel
 
 public struct XcircuiteRetainedSignoffReport: Codable, Sendable, Hashable {
     private static let supportedReadinessDomains: Set<String> = ["drc", "lvs", "pex"]
@@ -84,7 +85,7 @@ public struct XcircuiteRetainedSignoffReport: Codable, Sendable, Hashable {
         public var oracleAgreementRate: Double?
         public var readinessFailureCount: Int?
         public var requiredProbeIDs: [String]?
-        public var report: ArtifactReference?
+        public var report: FlowArtifactBinding?
 
         public init(
             domain: String,
@@ -98,7 +99,7 @@ public struct XcircuiteRetainedSignoffReport: Codable, Sendable, Hashable {
             oracleAgreementRate: Double? = nil,
             readinessFailureCount: Int? = nil,
             requiredProbeIDs: [String]? = nil,
-            report: ArtifactReference? = nil
+            report: FlowArtifactBinding? = nil
         ) {
             self.domain = domain
             self.status = status

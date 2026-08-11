@@ -28,7 +28,7 @@ struct XcircuiteCurrentPlanningArtifactContractTests {
         """.utf8)
 
         #expect(throws: DecodingError.self) {
-            _ = try JSONDecoder().decode(XcircuiteCandidatePlan.self, from: data)
+            _ = try JSONDecoder().decode(XcircuitePlanningCandidateDraft.self, from: data)
         }
     }
 

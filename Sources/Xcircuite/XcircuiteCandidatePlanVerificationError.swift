@@ -11,6 +11,7 @@ public enum XcircuiteCandidatePlanVerificationError: Error, LocalizedError, Equa
     case invalidArtifactPayload(path: String, reason: String)
     case stalePlanVerification(String)
     case approvalRequirementNotFound(String)
+    case databaseBoundVerificationRequired
 
     public var errorDescription: String? {
         switch self {
@@ -32,6 +33,8 @@ public enum XcircuiteCandidatePlanVerificationError: Error, LocalizedError, Equa
             "Candidate plan verification is stale: \(reason)"
         case .approvalRequirementNotFound(let approvalID):
             "Candidate plan verification does not require approval \(approvalID)."
+        case .databaseBoundVerificationRequired:
+            "Post-execution verification requires an exact candidate commit, common FlowRuntime dispatch request, and candidate-bound evidence contract."
         }
     }
 }

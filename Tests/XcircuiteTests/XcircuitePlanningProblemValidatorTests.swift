@@ -12,7 +12,7 @@ struct XcircuitePlanningProblemValidatorTests {
         let root = try makeTemporaryRoot("planning-problem-validation-cli")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        try await prepareTestRun(runID: "run-validate", store: store)
+        try await prepareValidationRun(runID: "run-validate", store: store)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
         let problem = makePlanningProblem(includeSymbolicGoals: true)
         let problemRef = try await artifactStore.persistPlanningProblem(
@@ -36,7 +36,7 @@ struct XcircuitePlanningProblemValidatorTests {
 
         #expect(result.status == "valid")
         #expect(result.problemID == "run-validate-drc-repair-problem")
-        #expect(result.problemPath == problemRef.path)
+        #expect(try result.problemPath == problemRef.requireLocalRelativePath().stringValue)
         #expect(result.validation.status == "valid")
         #expect(result.validation.diagnostics == [])
         #expect(result.validation.sourceRefCount == 1)
@@ -46,45 +46,53 @@ struct XcircuitePlanningProblemValidatorTests {
         #expect(result.validation.objectiveCount == 1)
         #expect(result.validation.candidateActionCount == 1)
         #expect(result.validation.verificationGateCount == 2)
-        #expect(result.validationArtifact.id.rawValue == XcircuitePlanningArtifactStore.planningProblemValidationArtifactID)
-        #expect(result.validationArtifact.locator.location.value == ".xcircuite/runs/run-validate/planning/problem-validation.json")
-        #expect(!result.validationArtifact.digest.hexadecimalValue.isEmpty)
-        #expect(result.validationArtifact.byteCount > 0)
+        try await expectExactLocalBinding(
+            result.validationArtifact,
+            logicalID: XcircuitePlanningArtifactStore.planningProblemValidationArtifactID,
+            path: ".xcircuite/runs/run-validate/planning/problem-validation.json",
+            store: store
+        )
         let translationAuditArtifact = try #require(result.problemTranslationAuditArtifact)
-        #expect(translationAuditArtifact.id.rawValue == XcircuitePlanningArtifactStore.problemTranslationAuditArtifactID)
-        #expect(translationAuditArtifact.locator.location.value == ".xcircuite/runs/run-validate/planning/problem-translation-audit.json")
-        #expect(result.validation.problemTranslationAuditArtifactID == translationAuditArtifact.id.rawValue)
-        #expect(result.validation.problemTranslationAuditPath == translationAuditArtifact.locator.location.value)
+        try await expectExactLocalBinding(
+            translationAuditArtifact,
+            logicalID: XcircuitePlanningArtifactStore.problemTranslationAuditArtifactID,
+            path: ".xcircuite/runs/run-validate/planning/problem-translation-audit.json",
+            store: store
+        )
+        #expect(result.validation.problemTranslationAuditArtifactID == translationAuditArtifact.logicalID)
+        #expect(
+            try result.validation.problemTranslationAuditPath
+                == translationAuditArtifact.requireLocalRelativePath().stringValue
+        )
         let actionDomainArtifact = try #require(result.actionDomainSnapshotArtifact)
-        #expect(actionDomainArtifact.id.rawValue == XcircuitePlanningArtifactStore.actionDomainArtifactID)
-        #expect(result.validation.actionDomainSnapshotPath == actionDomainArtifact.locator.location.value)
+        try await expectExactLocalBinding(
+            actionDomainArtifact,
+            logicalID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
+            path: ".xcircuite/runs/run-validate/planning/action-domain-snapshot.json",
+            store: store
+        )
+        #expect(
+            try result.validation.actionDomainSnapshotPath
+                == actionDomainArtifact.requireLocalRelativePath().stringValue
+        )
 
         let persisted = try await store.readJSON(
             XcircuitePlanningProblemValidation.self,
-            from: result.validationArtifact.locator.location.value
+            from: result.validationArtifact
         )
         #expect(persisted == result.validation)
 
         let manifest = try await store.loadRunLedger(runID: "run-validate").runManifest
-        #expect(manifest.artifacts.contains {
-            $0.artifactID == XcircuitePlanningArtifactStore.planningProblemValidationArtifactID
-                && $0.path == result.validationArtifact.locator.location.value
-        })
-        #expect(manifest.artifacts.contains {
-            $0.artifactID == XcircuitePlanningArtifactStore.problemTranslationAuditArtifactID
-                && $0.path == translationAuditArtifact.locator.location.value
-        })
-        #expect(manifest.artifacts.contains {
-            $0.artifactID == XcircuitePlanningArtifactStore.actionDomainArtifactID
-                && $0.path == actionDomainArtifact.locator.location.value
-        })
+        #expect(manifest.artifacts.contains(result.validationArtifact))
+        #expect(manifest.artifacts.contains(translationAuditArtifact))
+        #expect(manifest.artifacts.contains(actionDomainArtifact))
     }
 
     @Test func validatePlanningProblemRejectsStaleProblemArtifact() async throws {
         let root = try makeTemporaryRoot("planning-problem-validation-stale-artifact")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        try await prepareTestRun(runID: "run-validate", store: store)
+        try await prepareValidationRun(runID: "run-validate", store: store)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
         let validator = XcircuitePlanningProblemValidator(
             workspaceStore: store,
@@ -95,7 +103,14 @@ struct XcircuitePlanningProblemValidatorTests {
             runID: "run-validate",
             projectRoot: root
         )
-        let problemURL = root.appending(path: problemRef.path)
+        try await expectExactLocalBinding(
+            problemRef,
+            logicalID: XcircuitePlanningArtifactStore.problemArtifactID,
+            path: ".xcircuite/runs/run-validate/planning/problem.json",
+            store: store
+        )
+        let problemPath = try problemRef.requireLocalRelativePath().stringValue
+        let problemURL = root.appending(path: problemPath)
         let original = try String(contentsOf: problemURL, encoding: .utf8)
         try "\(original)\n".write(to: problemURL, atomically: true, encoding: .utf8)
 
@@ -110,7 +125,7 @@ struct XcircuitePlanningProblemValidatorTests {
                 Issue.record("Unexpected validation error: \(error)")
                 return
             }
-            #expect(path == problemRef.path)
+            #expect(path == problemPath)
             #expect(status == .byteCountMismatch || status == .sha256Mismatch)
         }
     }
@@ -119,7 +134,7 @@ struct XcircuitePlanningProblemValidatorTests {
         let root = try makeTemporaryRoot("planning-problem-validation-audit-block")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        try await prepareTestRun(runID: "run-validate", store: store)
+        try await prepareValidationRun(runID: "run-validate", store: store)
         let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
         var problem = makePlanningProblem(includeSymbolicGoals: true)
         problem.objectives[0].sourceRefIDs = []
@@ -149,13 +164,13 @@ struct XcircuitePlanningProblemValidatorTests {
         let auditArtifact = try #require(result.problemTranslationAuditArtifact)
         let audit = try await store.readJSON(
             XcircuiteProblemTranslationAudit.self,
-            from: auditArtifact.path
+            from: auditArtifact
         )
         #expect(audit.blocking == true)
         #expect(audit.diagnostics.contains { $0.code == "orphan-objective" })
     }
 
-    @Test func validatePlanningProblemCLIAcceptsGeneratedPEXMetricRecoveryProblem() async throws {
+    @Test func generatePlanningProblemRejectsPEXRecoveryWithoutExecutableRegistry() async throws {
         let root = try makeTemporaryRoot("pex-metric-recovery-validation-cli")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -203,105 +218,28 @@ struct XcircuitePlanningProblemValidatorTests {
             options: .atomic
         )
 
-        let generationJSON = try await XcircuiteFlowCLICommand.run(
-            arguments: [
-                "generate-planning-problem",
-                "--project-root",
-                root.path(percentEncoded: false),
-                "--run-id",
-                "run-pex",
-                "--source",
-                "pex-summary",
-                "--layout-artifact-id",
-                "layout-gds",
-                "--source-netlist-path",
-                "circuits/top.postpex.spice",
-                "--technology-artifact-id",
-                "pex-technology",
-                "--metric-report-path",
-                metricReportPath,
-            ]
-        )
-        let generationData = try #require(generationJSON.data(using: .utf8))
-        let generation = try JSONDecoder().decode(
-            XcircuitePlanningProblemGenerationResult.self,
-            from: generationData
-        )
-        let problem = try await store.readJSON(
-            XcircuiteCircuitPlanningProblem.self,
-            from: generation.problemArtifact.path
-        )
-        let actionDomainRef = try #require(problem.initialStateRefs.first {
-            $0.refID == "action-domain-snapshot"
-        })
-        let pexRecoveryAction = try #require(problem.candidateActions.first {
-            $0.operationID == "pex.metric-recovery-objective"
-        })
-
-        let validationJSON = try await XcircuiteFlowCLICommand.run(
-            arguments: [
-                "validate-planning-problem",
-                "--project-root",
-                root.path(percentEncoded: false),
-                "--run-id",
-                "run-pex",
-                "--pretty",
-            ]
-        )
-        let validationData = try #require(validationJSON.data(using: .utf8))
-        let result = try JSONDecoder().decode(
-            XcircuitePlanningProblemValidationResult.self,
-            from: validationData
-        )
-
-        #expect(generation.status == "generated")
-        #expect(generation.problemID == "run-pex-pex-recovery-problem")
-        #expect(generation.problemArtifact.artifactID == XcircuitePlanningArtifactStore.problemArtifactID)
-        #expect(generation.metricReportPath == metricReportPath)
-        #expect(pexRecoveryAction.maturity == "implemented")
-        #expect(pexRecoveryAction.requiredInputRefs.contains("post-layout-metric-report"))
-        #expect(pexRecoveryAction.requiredInputRefs.contains("pex-technology-ref"))
-        #expect(pexRecoveryAction.verificationGates.contains("simulation-metric-gate"))
-
-        #expect(result.status == "valid")
-        #expect(result.validation.status == "valid")
-        #expect(result.validation.diagnostics == [])
-        #expect(result.validation.problemID == generation.problemID)
-        #expect(result.validation.problemPath == generation.problemArtifact.path)
-        #expect(result.validation.candidateActionCount == problem.candidateActions.count)
-        #expect(result.validation.objectiveCount == problem.objectives.count)
-        #expect(result.validation.actionDomainSnapshotPath == actionDomainRef.path)
-
-        let actionDomainArtifact = try #require(result.actionDomainSnapshotArtifact)
-        #expect(actionDomainArtifact.locator.location.value == actionDomainRef.path)
-        let snapshot = try await store.readJSON(
-            XcircuitePlanningActionDomainSnapshot.self,
-            from: actionDomainArtifact.locator.location.value
-        )
-        let pexDomain = try #require(snapshot.domains.first { $0.domainID == "pex-extraction" })
-        #expect(pexDomain.ownerPackages.contains("PEXEngine"))
-        #expect(pexDomain.ownerPackages.contains("Xcircuite"))
-        let pexRecoveryOperation = try #require(pexDomain.operations.first {
-            $0.operationID == "pex.metric-recovery-objective"
-        })
-        #expect(pexRecoveryOperation.maturity == pexRecoveryAction.maturity)
-        #expect(pexRecoveryOperation.inputRefs.contains("action-domain-snapshot"))
-        #expect(pexRecoveryOperation.producedArtifacts.contains("planning-problem"))
-        #expect(pexRecoveryOperation.verificationGates.contains("simulation-metric-gate"))
-
-        let auditArtifact = try #require(result.problemTranslationAuditArtifact)
-        let audit = try await store.readJSON(
-            XcircuiteProblemTranslationAudit.self,
-            from: auditArtifact.path
-        )
-        #expect(audit.blocking == false)
-        #expect(audit.nextActions == ["validate-planning-problem"])
-
-        let manifest = try await store.loadRunLedger(runID: "run-pex").runManifest
-        #expect(manifest.artifacts.contains { $0.artifactID == XcircuitePlanningArtifactStore.problemArtifactID })
-        #expect(manifest.artifacts.contains { $0.artifactID == XcircuitePlanningArtifactStore.planningProblemValidationArtifactID })
-        #expect(manifest.artifacts.contains { $0.artifactID == XcircuitePlanningArtifactStore.problemTranslationAuditArtifactID })
-        #expect(manifest.artifacts.contains { $0.artifactID == XcircuitePlanningArtifactStore.actionDomainArtifactID })
+        await #expect(throws: XcircuitePlanningProblemGenerationError
+            .noExecutableCandidateActions(source: "pex-summary")) {
+            try await XcircuiteFlowCLICommand.run(
+                arguments: [
+                    "generate-planning-problem",
+                    "--project-root",
+                    root.path(percentEncoded: false),
+                    "--run-id",
+                    "run-pex",
+                    "--source",
+                    "pex-summary",
+                    "--layout-artifact-id",
+                    "layout-gds",
+                    "--source-netlist-path",
+                    "circuits/top.postpex.spice",
+                    "--technology-artifact-id",
+                    "pex-technology",
+                    "--metric-report-path",
+                    metricReportPath,
+                ]
+            )
+        }
     }
 
     @Test func validatorRejectsObjectiveWithoutSymbolicGoalAtoms() async throws {
@@ -667,6 +605,55 @@ struct XcircuitePlanningProblemValidatorTests {
         )
     }
 
+    private func prepareValidationRun(
+        runID: String,
+        store: XcircuiteWorkspaceStore
+    ) async throws {
+        try await prepareTestRun(runID: runID, store: store)
+        var snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+            runID: runID,
+            generatedAt: "2026-08-12T00:00:00Z"
+        )
+        var foundOperation = false
+        for domainIndex in snapshot.domains.indices
+        where snapshot.domains[domainIndex].domainID == "layout-edit" {
+            for operationIndex in snapshot.domains[domainIndex].operations.indices
+            where snapshot.domains[domainIndex].operations[operationIndex].operationID == "layout.add-rect" {
+                snapshot.domains[domainIndex].operations[operationIndex].maturity = .implemented
+                snapshot.domains[domainIndex].operations[operationIndex].readinessState = .behaviorallyVerified
+                snapshot.domains[domainIndex].operations[operationIndex].registrationKind = .mutation
+                snapshot.domains[domainIndex].operations[operationIndex].handlerVersion = "fixture-v1"
+                snapshot.domains[domainIndex].operations[operationIndex].handlerIdentity = "fixture.layout.add-rect"
+                snapshot.domains[domainIndex].operations[operationIndex].candidateMutationExecutable = true
+                foundOperation = true
+            }
+        }
+        guard foundOperation else {
+            throw ValidationFixtureError.missingLayoutAddRectOperation
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        _ = try await store.persistArtifact(
+            content: encoder.encode(snapshot),
+            logicalID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "runs", runID, "planning", "action-domain-snapshot.json",
+            ]),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .other,
+                format: .json
+            ),
+            runID: runID,
+            producer: nil,
+            mode: .replaceable
+        )
+    }
+
+    private enum ValidationFixtureError: Error {
+        case missingLayoutAddRectOperation
+    }
+
     private func makeTemporaryRoot(_ name: String) throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "xcircuite-\(name)-\(UUID().uuidString)")
@@ -693,17 +680,26 @@ struct XcircuitePlanningProblemValidatorTests {
     ) async throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        _ = try await workspaceStore.persistArtifact(
+        let descriptor = ArtifactDescriptor(
+            role: .input,
+            kind: kind,
+            format: format
+        )
+        let binding = try await workspaceStore.persistArtifact(
             content: encoder.encode(value),
-            id: try ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: .input,
-                kind: kind,
-                format: format
-            ),
+            logicalID: artifactID,
+            relativePath: try artifactRelativePath(path),
+            descriptor: descriptor,
             runID: runID,
+            producer: nil,
             mode: .replaceable
+        )
+        try await expectExactLocalBinding(
+            binding,
+            logicalID: artifactID,
+            path: path,
+            descriptor: descriptor,
+            store: workspaceStore
         )
     }
 
@@ -716,18 +712,61 @@ struct XcircuitePlanningProblemValidatorTests {
         workspaceStore: XcircuiteWorkspaceStore,
         runID: String
     ) async throws {
-        _ = try await workspaceStore.persistArtifact(
+        let descriptor = ArtifactDescriptor(
+            role: .input,
+            kind: kind,
+            format: format
+        )
+        let binding = try await workspaceStore.persistArtifact(
             content: data,
-            id: try ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: .input,
-                kind: kind,
-                format: format
-            ),
+            logicalID: artifactID,
+            relativePath: try artifactRelativePath(path),
+            descriptor: descriptor,
             runID: runID,
+            producer: nil,
             mode: .replaceable
         )
+        try await expectExactLocalBinding(
+            binding,
+            logicalID: artifactID,
+            path: path,
+            descriptor: descriptor,
+            store: workspaceStore
+        )
+    }
+
+    private func artifactRelativePath(_ path: String) throws -> ArtifactRelativePath {
+        try ArtifactRelativePath(
+            segments: path.split(separator: "/").map(String.init)
+        )
+    }
+
+    private func expectExactLocalBinding(
+        _ binding: FlowArtifactBinding,
+        logicalID: String,
+        path: String,
+        descriptor: ArtifactDescriptor = ArtifactDescriptor(
+            role: .output,
+            kind: .other,
+            format: .json
+        ),
+        store: XcircuiteWorkspaceStore
+    ) async throws {
+        #expect(binding.logicalID == logicalID)
+        #expect(binding.reference.id == binding.availability.artifactID)
+        #expect(binding.reference.descriptor == descriptor)
+        #expect(!binding.reference.digest.hexadecimalValue.isEmpty)
+        #expect(binding.reference.byteCount > 0)
+
+        guard case .local(let artifactID, let rootID, let relativePath) = binding.availability else {
+            Issue.record("Expected local artifact availability for \(logicalID)")
+            return
+        }
+        #expect(artifactID == binding.reference.id)
+        #expect(rootID == store.artifactRootID)
+        #expect(relativePath.stringValue == path)
+        let integrity = try await store.verify(binding)
+        #expect(integrity.isVerified)
     }
 
     private func makeValidator() throws -> XcircuitePlanningProblemValidator {

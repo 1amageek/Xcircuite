@@ -1,5 +1,6 @@
 import Foundation
 import CircuiteFoundation
+import DesignFlowKernel
 import Testing
 import Xcircuite
 
@@ -99,21 +100,35 @@ struct XcircuiteRetainedSignoffReportTests {
             oracleAgreementRate: 1,
             readinessFailureCount: 0,
             requiredProbeIDs: ["magic-drc"],
-            report: ArtifactReference(
-                id: try ArtifactID(rawValue: "drc-external-oracle-report"),
-                locator: ArtifactLocator(
-                    location: try ArtifactLocation(
-                        workspaceRelativePath: "ci-artifacts/signoff/drc/drc-corpus-report.json"
-                    ),
+            report: try retainedReportBinding()
+        )
+    }
+
+    private func retainedReportBinding() throws -> FlowArtifactBinding {
+        let reference = try ArtifactReference(
+            digest: ContentDigest(
+                algorithm: .sha256,
+                hexadecimalValue: String(repeating: "a", count: 64)
+            ),
+            byteCount: 128,
+            descriptor: ArtifactDescriptor(
                     role: try ArtifactRole(validatingRawValue: "drc-external-oracle-report"),
                     kind: .report,
                     format: .json
-                ),
-                digest: try ContentDigest(
-                    algorithm: .sha256,
-                    hexadecimalValue: String(repeating: "a", count: 64)
-                ),
-                byteCount: 128
+            )
+        )
+        return try FlowArtifactBinding(
+            logicalID: "drc-external-oracle-report",
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: ArtifactRootID(rawValue: "retained-signoff-test"),
+                relativePath: ArtifactRelativePath(segments: [
+                    "ci-artifacts",
+                    "signoff",
+                    "drc",
+                    "drc-corpus-report.json",
+                ])
             )
         )
     }

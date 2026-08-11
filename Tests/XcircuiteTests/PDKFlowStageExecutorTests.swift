@@ -1,3 +1,4 @@
+import CircuiteFoundation
 import DesignFlowKernel
 import Foundation
 import PDKKit
@@ -140,7 +141,7 @@ struct PDKFlowStageExecutorTests {
     func standardViewRuleDeckAndOraclePersistProducerLineage() async throws {
         let root = try makeRoot(name: "pdk-evidence-executors")
         defer { removeRoot(root) }
-        _ = try makeFixtureProject(root: root)
+        let fixtureRoot = try makeFixtureProject(root: root)
 
         let standardContext = try await makeContext(root: root, runID: "pdk-standard-view-executor")
         let standardResult = try await PDKStandardViewInspectionFlowStageExecutor.local(
@@ -191,8 +192,25 @@ struct PDKFlowStageExecutorTests {
         )
         #expect(ruleDeckInspectionResult.payload.observedLayerIDs == ["active", "metal1"])
         let sourceArtifact = try #require(ruleDeckInspectionResult.payload.sourceArtifact)
+        let manifestURL = fixtureRoot.appending(path: "valid-pdk/pdk.json")
+        let manifest = try PDKManifestCodec.decode(contentsOf: manifestURL)
+        let ruleDeckAsset = try #require(manifest.assets.first { $0.assetID == "rules" })
+        let resolvedRuleDeck = try LocalPDKAssetResolver().resolve(
+            ruleDeckAsset,
+            relativeTo: manifestURL
+        )
+        let sourceBinding = try StageArtifactReferenceBuilder().reference(
+            for: URL(filePath: resolvedRuleDeck.path),
+            projectRoot: root,
+            artifactID: "pdk-rule-deck-source",
+            role: sourceArtifact.descriptor.role,
+            kind: sourceArtifact.descriptor.kind,
+            format: sourceArtifact.descriptor.format
+        )
         #expect(sourceArtifact.byteCount > 0)
-        #expect(sourceArtifact.locator.role == .input)
+        #expect(sourceArtifact.descriptor.role == .input)
+        #expect(sourceArtifact == sourceBinding.reference)
+        #expect(isExactLocalBinding(sourceBinding, pathSuffix: "/rules.deck"))
 
         let oracleContext = try await makeContext(root: root, runID: "pdk-oracle-executor")
         let oracleResult = try await PDKOracleFlowStageExecutor.local(
@@ -294,7 +312,7 @@ struct PDKFlowStageExecutorTests {
         context: FlowExecutionContext
     ) async throws {
         let resultArtifact = try #require(stageResult.artifacts.first {
-            $0.locator.location.value.hasSuffix("/pdk-result.json")
+            isExactLocalBinding($0, pathSuffix: "/pdk-result.json")
         })
         let store = try XcircuiteWorkspaceStore(
             projectRoot: try context.xcircuiteProjectRoot()
@@ -306,10 +324,12 @@ struct PDKFlowStageExecutorTests {
         let expectedProducer = persistedResult.provenance.producer
         let ledger = try await store.loadRunLedger(runID: context.runID)
         let manifest = try await store.loadRunManifest(runID: context.runID)
+        let integrity = await context.infrastructure.verifyArtifact(resultArtifact)
 
+        #expect(integrity.isVerified, "Expected exact PDK result binding to verify: \(integrity.issues)")
         #expect(resultArtifact.producer == expectedProducer)
-        #expect(ledger.artifacts.first { $0.locator == resultArtifact.locator } == resultArtifact)
-        #expect(manifest.artifacts.first { $0.locator == resultArtifact.locator } == resultArtifact)
+        #expect(ledger.artifacts.contains(resultArtifact))
+        #expect(manifest.artifacts.contains(resultArtifact))
     }
 
     private func makeRoot(name: String) throws -> URL {
@@ -331,6 +351,18 @@ struct PDKFlowStageExecutorTests {
         let destination = root.appending(path: "fixtures")
         try PDKFixtureMaterializer.materialize(in: destination)
         return destination
+    }
+
+    private func isExactLocalBinding(
+        _ binding: FlowArtifactBinding,
+        pathSuffix: String
+    ) -> Bool {
+        guard case .local(let artifactID, let rootID, let relativePath) = binding.availability else {
+            return false
+        }
+        return artifactID == binding.reference.id
+            && rootID == XcircuiteWorkspaceStore.workspaceArtifactRootID
+            && relativePath.stringValue.hasSuffix(pathSuffix)
     }
 
 }

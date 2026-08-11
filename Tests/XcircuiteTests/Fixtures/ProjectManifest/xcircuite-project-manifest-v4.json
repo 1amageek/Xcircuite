@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 4,
+  "identity": {
+    "projectID": "contract-fixture-project",
+    "displayName": "Contract Fixture",
+    "topDesignName": "TOP"
+  },
+  "databaseMounts": [
+    {
+      "mountID": "library",
+      "alias": "standard-cells",
+      "providerProfileID": "local-sqlite",
+      "availabilityReference": {
+        "namespace": "workspace",
+        "segments": [
+          "libraries",
+          "standard-cells"
+        ]
+      },
+      "expectedDatabaseID": "00000000000000010000000000000001",
+      "requestedAuthorization": [
+        "read"
+      ],
+      "requiredFeatureCapabilities": [
+        {
+          "capabilityID": "design.query",
+          "versions": {
+            "lowerBound": {
+              "major": 1,
+              "minor": 0,
+              "patch": 0
+            },
+            "upperBound": {
+              "major": 2,
+              "minor": 0,
+              "patch": 0
+            }
+          },
+          "necessity": "required"
+        }
+      ],
+      "necessity": "optional",
+      "cachePolicy": "verifiedCacheAllowed"
+    },
+    {
+      "mountID": "target",
+      "alias": "active-design",
+      "providerProfileID": "local-sqlite",
+      "availabilityReference": {
+        "namespace": "workspace",
+        "segments": [
+          "designs",
+          "active"
+        ]
+      },
+      "expectedDatabaseID": "00000000000000020000000000000002",
+      "requestedAuthorization": [
+        "proposeCandidate",
+        "read"
+      ],
+      "requiredFeatureCapabilities": [
+        {
+          "capabilityID": "design.query",
+          "versions": {
+            "lowerBound": {
+              "major": 1,
+              "minor": 0,
+              "patch": 0
+            },
+            "upperBound": {
+              "major": 2,
+              "minor": 0,
+              "patch": 0
+            }
+          },
+          "necessity": "required"
+        },
+        {
+          "capabilityID": "design.revision",
+          "versions": {
+            "lowerBound": {
+              "major": 1,
+              "minor": 0,
+              "patch": 0
+            },
+            "upperBound": {
+              "major": 2,
+              "minor": 0,
+              "patch": 0
+            }
+          },
+          "necessity": "required"
+        }
+      ],
+      "necessity": "required",
+      "cachePolicy": "providerOnly"
+    }
+  ],
+  "files": [
+    {
+      "logicalID": "source-netlist",
+      "reference": {
+        "id": "43697263756974654172746966616374436f6e74656e7400000100067368613235360020aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000000080",
+        "descriptor": {
+          "role": "input",
+          "kind": "netlist",
+          "format": "spice"
+        }
+      },
+      "availability": {
+        "local": {
+          "artifactID": "43697263756974654172746966616374436f6e74656e7400000100067368613235360020aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000000080",
+          "rootID": "xcircuite-project",
+          "relativePath": [
+            "netlists",
+            "top.spice"
+          ]
+        }
+      }
+    }
+  ],
+  "runs": [
+    {
+      "runID": "contract-run-1",
+      "manifestPath": ".xcircuite/runs/contract-run-1/manifest.json"
+    }
+  ]
+}

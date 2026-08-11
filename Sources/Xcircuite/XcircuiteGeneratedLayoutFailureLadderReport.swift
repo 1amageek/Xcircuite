@@ -1,4 +1,3 @@
-import DesignFlowKernel
 import Foundation
 import DesignFlowKernel
 
@@ -11,7 +10,7 @@ public struct XcircuiteGeneratedLayoutFailureLadderReport: Codable, Sendable, Ha
     public var stageNodes: [StageNode]
     public var suggestedActions: [SuggestedAction]
     /// Manifest reference for the persisted report file. Persisted report JSON omits this self-reference to keep the file digest acyclic.
-    public var reportArtifact: ArtifactReference?
+    public var reportArtifact: FlowArtifactBinding?
 
     public init(
         schemaVersion: Int = 1,
@@ -21,7 +20,7 @@ public struct XcircuiteGeneratedLayoutFailureLadderReport: Codable, Sendable, Ha
         summary: Summary,
         stageNodes: [StageNode],
         suggestedActions: [SuggestedAction],
-        reportArtifact: ArtifactReference? = nil
+        reportArtifact: FlowArtifactBinding? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.ladderID = ladderID

@@ -23,15 +23,15 @@ public struct XcircuiteSymbolicPlannerSolverValidationResult: Codable, Sendable,
     public var planReplayValidation: XcircuiteSymbolicPlannerPlanReplayValidation?
     public var proofValidation: XcircuiteSymbolicPlannerProofValidation?
     public var solverResult: XcircuiteSymbolicPlannerSolverResult
-    public var planReplayValidationArtifact: ArtifactReference?
-    public var proofValidationArtifact: ArtifactReference?
-    public var nativeCertificateArtifact: ArtifactReference?
-    public var planVerificationArtifact: ArtifactReference?
-    public var validationArtifact: ArtifactReference?
+    public var planReplayValidationArtifact: FlowArtifactBinding?
+    public var proofValidationArtifact: FlowArtifactBinding?
+    public var nativeCertificateArtifact: FlowArtifactBinding?
+    public var planVerificationArtifact: FlowArtifactBinding?
+    public var validationArtifact: FlowArtifactBinding?
     public var diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
 
     func attachingValidationArtifact(
-        _ artifact: ArtifactReference
+        _ artifact: FlowArtifactBinding
     ) -> XcircuiteSymbolicPlannerSolverValidationResult {
         var result = self
         result.validationArtifact = artifact
@@ -76,7 +76,7 @@ public struct XcircuiteSymbolicPlannerSolverValidationResult: Codable, Sendable,
     }
 
     public init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = 2,
         status: String,
         runID: String,
         toolID: String,
@@ -96,11 +96,11 @@ public struct XcircuiteSymbolicPlannerSolverValidationResult: Codable, Sendable,
         planReplayValidation: XcircuiteSymbolicPlannerPlanReplayValidation? = nil,
         proofValidation: XcircuiteSymbolicPlannerProofValidation? = nil,
         solverResult: XcircuiteSymbolicPlannerSolverResult,
-        planReplayValidationArtifact: ArtifactReference? = nil,
-        proofValidationArtifact: ArtifactReference? = nil,
-        nativeCertificateArtifact: ArtifactReference? = nil,
-        planVerificationArtifact: ArtifactReference?,
-        validationArtifact: ArtifactReference? = nil,
+        planReplayValidationArtifact: FlowArtifactBinding? = nil,
+        proofValidationArtifact: FlowArtifactBinding? = nil,
+        nativeCertificateArtifact: FlowArtifactBinding? = nil,
+        planVerificationArtifact: FlowArtifactBinding?,
+        validationArtifact: FlowArtifactBinding? = nil,
         diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
     ) {
         self.schemaVersion = schemaVersion
@@ -134,7 +134,7 @@ public struct XcircuiteSymbolicPlannerSolverValidationResult: Codable, Sendable,
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
-        guard schemaVersion == 1 else {
+        guard schemaVersion == 2 else {
             throw DecodingError.dataCorruptedError(
                 forKey: .schemaVersion,
                 in: container,
@@ -178,23 +178,23 @@ public struct XcircuiteSymbolicPlannerSolverValidationResult: Codable, Sendable,
             ),
             solverResult: try container.decode(XcircuiteSymbolicPlannerSolverResult.self, forKey: .solverResult),
             planReplayValidationArtifact: try container.decodeIfPresent(
-                ArtifactReference.self,
+                FlowArtifactBinding.self,
                 forKey: .planReplayValidationArtifact
             ),
             proofValidationArtifact: try container.decodeIfPresent(
-                ArtifactReference.self,
+                FlowArtifactBinding.self,
                 forKey: .proofValidationArtifact
             ),
             nativeCertificateArtifact: try container.decodeIfPresent(
-                ArtifactReference.self,
+                FlowArtifactBinding.self,
                 forKey: .nativeCertificateArtifact
             ),
             planVerificationArtifact: try container.decodeIfPresent(
-                ArtifactReference.self,
+                FlowArtifactBinding.self,
                 forKey: .planVerificationArtifact
             ),
             validationArtifact: try container.decodeIfPresent(
-                ArtifactReference.self,
+                FlowArtifactBinding.self,
                 forKey: .validationArtifact
             ),
             diagnostics: try container.decode(

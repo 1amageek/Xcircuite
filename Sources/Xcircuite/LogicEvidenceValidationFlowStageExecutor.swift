@@ -40,7 +40,7 @@ public struct LogicEvidenceValidationFlowStageExecutor: FlowStageExecutor {
                 from: Data(contentsOf: reportURL)
             )
             try report.validate()
-            let additionalArtifacts: [ArtifactReference] = [try reference(
+            let additionalArtifacts: [FlowArtifactBinding] = [try reference(
                 for: reportURL,
                 artifactID: "logic-evidence-validation-report",
                 context: context
@@ -105,7 +105,7 @@ public struct LogicEvidenceValidationFlowStageExecutor: FlowStageExecutor {
         for url: URL,
         artifactID: String,
         context: FlowExecutionContext
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         try artifactBuilder.reference(
             for: url,
             projectRoot: try context.xcircuiteProjectRoot(),

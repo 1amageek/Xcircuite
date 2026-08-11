@@ -44,10 +44,9 @@ public struct ReleaseSignoffEvidenceAssemblyFlowStageExecutor: FlowStageExecutor
                 kind: .request,
                 format: .json
             )
-            let requestURL = try requestArtifact.locator.location.resolvedFileURL(
-                relativeTo: projectRoot
+            let requestData = try await context.infrastructure.loadArtifactContent(
+                for: requestArtifact
             )
-            let requestData = try Data(contentsOf: requestURL)
             let retainedRequest = try await context.persistArtifact(
                 requestData,
                 artifactID: "release-signoff-evidence-assembly-request",
@@ -187,7 +186,14 @@ public struct ReleaseSignoffEvidenceAssemblyFlowStageExecutor: FlowStageExecutor
         )
     }
 
-    private func uniqueArtifacts(_ artifacts: [ArtifactReference]) -> [ArtifactReference] {
-        Array(Set(artifacts)).sorted { $0.path < $1.path }
+    private func uniqueArtifacts(
+        _ artifacts: [FlowArtifactBinding]
+    ) -> [FlowArtifactBinding] {
+        Array(Set(artifacts)).sorted(by: {
+            if $0.logicalID != $1.logicalID {
+                return $0.logicalID < $1.logicalID
+            }
+            return $0.reference.id.description < $1.reference.id.description
+        })
     }
 }

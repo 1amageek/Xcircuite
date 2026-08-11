@@ -11,7 +11,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyComparison: Codable, Sendable,
     public var requestedValidationPaths: [String]
     public var selectedCandidateIndex: Int
     public var selectedToolID: String
-    public var selectedValidationArtifact: ArtifactReference?
+    public var selectedValidationArtifact: FlowArtifactBinding?
     public var candidateCount: Int
     public var passedCandidateCount: Int
     public var failedCandidateCount: Int
@@ -28,7 +28,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyComparison: Codable, Sendable,
         requestedValidationPaths: [String],
         selectedCandidateIndex: Int,
         selectedToolID: String,
-        selectedValidationArtifact: ArtifactReference?,
+        selectedValidationArtifact: FlowArtifactBinding?,
         candidateCount: Int,
         passedCandidateCount: Int,
         failedCandidateCount: Int,

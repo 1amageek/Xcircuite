@@ -30,25 +30,32 @@ public struct PhysicalDesignReviewFlowStageExecutor: FlowStageExecutor, FlowStag
         do {
             try await context.checkCancellation()
             try validate(stage: stage)
-            let manifestURL = try await manifestInput.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
+            let projectRoot = try context.xcircuiteProjectRoot()
+            let manifestBinding = try await manifestInput.resolveArtifactReference(
+                projectRoot: projectRoot,
                 runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            )
-            let manifestReference = try foundationReference(
-                for: manifestURL,
-                projectRoot: try context.xcircuiteProjectRoot(),
+                infrastructure: context.infrastructure,
                 artifactID: "physical-design-run-manifest",
                 kind: .report,
                 format: .json
             )
+            let manifestReference = try PhysicalDesignArtifactBinding(
+                flowBinding: manifestBinding
+            )
             let validator = PhysicalDesignArtifactReviewValidator(
-                artifactStore: FileSystemPhysicalDesignArtifactStore(projectRoot: try context.xcircuiteProjectRoot())
+                artifactStore: FileSystemPhysicalDesignArtifactStore(projectRoot: projectRoot)
             )
             let packet = try await validator.preparePacket(
                 manifestReference: manifestReference,
                 reviewScope: reviewScope
             )
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: [manifestBinding.reference]
+                        + packet.manifest.artifacts.map(\.reference),
+                    stageID: stage.stageID,
+                    context: context
+                )
             try await context.checkCancellation()
             let packetReference = try await persist(
                 packet,
@@ -134,7 +141,7 @@ public struct PhysicalDesignReviewFlowStageExecutor: FlowStageExecutor, FlowStag
         fileName: String,
         artifactID: String,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let data = try PhysicalDesignJSONCodec().encode(value)
         return try await context.persistArtifact(
             data,
@@ -152,20 +159,16 @@ public struct PhysicalDesignReviewFlowStageExecutor: FlowStageExecutor, FlowStag
         artifactID: String,
         kind: ArtifactKind,
         format: ArtifactFormat
-    ) throws -> ArtifactReference {
-        let path = try ProjectPathBoundary().relativePath(for: url, projectRoot: projectRoot)
-        let data = try Data(contentsOf: url)
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: .input,
-                kind: kind,
-                format: format
-            ),
-            digest: try SHA256ContentDigester().digest(data: data),
-            byteCount: UInt64(data.count)
+    ) throws -> PhysicalDesignArtifactBinding {
+        let binding = try StageArtifactReferenceBuilder().reference(
+            for: url,
+            projectRoot: projectRoot,
+            artifactID: artifactID,
+            role: .input,
+            kind: kind,
+            format: format
         )
+        return try PhysicalDesignArtifactBinding(flowBinding: binding)
     }
 
     private func flowDiagnostic(_ diagnostic: DesignDiagnostic) -> FlowDiagnostic {

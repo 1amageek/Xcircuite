@@ -32,9 +32,7 @@ struct LogicDesignFlowStageExecutorTests {
         #expect(result.artifacts.count == 3)
         #expect(result.gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
         #expect(result.artifacts.contains { $0.artifactID == "logic-design" })
-        #expect(result.artifacts.allSatisfy {
-            LocalArtifactVerifier().verify($0, relativeTo: root).isVerified
-        })
+        await expectVerified(result.artifacts, using: context.infrastructure)
         #expect(FileManager.default.fileExists(atPath: root
             .appending(path: ".xcircuite/runs/logic-elaboration-adapter")
             .appending(path: "stages/logic.elaborate/raw/logic-design.json").path))
@@ -106,9 +104,7 @@ struct LogicDesignFlowStageExecutorTests {
         #expect(result.status == .succeeded)
         #expect(result.artifacts.count == 6)
         #expect(result.gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
-        #expect(result.artifacts.allSatisfy {
-            LocalArtifactVerifier().verify($0, relativeTo: root).isVerified
-        })
+        await expectVerified(result.artifacts, using: context.infrastructure)
         #expect(FileManager.default.fileExists(atPath: root
             .appending(path: ".xcircuite/runs/logic-power-adapter")
             .appending(path: "stages/logic.power-intent/raw/power-intent.json").path))
@@ -125,6 +121,19 @@ struct LogicDesignFlowStageExecutorTests {
             toolRegistry: ToolRegistry(),
             healthResults: [:]
         )
+    }
+
+    private func expectVerified(
+        _ artifacts: [FlowArtifactBinding],
+        using infrastructure: any FlowRunInfrastructure
+    ) async {
+        for artifact in artifacts {
+            let integrity = await infrastructure.verifyArtifact(artifact)
+            #expect(
+                integrity.isVerified,
+                "Expected exact local binding verification for \(artifact.logicalID); issues: \(integrity.issues)"
+            )
+        }
     }
 
     private func makeRoot(name: String) throws -> URL {

@@ -20,7 +20,7 @@ struct LogicEngineStageExecutionSupport: Sendable {
         context: FlowExecutionContext,
         producer: ProducerIdentity? = nil,
         mode: FlowArtifactPersistenceMode = .replaceable
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await context.persistJSONArtifact(
             result,
             artifactID: artifactID,
@@ -35,8 +35,8 @@ struct LogicEngineStageExecutionSupport: Sendable {
     func result(
         status: LogicExecutionStatus,
         diagnostics: [DesignDiagnostic],
-        artifacts: [ArtifactReference],
-        resultArtifact: ArtifactReference,
+        artifacts: [FlowArtifactBinding],
+        resultArtifact: FlowArtifactBinding,
         stageID: String,
         gateID: String,
         context: FlowExecutionContext
@@ -76,11 +76,11 @@ struct LogicEngineStageExecutionSupport: Sendable {
 
     func rtlResult(
         _ result: RTLVerificationResult,
-        resultArtifact: ArtifactReference,
+        resultArtifact: FlowArtifactBinding,
         stageID: String,
         gateID: String,
         context: FlowExecutionContext,
-        additionalArtifacts: [ArtifactReference] = [],
+        additionalArtifacts: [FlowArtifactBinding] = [],
         additionalDiagnostics: [DesignDiagnostic] = [],
         stageStatusOverride: FlowStageStatus? = nil,
         gateStatusOverride: FlowGateStatus? = nil
@@ -94,7 +94,12 @@ struct LogicEngineStageExecutionSupport: Sendable {
             }
             return FlowDiagnostic(severity: severity, code: diagnostic.code, message: diagnostic.message)
         } + additionalDiagnostics.map(Self.flowDiagnostic)
-        let artifacts = result.artifacts + [resultArtifact] + additionalArtifacts
+        let artifacts = try result.artifactBindings.enumerated().map { index, binding in
+            return try binding.flowArtifactBinding(
+                producer: result.provenance.producer,
+                fallbackLogicalID: "\(stageID)-rtl-artifact-\(index + 1)"
+            )
+        } + [resultArtifact] + additionalArtifacts
         let integrityGate = StageArtifactIntegrityGateBuilder().gate(
             for: artifacts,
             projectRoot: try context.xcircuiteProjectRoot()
@@ -125,6 +130,37 @@ struct LogicEngineStageExecutionSupport: Sendable {
             ],
             artifacts: artifacts
         )
+    }
+
+    func logicArtifactBindings(
+        _ bindings: [LogicArtifactBinding],
+        logicalIDsByReference: [ArtifactReference: String],
+        producer: ProducerIdentity,
+        context: FlowExecutionContext
+    ) throws -> [FlowArtifactBinding] {
+        let returnedReferences = Set(bindings.map(\.reference))
+        for (reference, logicalID) in logicalIDsByReference where !returnedReferences.contains(reference) {
+            throw LogicArtifactFlowBindingError.staleLogicalIDProjection(logicalID: logicalID)
+        }
+        let projectedLogicalIDs = logicalIDsByReference.values
+        guard Set(projectedLogicalIDs).count == projectedLogicalIDs.count else {
+            let duplicate = Dictionary(grouping: projectedLogicalIDs, by: { $0 })
+                .first(where: { $0.value.count > 1 })?.key ?? "unknown"
+            throw LogicArtifactFlowBindingError.duplicateLogicalID(duplicate)
+        }
+        let projectRoot = try context.xcircuiteProjectRoot()
+        return try bindings.map { binding in
+            guard let logicalID = logicalIDsByReference[binding.reference] else {
+                throw LogicArtifactFlowBindingError.missingLogicalID(
+                    artifactID: binding.reference.id.description
+                )
+            }
+            return try binding.flowArtifactBinding(
+                logicalID: logicalID,
+                producer: producer,
+                projectRoot: projectRoot
+            )
+        }
     }
 
     func failure(

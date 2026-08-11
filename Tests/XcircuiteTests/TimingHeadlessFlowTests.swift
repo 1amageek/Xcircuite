@@ -89,7 +89,7 @@ struct TimingHeadlessFlowTests {
         )
         let timingArtifact = try #require(bundle.artifacts.first {
             $0.stageID == "timing.sta"
-                && $0.reference.path.hasSuffix("stages/timing.sta/raw/timing-sta-result.json")
+                && $0.binding.path.hasSuffix("stages/timing.sta/raw/timing-sta-result.json")
         })
         #expect(timingArtifact.integrity?.status == .verified)
         #expect(!timingArtifact.reference.digest.hexadecimalValue.isEmpty)
@@ -128,7 +128,7 @@ struct TimingHeadlessFlowTests {
         )
         #expect(resumedBundle.artifacts.first(where: {
             $0.stageID == "timing.sta"
-                && $0.reference.path.hasSuffix("stages/timing.sta/raw/timing-sta-result.json")
+                && $0.binding.path.hasSuffix("stages/timing.sta/raw/timing-sta-result.json")
                 && $0.integrity?.status == .verified
         }) != nil)
     }
@@ -229,8 +229,11 @@ struct TimingHeadlessFlowTests {
         try "{}".write(to: projectRoot.appending(path: "pdk.json"), atomically: true, encoding: .utf8)
     }
 
-    private func fileExists(_ reference: ArtifactReference, projectRoot: URL) -> Bool {
-        let url = reference.path.hasPrefix("/") ? URL(filePath: reference.path) : projectRoot.appending(path: reference.path)
+    private func fileExists(_ binding: FlowArtifactBinding, projectRoot: URL) -> Bool {
+        guard case .local(_, _, let relativePath) = binding.availability else {
+            return false
+        }
+        let url = projectRoot.appending(path: relativePath.stringValue)
         return FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
     }
 }

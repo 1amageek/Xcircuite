@@ -79,7 +79,7 @@ public struct XcircuiteSymbolicPlannerSolverCorpusAssessor: Sendable {
             )
             let failureCodes = validation.diagnostics
                 .filter { $0.severity == "error" }
-                .map(\.code)
+                .map { $0.code }
             caseResults.append(
                 XcircuiteSymbolicPlannerSolverCorpusCaseResult(
                     caseID: corpusCase.caseID,
@@ -148,8 +148,8 @@ public struct XcircuiteSymbolicPlannerSolverCorpusAssessor: Sendable {
         coveredCoverageTags: [String],
         missingRequiredCoverageTags: [String],
         coverageTagCounts: [String: Int],
-        suiteSpecArtifact: ArtifactReference?,
-        corpusArtifact: ArtifactReference?
+        suiteSpecArtifact: FlowArtifactBinding?,
+        corpusArtifact: FlowArtifactBinding?
     ) -> XcircuiteSymbolicPlannerSolverCorpusAssessment {
         var failureCodes = unique(caseResults.flatMap(\.failureCodes))
         if !missingRequiredCoverageTags.isEmpty {

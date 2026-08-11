@@ -220,10 +220,11 @@ extension XcircuiteFlowRuntimeTests {
             runID: "run-progress-signoff-follow",
             workspaceID: workspaceID
         )
-        #expect(bundle.artifacts.first(where: {
-            $0.purpose == .runProgress
-                && $0.reference.path == ".xcircuite/runs/run-progress-signoff-follow/progress.jsonl"
-        }) != nil)
+        let progressArtifact = bundle.artifacts.first { $0.purpose == .runProgress }
+        #expect(
+            progressArtifact?.binding.path
+                == ".xcircuite/runs/run-progress-signoff-follow/progress.jsonl"
+        )
     }
 
     @Test func runtimeProgressFollowStreamsNativeDRCStressStagesWithoutSequenceGaps() async throws {

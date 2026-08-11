@@ -33,6 +33,14 @@ struct XcircuiteFlowCLIArgumentParser {
         return intValue
     }
 
+    mutating func requiredUInt64(after option: String) throws -> UInt64 {
+        let value = try requiredValue(after: option)
+        guard let integerValue = UInt64(value) else {
+            throw XcircuiteFlowCLIError.invalidValue(option: option, value: value)
+        }
+        return integerValue
+    }
+
     mutating func requiredDouble(after option: String) throws -> Double {
         let value = try requiredValue(after: option)
         guard let doubleValue = Double(value), doubleValue.isFinite else {

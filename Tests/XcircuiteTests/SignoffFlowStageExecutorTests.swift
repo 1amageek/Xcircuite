@@ -70,19 +70,19 @@ struct SignoffFlowStageExecutorTests {
         #expect(result.stages[0].gates.contains { $0.gateID == "drc" && $0.status == .passed })
         #expect(result.stages[0].gates.contains { $0.gateID == "drc-artifacts" && $0.status == .passed })
         #expect(result.stages[0].gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
-        #expect(result.stages[0].artifacts.contains { $0.path.contains("drc-report") })
-        #expect(result.stages[0].artifacts.contains { $0.path.contains("drc-artifact-manifest") })
+        let artifactPaths = try localArtifactPaths(result.stages[0].artifacts)
+        #expect(artifactPaths.contains { $0.contains("drc-report") })
+        #expect(artifactPaths.contains { $0.contains("drc-artifact-manifest") })
         let requestArtifact = try #require(result.stages[0].artifacts.first {
             $0.artifactID == "drc-request"
         })
-        #expect(requestArtifact.locator.role == .input)
+        #expect(requestArtifact.role == .input)
         let executionArtifact = try #require(result.stages[0].artifacts.first {
             $0.artifactID == "drc-execution-result"
         })
-        let executionURL = try executionArtifact.locator.location.resolvedFileURL(relativeTo: root)
-        let execution = try JSONDecoder().decode(
+        let execution = try await services.store.readJSON(
             DRCExecutionResult.self,
-            from: Data(contentsOf: executionURL)
+            from: executionArtifact
         )
         #expect(execution.provenance.producer.identifier == "layout-verify")
         #expect(execution.provenance.producer.version == DRCExecutionProvenance.nativeImplementationVersion)
@@ -93,25 +93,27 @@ struct SignoffFlowStageExecutorTests {
         #expect(execution.provenance.invocation != nil)
         #expect(execution.provenance.environment != nil)
         #expect(executionArtifact.producer == execution.provenance.producer)
-        let manifestURL = try #require(execution.artifactManifestURL)
-        let manifest = try JSONDecoder().decode(
+        _ = try #require(execution.artifactManifestURL)
+        let manifestArtifactCandidate = try artifactBinding(
+            in: result.stages[0].artifacts,
+            withLocalPathContaining: "drc-artifact-manifest"
+        )
+        let manifestArtifact = try #require(manifestArtifactCandidate)
+        let manifest = try await services.store.readJSON(
             DRCArtifactManifest.self,
-            from: Data(contentsOf: manifestURL)
+            from: manifestArtifact
         )
         #expect(manifest.producer == execution.provenance.producer)
-        let manifestArtifact = try #require(result.stages[0].artifacts.first {
-            $0.path.contains("drc-artifact-manifest")
-        })
         #expect(manifestArtifact.producer == execution.provenance.producer)
         let summaryArtifact = try #require(result.stages[0].artifacts.first { $0.artifactID == "drc-summary" })
         #expect(summaryArtifact.producer == execution.provenance.producer)
-        let summary = try decodeDRCSummary(summaryArtifact, root: root)
+        let summary = try await decodeDRCSummary(summaryArtifact, store: services.store)
         #expect(summary.summary.status == "passed")
         #expect(summary.summary.activeViolationCount == 0)
         let envelopeArtifact = try #require(result.stages[0].artifacts.first {
-            $0.path.hasSuffix("-drc-summary-envelope.json")
+            $0.artifactID == "007-drc-drc-summary-envelope"
         })
-        let envelope = try decodeArtifactEnvelope(envelopeArtifact, root: root)
+        let envelope = try await decodeArtifactEnvelope(envelopeArtifact, store: services.store)
         let observations = try #require(envelope.observationSet)
         let evaluation = try #require(envelope.evaluationResult)
         #expect(envelope.artifactID == "drc-summary")
@@ -173,9 +175,10 @@ struct SignoffFlowStageExecutorTests {
         )
 
         let artifacts = result.stages[0].artifacts
+        let artifactPaths = try localArtifactPaths(artifacts)
         #expect(result.status == .succeeded)
-        #expect(artifacts.contains { $0.path.contains(".xcircuite/runs/run-drc/stages/007-drc/raw") })
-        #expect(artifacts.allSatisfy { !$0.path.hasPrefix("/") })
+        #expect(artifactPaths.contains { $0.contains(".xcircuite/runs/run-drc/stages/007-drc/raw") })
+        #expect(artifactPaths.allSatisfy { !$0.hasPrefix("/") })
         #expect(!directoryContainsReport(externalDirectory))
     }
 
@@ -261,14 +264,15 @@ struct SignoffFlowStageExecutorTests {
         )
 
         let artifacts = result.stages[0].artifacts
+        let artifactPaths = try localArtifactPaths(artifacts)
         #expect(result.status == .succeeded)
-        #expect(artifacts.contains { $0.path.contains("drc-report") })
-        #expect(artifacts.contains { $0.path.contains("drc-artifact-manifest") })
+        #expect(artifactPaths.contains { $0.contains("drc-report") })
+        #expect(artifactPaths.contains { $0.contains("drc-artifact-manifest") })
         #expect(artifacts.contains { $0.artifactID == "drc-summary" })
         #expect(result.stages[0].gates.contains { $0.gateID == "drc-artifacts" && $0.status == .passed })
         #expect(result.stages[0].gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
-        #expect(artifacts.contains { $0.path.contains("drc.log") })
-        #expect(artifacts.allSatisfy { !$0.path.hasPrefix("/") })
+        #expect(artifactPaths.contains { $0.contains("drc.log") })
+        #expect(artifactPaths.allSatisfy { !$0.hasPrefix("/") })
     }
 
     @Test func drcExecutorFailsManifestGateWhenOutputIsNotIndexed() async throws {
@@ -481,14 +485,14 @@ struct SignoffFlowStageExecutorTests {
         #expect(result.stages[0].gates.first?.status == .failed)
         #expect(result.stages[0].diagnostics.contains { $0.code == "met1.width" })
         let summaryArtifact = try #require(result.stages[0].artifacts.first { $0.artifactID == "drc-summary" })
-        let summary = try decodeDRCSummary(summaryArtifact, root: root)
+        let summary = try await decodeDRCSummary(summaryArtifact, store: services.store)
         #expect(summary.summary.status == "failed")
         #expect(summary.summary.activeViolationCount == 1)
         #expect(summary.summary.violationBuckets.first?.ruleID == "met1.width")
         let envelopeArtifact = try #require(result.stages[0].artifacts.first {
-            $0.path.hasSuffix("-drc-summary-envelope.json")
+            $0.artifactID == "007-drc-drc-summary-envelope"
         })
-        let envelope = try decodeArtifactEnvelope(envelopeArtifact, root: root)
+        let envelope = try await decodeArtifactEnvelope(envelopeArtifact, store: services.store)
         let observations = try #require(envelope.observationSet)
         let evaluation = try #require(envelope.evaluationResult)
         #expect(evaluation.status == .rejected)
@@ -581,8 +585,12 @@ struct SignoffFlowStageExecutorTests {
         let repairHintsArtifact = try #require(stage.artifacts.first {
             $0.artifactID == "drc-repair-hints"
         })
-        #expect(repairHintsArtifact.path.hasSuffix("raw/drc-repair-hints.json"))
-        let repairHints = try decodeDRCRepairHints(repairHintsArtifact, root: root)
+        let repairHintsPath = try localArtifactPath(repairHintsArtifact)
+        #expect(repairHintsPath.hasSuffix("raw/drc-repair-hints.json"))
+        let repairHints = try await decodeDRCRepairHints(
+            repairHintsArtifact,
+            store: services.store
+        )
         #expect(repairHints.status == "ready")
         #expect(repairHints.activeDiagnosticCount == 1)
         #expect(repairHints.hintCount == 1)
@@ -604,14 +612,13 @@ struct SignoffFlowStageExecutorTests {
         )
         #expect(bundle.artifacts.first(where: {
             $0.stageID == "007-drc"
-                && $0.reference.artifactID == "drc-repair-hints"
-                && $0.reference.path == repairHintsArtifact.path
+                && $0.binding == repairHintsArtifact
         }) != nil)
         #expect(bundle.coverageRefs?.contains {
             $0.domain == "drc"
                 && $0.stageID == "007-drc"
                 && $0.artifactID == "drc-repair-hints"
-                && $0.path == repairHintsArtifact.path
+                && $0.path == repairHintsArtifact.availabilityDescription
         } == true)
     }
 
@@ -659,24 +666,36 @@ struct SignoffFlowStageExecutorTests {
             ]
         )
 
+        if result.status != .succeeded {
+            let diagnostics = result.stages.flatMap(\.diagnostics).map {
+                "\($0.code): \($0.message)"
+            }
+            Issue.record("Unexpected native LVS flow failure: \(diagnostics.joined(separator: "; "))")
+        }
         #expect(result.status == .succeeded)
         #expect(result.stages[0].gates.contains { $0.gateID == "tool-trust" && $0.status == .passed })
         #expect(result.stages[0].gates.contains { $0.gateID == "lvs" && $0.status == .passed })
         #expect(result.stages[0].gates.contains { $0.gateID == "lvs-artifacts" && $0.status == .passed })
         #expect(result.stages[0].gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
-        #expect(result.stages[0].artifacts.contains { $0.path.contains("lvs-report") })
-        #expect(result.stages[0].artifacts.contains { $0.path.contains("lvs-artifact-manifest") })
+        let artifactPaths = try localArtifactPaths(result.stages[0].artifacts)
+        #expect(artifactPaths.contains { $0.contains("lvs-report") })
+        #expect(artifactPaths.contains { $0.contains("lvs-artifact-manifest") })
         let requestArtifact = try #require(result.stages[0].artifacts.first {
             $0.artifactID == "lvs-request"
         })
-        #expect(requestArtifact.locator.role == .input)
+        #expect(requestArtifact.role == .input)
         let executionArtifact = try #require(result.stages[0].artifacts.first {
             $0.artifactID == "lvs-execution-result"
         })
-        let executionURL = try executionArtifact.locator.location.resolvedFileURL(relativeTo: root)
-        let execution = try JSONDecoder().decode(
+        let executionArtifactPath = try executionArtifact.localLocator()
+            .location
+            .resolvedFileURL(relativeTo: root)
+            .path(percentEncoded: false)
+        #expect(executionArtifactPath.contains("lvs-report"))
+        #expect(Set(result.stages[0].artifacts.map(\.reference)).count == result.stages[0].artifacts.count)
+        let execution = try await services.store.readJSON(
             LVSExecutionResult.self,
-            from: Data(contentsOf: executionURL)
+            from: executionArtifact
         )
         #expect(execution.provenance.producer.identifier == "lvsengine-native")
         #expect(execution.provenance.producer.version == LVSExecutionProvenance.nativeImplementationVersion)
@@ -691,27 +710,29 @@ struct SignoffFlowStageExecutorTests {
         #expect(execution.provenance.invocation != nil)
         #expect(execution.provenance.environment != nil)
         #expect(executionArtifact.producer == execution.provenance.producer)
-        let manifestURL = try #require(execution.artifactManifestURL)
-        let manifest = try JSONDecoder().decode(
+        _ = try #require(execution.artifactManifestURL)
+        let manifestArtifactCandidate = try artifactBinding(
+            in: result.stages[0].artifacts,
+            withLocalPathContaining: "lvs-artifact-manifest"
+        )
+        let manifestArtifact = try #require(manifestArtifactCandidate)
+        let manifest = try await services.store.readJSON(
             LVSArtifactManifest.self,
-            from: Data(contentsOf: manifestURL)
+            from: manifestArtifact
         )
         #expect(manifest.producer == execution.provenance.producer)
-        let manifestArtifact = try #require(result.stages[0].artifacts.first {
-            $0.path.contains("lvs-artifact-manifest")
-        })
         #expect(manifestArtifact.producer == execution.provenance.producer)
         let summaryArtifact = try #require(result.stages[0].artifacts.first { $0.artifactID == "lvs-summary" })
         #expect(summaryArtifact.producer == execution.provenance.producer)
-        let summary = try decodeLVSSummary(summaryArtifact, root: root)
+        let summary = try await decodeLVSSummary(summaryArtifact, store: services.store)
         #expect(summary.summary.executionStatus == .completed)
         #expect(summary.summary.verdict == .match)
         #expect(summary.summary.readiness == .ready)
         #expect(summary.summary.activeMismatchCount == 0)
         let envelopeArtifact = try #require(result.stages[0].artifacts.first {
-            $0.path.hasSuffix("-lvs-summary-envelope.json")
+            $0.artifactID == "008-lvs-lvs-summary-envelope"
         })
-        let envelope = try decodeArtifactEnvelope(envelopeArtifact, root: root)
+        let envelope = try await decodeArtifactEnvelope(envelopeArtifact, store: services.store)
         let observations = try #require(envelope.observationSet)
         let evaluation = try #require(envelope.evaluationResult)
         #expect(envelope.artifactID == "lvs-summary")
@@ -814,8 +835,12 @@ struct SignoffFlowStageExecutorTests {
         let policyArtifact = try #require(stage.artifacts.first {
             $0.artifactID == "lvs-device-policy-application-report"
         })
-        #expect(policyArtifact.path.hasSuffix("raw/lvs-device-policy-application-report.json"))
-        let persistedPolicyReport = try decodeLVSDevicePolicyReport(policyArtifact, root: root)
+        let policyArtifactPath = try localArtifactPath(policyArtifact)
+        #expect(policyArtifactPath.hasSuffix("raw/lvs-device-policy-application-report.json"))
+        let persistedPolicyReport = try await decodeLVSDevicePolicyReport(
+            policyArtifact,
+            store: services.store
+        )
         #expect(persistedPolicyReport.status == .partial)
         #expect(persistedPolicyReport.policyPath == "/tmp/lvs-device-policy.json")
         #expect(persistedPolicyReport.appliedRuleCount == 1)
@@ -826,7 +851,7 @@ struct SignoffFlowStageExecutorTests {
         #expect(persistedPolicyReport.unobservedRules.first?.targetModels == ["pmos"])
 
         let summaryArtifact = try #require(stage.artifacts.first { $0.artifactID == "lvs-summary" })
-        let summary = try decodeLVSSummary(summaryArtifact, root: root)
+        let summary = try await decodeLVSSummary(summaryArtifact, store: services.store)
         #expect(summary.summary.devicePolicySummary?.status == .partial)
         #expect(summary.summary.devicePolicySummary?.policyRuleCount == 3)
         #expect(summary.summary.devicePolicySummary?.appliedRuleCount == 1)
@@ -834,12 +859,12 @@ struct SignoffFlowStageExecutorTests {
         #expect(summary.summary.devicePolicySummary?.unobservedRuleCount == 1)
 
         let envelopeArtifact = try #require(stage.artifacts.first {
-            $0.path.hasSuffix("-lvs-summary-envelope.json")
+            $0.artifactID == "008-lvs-lvs-summary-envelope"
         })
-        let envelope = try decodeArtifactEnvelope(envelopeArtifact, root: root)
+        let envelope = try await decodeArtifactEnvelope(envelopeArtifact, store: services.store)
         #expect(envelope.dependencies.contains {
             $0.artifactID == "lvs-device-policy-application-report"
-                && $0.path == policyArtifact.path
+                && $0.path == policyArtifactPath
         })
         let observations = try #require(envelope.observationSet)
         #expect(channelValue("lvs-device-policy-present", in: observations) == .boolean(true))
@@ -854,14 +879,13 @@ struct SignoffFlowStageExecutorTests {
         )
         #expect(bundle.artifacts.first(where: {
             $0.stageID == "008-lvs"
-                && $0.reference.artifactID == "lvs-device-policy-application-report"
-                && $0.reference.path == policyArtifact.path
+                && $0.binding == policyArtifact
         }) != nil)
         #expect(bundle.coverageRefs?.contains {
             $0.domain == "lvs"
                 && $0.stageID == "008-lvs"
                 && $0.artifactID == "lvs-device-policy-application-report"
-                && $0.path == policyArtifact.path
+                && $0.path == policyArtifact.availabilityDescription
         } == true)
     }
 
@@ -907,16 +931,16 @@ struct SignoffFlowStageExecutorTests {
         #expect(result.stages[0].gates.contains { $0.gateID == "lvs" && $0.status == .failed })
         #expect(result.stages[0].diagnostics.contains { $0.code == "LVS_MODEL_MISMATCH" })
         let summaryArtifact = try #require(result.stages[0].artifacts.first { $0.artifactID == "lvs-summary" })
-        let summary = try decodeLVSSummary(summaryArtifact, root: root)
+        let summary = try await decodeLVSSummary(summaryArtifact, store: services.store)
         #expect(summary.summary.executionStatus == .completed)
         #expect(summary.summary.verdict == .mismatch)
         #expect(summary.summary.readiness == .ready)
         #expect(summary.summary.activeMismatchCount == 1)
         #expect(summary.summary.mismatchBuckets.first?.ruleID == "LVS_MODEL_MISMATCH")
         let envelopeArtifact = try #require(result.stages[0].artifacts.first {
-            $0.path.hasSuffix("-lvs-summary-envelope.json")
+            $0.artifactID == "008-lvs-lvs-summary-envelope"
         })
-        let envelope = try decodeArtifactEnvelope(envelopeArtifact, root: root)
+        let envelope = try await decodeArtifactEnvelope(envelopeArtifact, store: services.store)
         let observations = try #require(envelope.observationSet)
         let evaluation = try #require(envelope.evaluationResult)
         #expect(evaluation.status == .rejected)
@@ -1102,14 +1126,15 @@ struct SignoffFlowStageExecutorTests {
         )
 
         let artifacts = result.stages[0].artifacts
+        let artifactPaths = try localArtifactPaths(artifacts)
         #expect(result.status == .succeeded)
-        #expect(artifacts.contains { $0.path.contains("lvs-report") })
-        #expect(artifacts.contains { $0.path.contains("lvs-artifact-manifest") })
+        #expect(artifactPaths.contains { $0.contains("lvs-report") })
+        #expect(artifactPaths.contains { $0.contains("lvs-artifact-manifest") })
         #expect(artifacts.contains { $0.artifactID == "lvs-summary" })
         #expect(result.stages[0].gates.contains { $0.gateID == "lvs-artifacts" && $0.status == .passed })
         #expect(result.stages[0].gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
-        #expect(artifacts.contains { $0.path.contains("lvs.log") })
-        #expect(artifacts.allSatisfy { !$0.path.hasPrefix("/") })
+        #expect(artifactPaths.contains { $0.contains("lvs.log") })
+        #expect(artifactPaths.allSatisfy { !$0.hasPrefix("/") })
     }
 
     @Test func lvsExecutorFailsManifestGateWhenOutputIsNotIndexed() async throws {
@@ -1352,57 +1377,69 @@ struct SignoffFlowStageExecutorTests {
     }
 
     private func requestArtifactDigest(for url: URL) throws -> ContentDigest {
-        try SHA256ContentDigester().digest(fileAt: url, using: .sha256)
+        try ContentDigest(
+            algorithm: .sha256,
+            hexadecimalValue: fixtureSHA256(data: Data(contentsOf: url))
+        )
     }
 
     private func decodeDRCSummary(
-        _ reference: ArtifactReference,
-        root: URL
-    ) throws -> DRCRunSummaryReport {
-        try JSONDecoder().decode(
-            DRCRunSummaryReport.self,
-            from: Data(contentsOf: root.appending(path: reference.path))
-        )
+        _ binding: FlowArtifactBinding,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> DRCRunSummaryReport {
+        try await store.readJSON(DRCRunSummaryReport.self, from: binding)
     }
 
     private func decodeDRCRepairHints(
-        _ reference: ArtifactReference,
-        root: URL
-    ) throws -> DRCRepairHintReport {
-        try JSONDecoder().decode(
-            DRCRepairHintReport.self,
-            from: Data(contentsOf: root.appending(path: reference.path))
-        )
+        _ binding: FlowArtifactBinding,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> DRCRepairHintReport {
+        try await store.readJSON(DRCRepairHintReport.self, from: binding)
     }
 
     private func decodeLVSSummary(
-        _ reference: ArtifactReference,
-        root: URL
-    ) throws -> LVSRunSummaryReport {
-        try JSONDecoder().decode(
-            LVSRunSummaryReport.self,
-            from: Data(contentsOf: root.appending(path: reference.path))
-        )
+        _ binding: FlowArtifactBinding,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> LVSRunSummaryReport {
+        try await store.readJSON(LVSRunSummaryReport.self, from: binding)
     }
 
     private func decodeLVSDevicePolicyReport(
-        _ reference: ArtifactReference,
-        root: URL
-    ) throws -> LVSDevicePolicyApplicationReport {
-        try JSONDecoder().decode(
-            LVSDevicePolicyApplicationReport.self,
-            from: Data(contentsOf: root.appending(path: reference.path))
-        )
+        _ binding: FlowArtifactBinding,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> LVSDevicePolicyApplicationReport {
+        try await store.readJSON(LVSDevicePolicyApplicationReport.self, from: binding)
     }
 
     private func decodeArtifactEnvelope(
-        _ reference: ArtifactReference,
-        root: URL
-    ) throws -> FlowArtifactEnvelope {
-        try JSONDecoder().decode(
-            FlowArtifactEnvelope.self,
-            from: Data(contentsOf: root.appending(path: reference.path))
-        )
+        _ binding: FlowArtifactBinding,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> FlowArtifactEnvelope {
+        try await store.readJSON(FlowArtifactEnvelope.self, from: binding)
+    }
+
+    private func localArtifactPath(
+        _ binding: FlowArtifactBinding
+    ) throws -> String {
+        try binding.requireLocalRelativePath().stringValue
+    }
+
+    private func localArtifactPaths(
+        _ bindings: [FlowArtifactBinding]
+    ) throws -> [String] {
+        try bindings.map(localArtifactPath)
+    }
+
+    private func artifactBinding(
+        in bindings: [FlowArtifactBinding],
+        withLocalPathContaining fragment: String
+    ) throws -> FlowArtifactBinding? {
+        for binding in bindings {
+            if try localArtifactPath(binding).contains(fragment) {
+                return binding
+            }
+        }
+        return nil
     }
 
     private func channelValue(
@@ -1797,6 +1834,15 @@ struct SignoffFlowStageExecutorTests {
         }
 
         func run(_ request: LVSRequest) async throws -> LVSExecutionResult {
+            guard !request.executionInputBindings.isEmpty,
+                  request.executionInputBindings.allSatisfy({
+                      $0.reference.id == $0.availability.artifactID
+                          && $0.verifyLocalContent()
+                  }) else {
+                throw LVSError.invalidInput(
+                    "Expected exact integrity-verified LVS input bindings"
+                )
+            }
             guard request.layoutGDSURL != nil else {
                 throw LVSError.invalidInput("Expected layout GDS URL")
             }
@@ -1836,7 +1882,6 @@ struct SignoffFlowStageExecutorTests {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try correspondenceJSON.write(to: correspondenceURL, atomically: true, encoding: .utf8)
-            let hasher = SHA256ContentDigester()
             let manifest = LVSArtifactManifest(
                 generatedAt: "2026-06-19T00:00:00Z",
                 backendID: "native-gds",
@@ -1853,7 +1898,7 @@ struct SignoffFlowStageExecutorTests {
                         kind: .report,
                         path: reportURL.lastPathComponent,
                         byteCount: try Data(contentsOf: reportURL).count,
-                        sha256: try hasher.digest(fileAt: reportURL).hexadecimalValue
+                        sha256: try fixtureSHA256(data: Data(contentsOf: reportURL))
                     ),
                     LVSArtifactRecord(
                         id: "log",
@@ -1867,7 +1912,7 @@ struct SignoffFlowStageExecutorTests {
                         kind: .correspondence,
                         path: correspondenceURL.lastPathComponent,
                         byteCount: try Data(contentsOf: correspondenceURL).count,
-                        sha256: try hasher.digest(fileAt: correspondenceURL).hexadecimalValue
+                        sha256: try fixtureSHA256(data: Data(contentsOf: correspondenceURL))
                     ),
                     LVSArtifactRecord(
                         id: "manifest",
@@ -1924,7 +1969,6 @@ struct SignoffFlowStageExecutorTests {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try correspondenceJSON.write(to: correspondenceURL, atomically: true, encoding: .utf8)
-            let hasher = SHA256ContentDigester()
             let manifest = LVSArtifactManifest(
                 generatedAt: "2026-06-29T00:00:00Z",
                 backendID: "native",
@@ -1941,7 +1985,7 @@ struct SignoffFlowStageExecutorTests {
                         kind: .report,
                         path: reportURL.lastPathComponent,
                         byteCount: try Data(contentsOf: reportURL).count,
-                        sha256: try hasher.digest(fileAt: reportURL).hexadecimalValue
+                        sha256: try fixtureSHA256(data: Data(contentsOf: reportURL))
                     ),
                     LVSArtifactRecord(
                         id: "log",
@@ -1955,7 +1999,7 @@ struct SignoffFlowStageExecutorTests {
                         kind: .correspondence,
                         path: correspondenceURL.lastPathComponent,
                         byteCount: try Data(contentsOf: correspondenceURL).count,
-                        sha256: try hasher.digest(fileAt: correspondenceURL).hexadecimalValue
+                        sha256: try fixtureSHA256(data: Data(contentsOf: correspondenceURL))
                     ),
                     LVSArtifactRecord(
                         id: "manifest",

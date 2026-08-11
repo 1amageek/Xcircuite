@@ -5,16 +5,13 @@ import DesignFlowKernel
 public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
     private let workspaceStore: XcircuiteWorkspaceStore
     private let artifactStore: XcircuitePlanningArtifactStore
-    private let artifactVerifier: LocalArtifactVerifier
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        artifactStore: XcircuitePlanningArtifactStore
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
-        self.artifactVerifier = artifactVerifier
     }
 
     public func synthesizeCandidatePlan(
@@ -26,7 +23,7 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
             throw XcircuiteParameterCandidatePlanSynthesisError.invalidRank(rank)
         }
         let manifest = try await loadRunManifest(runID: request.runID)
-        let problemPath = try await requiredPath(
+        let problemBinding = try await requiredBinding(
             explicitPath: request.problemPath,
             artifactID: request.problemArtifactID ?? XcircuitePlanningArtifactStore.problemArtifactID,
             manifest: manifest,
@@ -35,7 +32,7 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
             expectedFormat: .json,
             missingError: .missingProblemReference
         )
-        let candidatesPath = try await requiredPath(
+        let candidatesBinding = try await requiredBinding(
             explicitPath: request.parameterCandidatesPath,
             artifactID: request.parameterCandidatesArtifactID ?? XcircuitePlanningArtifactStore.parameterCandidatesArtifactID,
             manifest: manifest,
@@ -44,14 +41,17 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
             expectedFormat: .text,
             missingError: .missingParameterCandidatesReference
         )
-        let problem = try await workspaceStore.readJSON(XcircuiteCircuitPlanningProblem.self, from: problemPath)
+        let problemPath = problemBinding.path
+        let candidatesPath = candidatesBinding.path
+        let problemData = try await workspaceStore.loadArtifactContent(for: problemBinding)
+        let problem = try JSONDecoder().decode(XcircuiteCircuitPlanningProblem.self, from: problemData)
         guard problem.runID == request.runID else {
             throw XcircuiteParameterCandidatePlanSynthesisError.runMismatch(
                 expected: request.runID,
                 actual: problem.runID
             )
         }
-        let candidates = try await readParameterCandidates(path: candidatesPath)
+        let candidates = try await readParameterCandidates(binding: candidatesBinding)
         let feedbackSummary = try await loadRejectedPlanFeedback(
             request: request,
             manifest: manifest,
@@ -134,7 +134,7 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
         candidate: XcircuiteParameterCandidate,
         sourceAction: XcircuitePlanningCandidateAction,
         strategy: String = "parameter-candidate-to-netlist-edit"
-    ) throws -> XcircuiteCandidatePlan {
+    ) throws -> XcircuitePlanningCandidateDraft {
         let planID = try identifier("\(problem.problemID)-\(candidate.candidateID)-edit-plan")
         let netlistRef = selectedNetlistReference(problem: problem, sourceAction: sourceAction)
         var blockers: [String] = []
@@ -164,7 +164,7 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
             blockers: blockers
         )
         let reviewProjection = XcircuiteCandidatePlanReviewProjection()
-        return XcircuiteCandidatePlan(
+        return XcircuitePlanningCandidateDraft(
             planID: planID,
             problemID: problem.problemID,
             runID: problem.runID,
@@ -702,12 +702,12 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
         manifest: FlowRunManifest,
         projectRoot: URL
     ) async throws -> XcircuiteRejectedPlanFeedbackSummary {
-        let path = try await optionalRejectedPlansPath(
+        let binding = try await optionalRejectedPlansBinding(
             request: request,
             manifest: manifest,
             projectRoot: projectRoot
         )
-        guard let path else {
+        guard let binding else {
             return XcircuiteRejectedPlanFeedbackSummary(
                 runID: request.runID,
                 rejectedPlansPath: nil,
@@ -716,7 +716,8 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
                 excludedCandidateIDs: []
             )
         }
-        let records = try await readRejectedPlanRecords(path: path)
+        let path = binding.path
+        let records = try await readRejectedPlanRecords(binding: binding)
         if let mismatched = records.first(where: { $0.runID != request.runID }) {
             throw XcircuiteParameterCandidatePlanSynthesisError.runMismatch(
                 expected: request.runID,
@@ -730,33 +731,34 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
         )
     }
 
-    private func optionalRejectedPlansPath(
+    private func optionalRejectedPlansBinding(
         request: XcircuiteParameterCandidatePlanSynthesisRequest,
         manifest: FlowRunManifest,
         projectRoot: URL
-    ) async throws -> String? {
+    ) async throws -> FlowArtifactBinding? {
         if let path = request.rejectedPlansPath {
-            return try await verifiedExplicitPath(
+            return try await verifiedExplicitBinding(
                 path,
                 artifactID: request.rejectedPlansArtifactID,
                 manifest: manifest,
                 runID: request.runID,
                 projectRoot: projectRoot,
                 expectedFormat: .text
-            ).path
+            )
         }
         let artifactID = request.rejectedPlansArtifactID ?? XcircuitePlanningArtifactStore.rejectedPlansArtifactID
-        return try await verifiedManifestArtifactReference(
+        return try await verifiedManifestArtifactBinding(
             artifactID: artifactID,
             expectedFormat: .text,
             manifest: manifest,
             runID: request.runID,
             projectRoot: projectRoot
-        )?.path
+        )
     }
 
-    private func readParameterCandidates(path: String) async throws -> [XcircuiteParameterCandidate] {
-        let data = try await workspaceStore.read(from: path)
+    private func readParameterCandidates(binding: FlowArtifactBinding) async throws -> [XcircuiteParameterCandidate] {
+        let path = binding.path
+        let data = try await workspaceStore.loadArtifactContent(for: binding)
         guard let text = String(data: data, encoding: .utf8) else {
             throw XcircuiteParameterCandidatePlanSynthesisError.invalidJSONLine(path: path, line: 1)
         }
@@ -772,8 +774,9 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
         return candidates
     }
 
-    private func readRejectedPlanRecords(path: String) async throws -> [XcircuiteRejectedPlanRecord] {
-        let data = try await workspaceStore.read(from: path)
+    private func readRejectedPlanRecords(binding: FlowArtifactBinding) async throws -> [XcircuiteRejectedPlanRecord] {
+        let path = binding.path
+        let data = try await workspaceStore.loadArtifactContent(for: binding)
         guard let text = String(data: data, encoding: .utf8) else {
             throw XcircuiteParameterCandidatePlanSynthesisError.invalidRejectedPlanJSONLine(path: path, line: 1)
         }
@@ -796,7 +799,7 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
         return try await workspaceStore.loadRunManifest(runID: runID)
     }
 
-    private func requiredPath(
+    private func requiredBinding(
         explicitPath: String?,
         artifactID: String?,
         manifest: FlowRunManifest,
@@ -804,21 +807,21 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
         projectRoot: URL,
         expectedFormat: ArtifactFormat,
         missingError: XcircuiteParameterCandidatePlanSynthesisError
-    ) async throws -> String {
+    ) async throws -> FlowArtifactBinding {
         if let explicitPath {
-            return try await verifiedExplicitPath(
+            return try await verifiedExplicitBinding(
                 explicitPath,
                 artifactID: artifactID,
                 manifest: manifest,
                 runID: runID,
                 projectRoot: projectRoot,
                 expectedFormat: expectedFormat
-            ).path
+            )
         }
         guard let artifactID else {
             throw missingError
         }
-        guard let reference = try await verifiedManifestArtifactReference(
+        guard let binding = try await verifiedManifestArtifactBinding(
             artifactID: artifactID,
             expectedFormat: expectedFormat,
             manifest: manifest,
@@ -830,17 +833,17 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
                 artifactID: artifactID
             )
         }
-        return reference.path
+        return binding
     }
 
-    private func verifiedExplicitPath(
+    private func verifiedExplicitBinding(
         _ explicitPath: String,
         artifactID: String?,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL,
         expectedFormat: ArtifactFormat
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let matches = manifest.artifacts.filter { $0.path == explicitPath }
         guard matches.count <= 1 else {
             throw XcircuiteParameterCandidatePlanSynthesisError.invalidArtifactReference(
@@ -848,34 +851,34 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
                 reason: "multiple manifest artifacts reference the same explicit path."
             )
         }
-        let reference: ArtifactReference
+        let binding: FlowArtifactBinding
         if let match = matches.first {
-            reference = match
+            binding = match
         } else {
-            reference = try await workspaceStore.makeArtifactReference(
+            binding = try await workspaceStore.makeArtifactBinding(
                 forProjectRelativePath: explicitPath,
-                artifactID: artifactID,
+                logicalID: artifactID,
                 kind: .other,
                 format: expectedFormat
             )
         }
-        try validateArtifactReference(
-            reference,
+        try await validateArtifactBinding(
+            binding,
             expectedArtifactID: artifactID,
             expectedFormat: expectedFormat,
             runID: runID,
             projectRoot: projectRoot
         )
-        return reference
+        return binding
     }
 
-    private func verifiedManifestArtifactReference(
+    private func verifiedManifestArtifactBinding(
         artifactID: String,
         expectedFormat: ArtifactFormat,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         let matches = manifest.artifacts.filter { $0.artifactID == artifactID }
         guard !matches.isEmpty else {
             return nil
@@ -886,40 +889,40 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
                 reason: "run manifest contains \(matches.count) artifacts with the same artifact ID."
             )
         }
-        let reference = matches[0]
-        try validateArtifactReference(
-            reference,
+        let binding = matches[0]
+        try await validateArtifactBinding(
+            binding,
             expectedArtifactID: artifactID,
             expectedFormat: expectedFormat,
             runID: runID,
             projectRoot: projectRoot
         )
-        return reference
+        return binding
     }
 
-    private func validateArtifactReference(
-        _ reference: ArtifactReference,
+    private func validateArtifactBinding(
+        _ binding: FlowArtifactBinding,
         expectedArtifactID: String?,
         expectedFormat: ArtifactFormat,
         runID: String,
         projectRoot: URL
-    ) throws {
-        if let expectedArtifactID, reference.artifactID != expectedArtifactID {
+    ) async throws {
+        if let expectedArtifactID, binding.logicalID != expectedArtifactID {
             throw XcircuiteParameterCandidatePlanSynthesisError.invalidArtifactReference(
-                path: reference.path,
+                path: binding.availabilityDescription,
                 reason: "artifactID does not match requested \(expectedArtifactID)."
             )
         }
-        guard reference.kind == .other, reference.format == expectedFormat else {
+        guard binding.kind == .other, binding.format == expectedFormat else {
             throw XcircuiteParameterCandidatePlanSynthesisError.invalidArtifactReference(
-                path: reference.path,
-                reason: "expected \(expectedFormat.rawValue) artifact, got \(reference.kind.rawValue)/\(reference.format.rawValue)."
+                path: binding.availabilityDescription,
+                reason: "expected \(expectedFormat.rawValue) artifact, got \(binding.kind.rawValue)/\(binding.format.rawValue)."
             )
         }
-        let integrity = artifactVerifier.verify(reference, relativeTo: projectRoot)
+        let integrity = await workspaceStore.verifyArtifact(binding)
         guard integrity.isVerified else {
             throw XcircuiteParameterCandidatePlanSynthesisError.artifactIntegrityFailed(
-                path: reference.path,
+                path: binding.availabilityDescription,
                 status: integrity.flowVerificationStatus,
                 message: integrity.diagnosticMessage
             )

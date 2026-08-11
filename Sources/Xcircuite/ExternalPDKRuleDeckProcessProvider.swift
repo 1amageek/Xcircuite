@@ -72,7 +72,7 @@ public struct ExternalPDKRuleDeckProcessProvider: PDKExternalRuleDeckResultProvi
         provenance: ExecutionProvenance,
         finding: PDKValidationFinding
     ) throws -> Data {
-        let result = PDKRuleDeckInspectionResult(
+        let result = try PDKRuleDeckInspectionResult(
             schemaVersion: PDKRuleDeckInspectionRequest.currentSchemaVersion,
             runID: request.runID,
             status: .failed,

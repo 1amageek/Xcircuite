@@ -82,15 +82,10 @@ public struct XcircuiteGeneratedLayoutSignoffPromotionAssessor: Sendable {
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let assessmentReference = try await workspaceStore.persistProjectArtifact(
-            content: encoder.encode(assessmentWithoutSelfRef),
-            id: ArtifactID(rawValue: "generated-layout-signoff-promotion-assessment"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: assessmentPath),
-                role: .output,
-                kind: .report,
-                format: .json
-            )
+        let assessmentReference = try await workspaceStore.persistProjectJSON(
+            assessmentWithoutSelfRef,
+            id: "generated-layout-signoff-promotion-assessment",
+            path: assessmentPath
         )
         let assessmentArtifact = try artifactFingerprint(assessmentReference)
 
@@ -179,7 +174,7 @@ public struct XcircuiteGeneratedLayoutSignoffPromotionAssessor: Sendable {
         generatedOracleReady: Bool,
         blockers: [XcircuiteGeneratedLayoutSignoffPromotionAssessment.Blocker],
         status: XcircuiteGeneratedLayoutSignoffPromotionAssessment.Status,
-        assessmentArtifact: ArtifactReference?
+        assessmentArtifact: FlowArtifactBinding?
     ) throws -> XcircuiteGeneratedLayoutSignoffPromotionAssessment {
         XcircuiteGeneratedLayoutSignoffPromotionAssessment(
             promotionID: request.promotionID,
@@ -425,12 +420,12 @@ public struct XcircuiteGeneratedLayoutSignoffPromotionAssessor: Sendable {
     }
 
     private func artifactFingerprint(
-        _ reference: ArtifactReference
+        _ reference: FlowArtifactBinding
     ) throws -> XcircuiteGeneratedLayoutSignoffPromotionAssessment.ArtifactFingerprint {
         try XcircuiteGeneratedLayoutSignoffPromotionAssessment.ArtifactFingerprint(
-            path: reference.locator.location.value,
-            sha256: reference.digest.hexadecimalValue,
-            byteCount: Int64(reference.byteCount)
+            path: reference.availabilityDescription,
+            sha256: reference.reference.digest.hexadecimalValue,
+            byteCount: Int64(reference.reference.byteCount)
         )
     }
 

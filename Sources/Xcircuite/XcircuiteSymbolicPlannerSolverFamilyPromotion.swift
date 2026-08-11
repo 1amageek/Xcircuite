@@ -8,12 +8,12 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromotion: Codable, Sendable, 
     public var comparisonID: String
     public var selectedCandidateIndex: Int
     public var selectedToolID: String
-    public var sourceComparisonArtifact: ArtifactReference?
-    public var sourceValidationArtifact: ArtifactReference?
-    public var promotedCandidatePlanArtifact: ArtifactReference
-    public var promotedSolverPlanArtifact: ArtifactReference?
-    public var promotedPlanReplayValidationArtifact: ArtifactReference?
-    public var promotedPlanVerificationArtifact: ArtifactReference?
+    public var sourceComparisonArtifact: FlowArtifactBinding?
+    public var sourceValidationArtifact: FlowArtifactBinding?
+    public var promotedCandidatePlanArtifact: FlowArtifactBinding
+    public var promotedSolverPlanArtifact: FlowArtifactBinding?
+    public var promotedPlanReplayValidationArtifact: FlowArtifactBinding?
+    public var promotedPlanVerificationArtifact: FlowArtifactBinding?
     public var verificationStatus: String?
     public var verificationAccepted: Bool?
     public var diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
@@ -25,12 +25,12 @@ public struct XcircuiteSymbolicPlannerSolverFamilyPromotion: Codable, Sendable, 
         comparisonID: String,
         selectedCandidateIndex: Int,
         selectedToolID: String,
-        sourceComparisonArtifact: ArtifactReference?,
-        sourceValidationArtifact: ArtifactReference?,
-        promotedCandidatePlanArtifact: ArtifactReference,
-        promotedSolverPlanArtifact: ArtifactReference?,
-        promotedPlanReplayValidationArtifact: ArtifactReference?,
-        promotedPlanVerificationArtifact: ArtifactReference?,
+        sourceComparisonArtifact: FlowArtifactBinding?,
+        sourceValidationArtifact: FlowArtifactBinding?,
+        promotedCandidatePlanArtifact: FlowArtifactBinding,
+        promotedSolverPlanArtifact: FlowArtifactBinding?,
+        promotedPlanReplayValidationArtifact: FlowArtifactBinding?,
+        promotedPlanVerificationArtifact: FlowArtifactBinding?,
         verificationStatus: String?,
         verificationAccepted: Bool?,
         diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic] = []

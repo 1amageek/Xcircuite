@@ -16,8 +16,14 @@ struct ElectricalSignoffRepairRevisionFlowStageExecutorTests {
     func appliesSelectedCandidateAsImmutableRevision() async throws {
         let root = URL(filePath: NSTemporaryDirectory()).appending(path: "electrical-repair-revision-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer {
+            do {
+                try FileManager.default.removeItem(at: root)
+            } catch {
+                Issue.record("Failed to remove temporary root: \(error)")
+            }
+        }
         let runID = "electrical-repair-revision-run"
-        let designDigest = String(repeating: "d", count: 64)
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         _ = try await prepareTestRun(runID: runID, store: store)
         let snapshot = PhysicalDesignSnapshot(
@@ -30,22 +36,46 @@ struct ElectricalSignoffRepairRevisionFlowStageExecutorTests {
             nets: [PhysicalDesignSnapshot.Net(id: "N1", pinIDs: ["P1"])]
         )
         let snapshotData = try PhysicalDesignJSONCodec().encode(snapshot)
-        let layoutPath = ".xcircuite/input/layout.json"
-        try await store.write(snapshotData, to: layoutPath)
-        let layoutDigest = try SHA256ContentDigester().digest(data: snapshotData).hexadecimalValue
-        let layoutReference = try fixtureArtifactReference(
+        let layoutBinding = try writeFixture(
+            snapshotData,
+            path: ".xcircuite/input/layout.json",
             artifactID: "base-layout",
-            path: layoutPath,
             kind: .layout,
             format: .json,
-            sha256: layoutDigest,
-            byteCount: Int64(snapshotData.count)
+            root: root
         )
+        let designBinding = try writeFixture(
+            Data("{\"topDesignName\":\"top\"}".utf8),
+            path: "inputs/design.json",
+            artifactID: "design-input",
+            kind: .netlist,
+            format: .json,
+            root: root
+        )
+        let constraintBinding = try writeFixture(
+            Data("create_clock -name functional".utf8),
+            path: "inputs/constraints.sdc",
+            artifactID: "constraint-input",
+            kind: .constraint,
+            format: .sdc,
+            root: root
+        )
+        let pdkBinding = try writeFixture(
+            Data("{\"processID\":\"fixture\",\"version\":\"1\"}".utf8),
+            path: "inputs/pdk.json",
+            artifactID: "pdk-input",
+            kind: .technology,
+            format: .json,
+            root: root
+        )
+        let layoutDigest = layoutBinding.digest.hexadecimalValue
+        let designDigest = designBinding.digest.hexadecimalValue
+        let pdkDigest = pdkBinding.digest.hexadecimalValue
         let plan = ElectricalSignoffRepairPlan(
             runID: runID,
             designDigest: designDigest,
             layoutDigest: layoutDigest,
-            pdkDigest: String(repeating: "c", count: 64),
+            pdkDigest: pdkDigest,
             candidates: [ElectricalSignoffRepairPlan.Candidate(
                 candidateID: "repair-1",
                 axis: .erc,
@@ -58,59 +88,37 @@ struct ElectricalSignoffRepairRevisionFlowStageExecutorTests {
             sourceArtifactIDs: ["electrical-signoff-run-result"]
         )
         let planData = try JSONEncoder().encode(plan)
-        let planPath = ".xcircuite/repair-plan.json"
-        try await store.write(planData, to: planPath)
-        let planReference = try fixtureArtifactReference(
+        let planBinding = try writeFixture(
+            planData,
+            path: ".xcircuite/repair-plan.json",
             artifactID: "electrical-signoff-repair-plan",
-            path: planPath,
             kind: .report,
             format: .json,
-            sha256: try SHA256ContentDigester().digest(data: planData).hexadecimalValue,
-            byteCount: Int64(planData.count)
+            root: root
         )
-        let designReference = try makeFoundationReference(
-            id: "design-input",
-            path: "design.json",
-            kind: .netlist,
-            format: .json,
-            digest: String(repeating: "a", count: 64),
-            byteCount: 1
-        )
-        let constraintReference = try makeFoundationReference(
-            id: "constraint-input",
-            path: "constraints.sdc",
-            kind: .constraint,
-            format: .sdc,
-            digest: String(repeating: "b", count: 64),
-            byteCount: 1
-        )
-        let pdkReference = try makeFoundationReference(
-            id: "pdk-input",
-            path: "pdk.json",
-            kind: .technology,
-            format: .json,
-            digest: String(repeating: "c", count: 64),
-            byteCount: 1
-        )
-        let layoutFoundationReference = layoutReference
+        let designArtifact = try PhysicalDesignArtifactBinding(flowBinding: designBinding)
+        let constraintArtifact = try PhysicalDesignArtifactBinding(flowBinding: constraintBinding)
+        let pdkArtifact = try PhysicalDesignArtifactBinding(flowBinding: pdkBinding)
+        let layoutArtifact = try PhysicalDesignArtifactBinding(flowBinding: layoutBinding)
         let physicalRequest = PhysicalDesignRequest(
             runID: runID,
-            inputs: [],
+            inputBindings: [designArtifact, constraintArtifact, pdkArtifact, layoutArtifact],
             design: LogicDesignReference(
-                artifact: designReference,
+                artifact: designBinding.reference,
                 topDesignName: "top",
                 designDigest: designDigest
             ),
-            constraints: constraintReference,
+            constraints: constraintArtifact,
             requestedModeIDs: ["functional"],
             pdk: PDKReference(
-                manifest: pdkReference,
+                manifest: pdkBinding.reference,
+                manifestLocator: try pdkBinding.localLocator(),
                 processID: "fixture",
                 version: "1",
-                digest: pdkReference.digest.hexadecimalValue
+                digest: pdkDigest
             ),
             inputLayout: PhysicalDesignReference(
-                layoutArtifact: layoutFoundationReference,
+                layoutArtifact: layoutArtifact,
                 topCell: "top",
                 layoutDigest: layoutDigest
             ),
@@ -122,7 +130,7 @@ struct ElectricalSignoffRepairRevisionFlowStageExecutorTests {
         )
         let request = XcircuiteElectricalRepairRevisionRequest(
             runID: runID,
-            repairPlanArtifact: planReference,
+            repairPlanArtifact: planBinding,
             selectedCandidateID: "repair-1",
             physicalDesignRequest: physicalRequest
         )
@@ -145,35 +153,51 @@ struct ElectricalSignoffRepairRevisionFlowStageExecutorTests {
             result.status == FlowStageStatus.succeeded,
             "Unexpected repair result diagnostics: \(result.diagnostics)"
         )
-        let wrapperReference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-repair-revision" })
+        for binding in result.artifacts {
+            #expect(binding.reference.id == binding.availability.artifactID)
+            let integrity = await store.verifyArtifact(binding)
+            #expect(
+                integrity.isVerified,
+                "Expected exact artifact verification for \(binding.logicalID); issues: \(integrity.issues)"
+            )
+        }
+        let wrapperBinding = try #require(
+            result.artifacts.first { $0.logicalID == "electrical-signoff-repair-revision" }
+        )
         let persisted = try JSONDecoder().decode(
             XcircuiteElectricalRepairRevisionResult.self,
-            from: try await store.read(from: wrapperReference.path)
+            from: try await store.loadArtifactContent(for: wrapperBinding)
         )
-        #expect(persisted.committedNewRevision)
+        #expect(persisted.repairPlanArtifact == planBinding)
+        #expect(persisted.producedDistinctLayoutDigest)
         #expect(persisted.rerunRequired)
         #expect(persisted.digestLineage.parentLayoutDigest == layoutDigest)
         #expect(persisted.digestLineage.newLayoutDigest != layoutDigest)
+        #expect(persisted.digestLineage.designDigest == designDigest)
+        #expect(persisted.digestLineage.pdkDigest == pdkDigest)
     }
 }
 
-private func makeFoundationReference(
-    id: String,
+private func writeFixture(
+    _ data: Data,
     path: String,
+    artifactID: String,
     kind: ArtifactKind,
     format: ArtifactFormat,
-    digest: String,
-    byteCount: UInt64
-) throws -> ArtifactReference {
-    ArtifactReference(
-        id: try ArtifactID(rawValue: id),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: .input,
-            kind: kind,
-            format: format
-        ),
-        digest: try ContentDigest(algorithm: .sha256, hexadecimalValue: digest),
-        byteCount: byteCount
+    root: URL
+) throws -> FlowArtifactBinding {
+    let url = root.appending(path: path)
+    try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(),
+        withIntermediateDirectories: true
+    )
+    try data.write(to: url, options: .atomic)
+    return try StageArtifactReferenceBuilder().reference(
+        for: url,
+        projectRoot: root,
+        artifactID: artifactID,
+        role: .input,
+        kind: kind,
+        format: format
     )
 }

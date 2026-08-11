@@ -40,6 +40,13 @@ public struct XcircuiteSelectedSuggestedActionResolver: XcircuiteSuggestedAction
                 actual: actionRunID
             )
         }
+        switch action.operation {
+        case .executeCandidatePlan, .verifyCandidatePlan:
+            throw XcircuiteSelectedSuggestedActionResolutionError
+                .operationRequiresExplicitArtifacts(actionID: action.id)
+        default:
+            break
+        }
 
         let projection = project(operation: action.operation)
         let projectRoot = workspaceStore.projectRoot.path(percentEncoded: false)
@@ -99,20 +106,15 @@ public struct XcircuiteSelectedSuggestedActionResolver: XcircuiteSuggestedAction
             if let rejectedPlansArtifactID {
                 (
                     .generateCandidatePlan,
-                    ["--rejected-plans-artifact-id", rejectedPlansArtifactID.rawValue]
+                    ["--rejected-plans-artifact-id", rejectedPlansArtifactID]
                 )
             } else {
                 (.generateCandidatePlan, [])
             }
         case .executeCandidatePlan:
             (.executeCandidatePlan, [])
-        case .verifyCandidatePlan(let scope):
-            switch scope {
-            case .preExecution:
-                (.verifyCandidatePlan, ["--mode", "preflight"])
-            case .postExecution:
-                (.verifyCandidatePlan, ["--mode", "post-execution"])
-            }
+        case .verifyCandidatePlan:
+            (.verifyCandidatePlan, [])
         case .generateParameterCandidates:
             (.generateParameterCandidates, [])
         case .synthesizeParameterCandidatePlan:

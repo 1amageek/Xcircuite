@@ -10,9 +10,9 @@ public struct XcircuiteParameterCandidateGenerationResult: Codable, Sendable, Ha
     public var strategy: String
     public var candidateCount: Int
     public var problemPath: String
-    public var parameterCandidatesArtifact: ArtifactReference?
+    public var parameterCandidatesArtifact: FlowArtifactBinding?
     public var searchTrace: XcircuiteParameterCandidateSearchTrace?
-    public var searchTraceArtifact: ArtifactReference?
+    public var searchTraceArtifact: FlowArtifactBinding?
     public var diagnostics: [XcircuiteParameterCandidateDiagnostic]
 
     public init(
@@ -23,9 +23,9 @@ public struct XcircuiteParameterCandidateGenerationResult: Codable, Sendable, Ha
         strategy: String,
         candidateCount: Int,
         problemPath: String,
-        parameterCandidatesArtifact: ArtifactReference?,
+        parameterCandidatesArtifact: FlowArtifactBinding?,
         searchTrace: XcircuiteParameterCandidateSearchTrace? = nil,
-        searchTraceArtifact: ArtifactReference? = nil,
+        searchTraceArtifact: FlowArtifactBinding? = nil,
         diagnostics: [XcircuiteParameterCandidateDiagnostic]
     ) {
         self.schemaVersion = schemaVersion

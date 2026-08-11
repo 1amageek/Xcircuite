@@ -7,7 +7,7 @@ import DesignFlowKernel
 
 @Suite("Xcircuite parameter candidate plan synthesizer")
 struct XcircuiteParameterCandidatePlanSynthesizerTests {
-    @Test func synthesizeParameterCandidatePlanCLIAndExecuteNetlistEdit() async throws {
+    @Test func synthesizeParameterCandidatePlanCLIProducesAuditableDraft() async throws {
         let root = try makeTemporaryRoot("parameter-candidate-plan-synthesis")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -55,14 +55,14 @@ struct XcircuiteParameterCandidatePlanSynthesizerTests {
         let selectionTraceRef = try #require(synthesis.selectionTraceArtifact)
         let persistedSelectionTrace = try await store.readJSON(
             XcircuiteParameterCandidateSelectionTrace.self,
-            from: selectionTraceRef.path
+            from: selectionTraceRef
         )
         #expect(persistedSelectionTrace.selectedCandidateID == synthesis.selectedCandidateID)
         #expect(persistedSelectionTrace.parameterCandidatesPath == synthesis.parameterCandidatesPath)
 
         let plan = try await store.readJSON(
-            XcircuiteCandidatePlan.self,
-            from: synthesis.candidatePlanArtifact.path
+            XcircuitePlanningCandidateDraft.self,
+            from: synthesis.candidatePlanArtifact
         )
         #expect(plan.assumptions.map(\.assumptionID) == ["simulation-metric-current"])
         #expect(plan.riskClassifications.map(\.riskID) == ["metric-recovery-regression-risk"])
@@ -71,43 +71,14 @@ struct XcircuiteParameterCandidatePlanSynthesizerTests {
         #expect(step.parameterHints["netlistPath"] == .text("circuits/rc.spice"))
         #expect(step.parameterHints["sourceParameterCandidateID"] == .text(synthesis.selectedCandidateID))
 
-        let execution = try await XcircuiteCandidatePlanExecutor(
-            workspaceStore: store,
-            artifactStore: artifactStore
-        ).executeCandidatePlan(
-            request: XcircuiteCandidatePlanExecutionRequest(runID: "run-1"),
-            projectRoot: root
-        )
-
-        #expect(execution.status == "executed")
-        let netlistRef = try #require(execution.producedArtifacts.first {
-            $0.artifactID == "candidate-step-1-edited-netlist"
-        })
-        let editedNetlist = try String(contentsOf: root.appending(path: netlistRef.path), encoding: .utf8)
-        #expect(editedNetlist.contains("r=1.5k"))
-
-        let reportRef = try #require(execution.producedArtifacts.first {
-            $0.artifactID == "candidate-step-1-netlist-parameter-edit-report"
-        })
-        let report = try await store.readJSON(
-            XcircuiteNetlistParameterEditReport.self,
-            from: reportRef.path
-        )
-        #expect(report.sourceParameterCandidateID == synthesis.selectedCandidateID)
-        #expect(report.outputNetlistPath == netlistRef.path)
-        #expect(report.edits.first?.assignmentName == "R1")
-        #expect(report.edits.first?.targetKind == "component-parameter")
-        #expect(report.edits.first?.targetName == "r1")
-        #expect(report.edits.first?.parameterName == "r")
-        #expect(report.edits.first?.value == 1500)
-
         let ledger = try await store.loadRunLedger(runID: "run-1")
-        #expect(ledger.artifacts.contains { $0.id.rawValue == XcircuitePlanningArtifactStore.candidatePlanArtifactID })
+        #expect(ledger.artifacts.contains { $0.logicalID == XcircuitePlanningArtifactStore.candidatePlanArtifactID })
         #expect(ledger.artifacts.contains {
-            $0.id.rawValue == XcircuitePlanningArtifactStore.parameterCandidateSelectionTraceArtifactID
+            $0.logicalID == XcircuitePlanningArtifactStore.parameterCandidateSelectionTraceArtifactID
         })
-        #expect(ledger.artifacts.contains { $0.id.rawValue == "candidate-step-1-edited-netlist" })
-        #expect(ledger.artifacts.contains { $0.id.rawValue == "candidate-step-1-netlist-parameter-edit-report" })
+        #expect(!ledger.artifacts.contains {
+            $0.logicalID == "candidate-step-1-edited-netlist"
+        })
     }
 
     @Test func missingCandidateRankFailsWithoutReplacingCandidatePlan() async throws {
@@ -139,7 +110,7 @@ struct XcircuiteParameterCandidatePlanSynthesizerTests {
 
         let ledger = try await store.loadRunLedger(runID: "run-2")
         #expect(!ledger.artifacts.contains {
-            $0.id.rawValue == XcircuitePlanningArtifactStore.candidatePlanArtifactID
+            $0.logicalID == XcircuitePlanningArtifactStore.candidatePlanArtifactID
         })
     }
 

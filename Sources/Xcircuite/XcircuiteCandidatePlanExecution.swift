@@ -3,7 +3,7 @@ import CircuiteFoundation
 import DesignFlowKernel
 
 public struct XcircuiteCandidatePlanExecution: Codable, Sendable, Hashable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
     public let schemaVersion: Int
     public var runID: String
@@ -12,9 +12,11 @@ public struct XcircuiteCandidatePlanExecution: Codable, Sendable, Hashable {
     public var status: String
     public var candidatePlanRef: ArtifactReference
     public var stepResults: [XcircuiteCandidatePlanExecutionStepResult]
-    public var artifactReferences: [ArtifactReference]
+    public var artifactBindings: [FlowArtifactBinding]
+    public var artifactReferences: [ArtifactReference] { artifactBindings.map(\.reference) }
     public var executionCoverage: XcircuiteCandidatePlanExecutionCoverage
-    public var designDiffRef: ArtifactReference?
+    public var designDiffBinding: FlowArtifactBinding?
+    public var designDiffRef: ArtifactReference? { designDiffBinding?.reference }
     public var diagnostics: [XcircuitePlanVerificationDiagnostic]
     public var nextActions: [String]
 
@@ -25,7 +27,7 @@ public struct XcircuiteCandidatePlanExecution: Codable, Sendable, Hashable {
         status: String,
         candidatePlanRef: ArtifactReference,
         stepResults: [XcircuiteCandidatePlanExecutionStepResult],
-        artifactReferences: [ArtifactReference],
+        artifactBindings: [FlowArtifactBinding],
         executionCoverage: XcircuiteCandidatePlanExecutionCoverage = XcircuiteCandidatePlanExecutionCoverage(
             status: "not-evaluated",
             requiredFamilyIDs: [],
@@ -34,7 +36,7 @@ public struct XcircuiteCandidatePlanExecution: Codable, Sendable, Hashable {
             familyCoverage: [],
             producedArtifactIDs: []
         ),
-        designDiffRef: ArtifactReference? = nil,
+        designDiffBinding: FlowArtifactBinding? = nil,
         diagnostics: [XcircuitePlanVerificationDiagnostic],
         nextActions: [String]
     ) {
@@ -45,9 +47,9 @@ public struct XcircuiteCandidatePlanExecution: Codable, Sendable, Hashable {
         self.status = status
         self.candidatePlanRef = candidatePlanRef
         self.stepResults = stepResults
-        self.artifactReferences = artifactReferences
+        self.artifactBindings = artifactBindings
         self.executionCoverage = executionCoverage
-        self.designDiffRef = designDiffRef
+        self.designDiffBinding = designDiffBinding
         self.diagnostics = diagnostics
         self.nextActions = nextActions
     }
@@ -60,9 +62,9 @@ public struct XcircuiteCandidatePlanExecution: Codable, Sendable, Hashable {
         case status
         case candidatePlanRef
         case stepResults
-        case artifactReferences
+        case artifactBindings
         case executionCoverage
-        case designDiffRef
+        case designDiffBinding
         case diagnostics
         case nextActions
     }
@@ -87,15 +89,18 @@ public struct XcircuiteCandidatePlanExecution: Codable, Sendable, Hashable {
             [XcircuiteCandidatePlanExecutionStepResult].self,
             forKey: .stepResults
         )
-        self.artifactReferences = try container.decode(
-            [ArtifactReference].self,
-            forKey: .artifactReferences
+        self.artifactBindings = try container.decode(
+            [FlowArtifactBinding].self,
+            forKey: .artifactBindings
         )
         self.executionCoverage = try container.decode(
             XcircuiteCandidatePlanExecutionCoverage.self,
             forKey: .executionCoverage
         )
-        self.designDiffRef = try container.decodeIfPresent(ArtifactReference.self, forKey: .designDiffRef)
+        self.designDiffBinding = try container.decodeIfPresent(
+            FlowArtifactBinding.self,
+            forKey: .designDiffBinding
+        )
         self.diagnostics = try container.decode([XcircuitePlanVerificationDiagnostic].self, forKey: .diagnostics)
         self.nextActions = try container.decode([String].self, forKey: .nextActions)
     }
@@ -109,9 +114,9 @@ public struct XcircuiteCandidatePlanExecution: Codable, Sendable, Hashable {
         try container.encode(status, forKey: .status)
         try container.encode(candidatePlanRef, forKey: .candidatePlanRef)
         try container.encode(stepResults, forKey: .stepResults)
-        try container.encode(artifactReferences, forKey: .artifactReferences)
+        try container.encode(artifactBindings, forKey: .artifactBindings)
         try container.encode(executionCoverage, forKey: .executionCoverage)
-        try container.encodeIfPresent(designDiffRef, forKey: .designDiffRef)
+        try container.encodeIfPresent(designDiffBinding, forKey: .designDiffBinding)
         try container.encode(diagnostics, forKey: .diagnostics)
         try container.encode(nextActions, forKey: .nextActions)
     }

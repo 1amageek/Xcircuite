@@ -7,7 +7,7 @@ extension XcircuiteCandidatePlanGenerator {
         problemPath: String,
         strategy: String,
         actionDomainSnapshot: XcircuitePlanningActionDomainSnapshot? = nil,
-        actionDomainSnapshotRef: ArtifactReference? = nil,
+        actionDomainSnapshotRef: FlowArtifactBinding? = nil,
         rejectedPlanFeedback: XcircuiteRejectedPlanFeedbackSummary,
         calibrationContext: SymbolicCalibrationContext?,
         policyTrace: XcircuiteSymbolicPlannerPolicyTrace?
@@ -41,7 +41,7 @@ extension XcircuiteCandidatePlanGenerator {
         }
         let reviewProjection = XcircuiteCandidatePlanReviewProjection()
 
-        let plan = XcircuiteCandidatePlan(
+        let plan = XcircuitePlanningCandidateDraft(
             planID: planID,
             problemID: problem.problemID,
             runID: problem.runID,

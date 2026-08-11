@@ -1,8 +1,8 @@
-import CircuiteFoundation
+import DesignFlowKernel
 
 public extension XcircuiteFlowRuntimeSpec {
     func attachingQualificationRecord(
-        _ reference: ArtifactReference,
+        _ reference: FlowArtifactBinding,
         toStageID stageID: String
     ) throws -> XcircuiteFlowRuntimeSpec {
         try validate()
@@ -64,7 +64,7 @@ public extension XcircuiteFlowStageExecutorSpec {
         }
     }
 
-    func attachingQualificationRecord(_ reference: ArtifactReference) -> Self {
+    func attachingQualificationRecord(_ reference: FlowArtifactBinding) -> Self {
         switch self {
         case .logicElaboration(var spec): spec.tool.qualificationRecord = reference; return .logicElaboration(spec)
         case .logicLowering(var spec): spec.tool.qualificationRecord = reference; return .logicLowering(spec)

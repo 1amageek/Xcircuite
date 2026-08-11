@@ -11,8 +11,8 @@ public struct XcircuiteSymbolicPlannerSolverCorpusCaseResult: Codable, Sendable,
     public var goalCoverageStatus: String?
     public var missingGoalAtoms: [String]
     public var failureCodes: [String]
-    public var validationArtifact: ArtifactReference?
-    public var planVerificationArtifact: ArtifactReference?
+    public var validationArtifact: FlowArtifactBinding?
+    public var planVerificationArtifact: FlowArtifactBinding?
 
     public init(
         caseID: String,
@@ -24,8 +24,8 @@ public struct XcircuiteSymbolicPlannerSolverCorpusCaseResult: Codable, Sendable,
         goalCoverageStatus: String?,
         missingGoalAtoms: [String],
         failureCodes: [String],
-        validationArtifact: ArtifactReference?,
-        planVerificationArtifact: ArtifactReference?
+        validationArtifact: FlowArtifactBinding?,
+        planVerificationArtifact: FlowArtifactBinding?
     ) {
         self.caseID = caseID
         self.runID = runID

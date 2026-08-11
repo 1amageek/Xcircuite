@@ -61,35 +61,36 @@ struct LVSSummaryEnvelopeBuilderTests {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(summary).write(to: summaryURL, options: .atomic)
-        let capturedSummary = try LocalArtifactReferencer().reference(
-            ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: ".xcircuite/runs/\(runID)/stages/008-lvs/raw/lvs-summary.json"
-                ),
-                role: .output,
-                kind: .report,
-                format: .json
-            ),
-            relativeTo: root
+        let dependencyURL = rawDirectory.appending(path: "lvs-correspondence.json")
+        try Data("{}".utf8).write(to: dependencyURL, options: .atomic)
+        let producer = try ProducerIdentity(
+            kind: .engine,
+            identifier: "lvsengine-native",
+            version: LVSExecutionProvenance.nativeImplementationVersion,
+            build: LVSExecutionProvenance.currentExecutableDigest()
         )
-        let summaryReference = ArtifactReference(
-            id: try ArtifactID(rawValue: "lvs-summary"),
-            locator: capturedSummary.locator,
-            digest: capturedSummary.digest,
-            byteCount: capturedSummary.byteCount,
-            producer: try ProducerIdentity(
-                kind: .engine,
-                identifier: "lvsengine-native",
-                version: LVSExecutionProvenance.nativeImplementationVersion,
-                build: LVSExecutionProvenance.currentExecutableDigest()
-            )
+        let artifactBuilder = StageArtifactReferenceBuilder()
+        let summaryBinding = try artifactBuilder.reference(
+            for: summaryURL,
+            projectRoot: root,
+            artifactID: "lvs-summary",
+            kind: .report,
+            format: .json,
+            producer: producer
         )
-        let producer = try #require(summaryReference.producer)
+        let dependencyBinding = try artifactBuilder.reference(
+            for: dependencyURL,
+            projectRoot: root,
+            artifactID: "lvs-correspondence",
+            kind: .report,
+            format: .json,
+            producer: producer
+        )
 
         let envelopeReference = try await LVSSummaryEnvelopeBuilder().envelopeReference(
             summary: summary,
             summaryArtifactID: "lvs-summary",
-            stageArtifacts: [summaryReference],
+            stageArtifacts: [summaryBinding, dependencyBinding],
             gateStatus: .failed,
             diagnostics: [],
             stageID: "008-lvs",
@@ -108,6 +109,17 @@ struct LVSSummaryEnvelopeBuilderTests {
             FlowArtifactEnvelope.self,
             from: Data(contentsOf: root.appending(path: envelopeReference.path))
         )
+        #expect(envelope.binding == summaryBinding)
+        #expect(envelope.reference == summaryBinding.reference)
+        #expect(envelope.dependencies == [
+            FlowArtifactDependency(
+                artifactID: dependencyBinding.artifactID,
+                path: dependencyBinding.path,
+                role: dependencyBinding.artifactID,
+                required: true
+            ),
+        ])
+        #expect(envelopeReference.producer == producer)
         let feedbackSignals = try #require(envelope.evaluationResult?.feedbackSignals)
         let repairSignals = feedbackSignals.filter { $0.signalID.hasSuffix("-repair-feedback") }
 

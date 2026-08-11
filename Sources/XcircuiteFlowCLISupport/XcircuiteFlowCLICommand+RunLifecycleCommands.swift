@@ -123,19 +123,23 @@ extension XcircuiteFlowCLICommand {
         guard let contractPath else { throw XcircuiteFlowCLIError.missingOption("--contract-report") }
         let store = try XcircuiteWorkspaceStore(projectRoot: options.projectRoot)
         let workspaceID = try await workspaceID(for: store)
-        let dashboard = try await store.makeArtifactReference(
-            forProjectRelativePath: try workspacePath(dashboardPath, projectRoot: options.projectRoot),
-            artifactID: "release-signoff-dashboard-input",
-            role: .input,
+        let dashboard = try await retainRunInput(
+            path: dashboardPath,
+            logicalID: "release-signoff-dashboard-input",
             kind: .report,
-            format: .json
+            format: .json,
+            destinationFileName: "signoff-dashboard.json",
+            options: options,
+            store: store
         )
-        let contract = try await store.makeArtifactReference(
-            forProjectRelativePath: try workspacePath(contractPath, projectRoot: options.projectRoot),
-            artifactID: "release-contract-report-input",
-            role: .input,
+        let contract = try await retainRunInput(
+            path: contractPath,
+            logicalID: "release-contract-report-input",
             kind: .report,
-            format: .json
+            format: .json,
+            destinationFileName: "contract-report.json",
+            options: options,
+            store: store
         )
         let result = try await DefaultFlowRunReleaseEvidenceCollector(
             persistence: RunActionArtifactStore(
@@ -192,19 +196,23 @@ extension XcircuiteFlowCLICommand {
         guard let minimumRetentionDays else { throw XcircuiteFlowCLIError.missingOption("--minimum-retention-days") }
         let store = try XcircuiteWorkspaceStore(projectRoot: options.projectRoot)
         let workspaceID = try await workspaceID(for: store)
-        let dashboard = try await store.makeArtifactReference(
-            forProjectRelativePath: try workspacePath(dashboardPath, projectRoot: options.projectRoot),
-            artifactID: "retention-source-dashboard",
-            role: .input,
+        let dashboard = try await retainRunInput(
+            path: dashboardPath,
+            logicalID: "retention-source-dashboard",
             kind: .report,
-            format: .json
+            format: .json,
+            destinationFileName: "retention-source-dashboard.json",
+            options: options,
+            store: store
         )
-        let history = try await store.makeArtifactReference(
-            forProjectRelativePath: try workspacePath(historyPath, projectRoot: options.projectRoot),
-            artifactID: "retention-history",
-            role: .input,
+        let history = try await retainRunInput(
+            path: historyPath,
+            logicalID: "retention-history",
             kind: .release,
-            format: try ArtifactFormat(rawValue: "json-lines")
+            format: try ArtifactFormat(rawValue: "json-lines"),
+            destinationFileName: "retention-history.jsonl",
+            options: options,
+            store: store
         )
         let validator = DefaultFlowRunReleaseRetentionIndexValidator(persistence: store)
         let index = try await DefaultFlowRunReleaseRetentionIndexBuilder(
@@ -229,9 +237,17 @@ extension XcircuiteFlowCLICommand {
             actionKind: "release.build-retention-index"
         ).persistArtifact(
             content: data,
-            id: ArtifactID(rawValue: "qualification-retention-index"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: ".xcircuite/runs/\(options.runID)/qualification/retention-index.json"),
+            logicalID: "qualification-retention-index",
+            relativePath: try ArtifactRelativePath(
+                segments: [
+                    ".xcircuite",
+                    "runs",
+                    options.runID,
+                    "qualification",
+                    "retention-index.json",
+                ]
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .release,
                 format: .json
@@ -239,7 +255,13 @@ extension XcircuiteFlowCLICommand {
             runID: options.runID,
             mode: .replaceable
         )
-        return try encode(FlowRunReleaseRetentionIndexBuildResult(index: index, artifact: artifact), pretty: options.pretty)
+        return try encode(
+            FlowRunReleaseRetentionIndexBuildResult(
+                index: index,
+                artifact: artifact.reference
+            ),
+            pretty: options.pretty
+        )
     }
 
     static func validateRetentionIndex(arguments: [String]) async throws -> String {
@@ -484,14 +506,29 @@ extension XcircuiteFlowCLICommand {
         artifactID: String,
         runID: String,
         store: XcircuiteWorkspaceStore
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let ledger = try await store.loadRunLedger(runID: runID)
-        guard let reference = ledger.actions.reversed().lazy
-            .flatMap(\.outputs)
-            .first(where: { $0.artifactID == artifactID }) else {
-            throw FlowExecutionError.missingArtifact(artifactID)
+        let retained = Set(
+            ledger.runManifest.artifacts
+                + ledger.artifacts
+                + ledger.stages.flatMap(\.artifacts)
+        )
+        for action in ledger.actions.reversed() {
+            for output in action.outputs {
+                let matches = retained.filter {
+                    $0.logicalID == artifactID && $0.reference == output
+                }
+                guard matches.count <= 1 else {
+                    throw XcircuiteFlowCLIError.readFailed(
+                        "Action output \(artifactID) has ambiguous availability bindings."
+                    )
+                }
+                if let binding = matches.first {
+                    return binding
+                }
+            }
         }
-        return reference
+        throw FlowExecutionError.missingArtifact(artifactID)
     }
 
     private static func workspacePath(_ value: String, projectRoot: URL) throws -> String {
@@ -506,6 +543,52 @@ extension XcircuiteFlowCLICommand {
             throw XcircuiteFlowCLIError.invalidValue(option: "artifact-path", value: value)
         }
         return String(candidatePath.dropFirst(rootPath.count + 1))
+    }
+
+    private static func retainRunInput(
+        path: String,
+        logicalID: String,
+        kind: ArtifactKind,
+        format: ArtifactFormat,
+        destinationFileName: String,
+        options: RunLifecycleOptions,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> FlowArtifactBinding {
+        let projectRelativePath = try workspacePath(
+            path,
+            projectRoot: options.projectRoot
+        )
+        let sourceURL = options.projectRoot.appending(path: projectRelativePath)
+        let content: Data
+        do {
+            content = try Data(contentsOf: sourceURL, options: [.mappedIfSafe])
+        } catch {
+            throw XcircuiteFlowCLIError.readFailed(
+                "Could not retain input at \(projectRelativePath): \(error.localizedDescription)"
+            )
+        }
+        return try await store.persistArtifact(
+            content: content,
+            logicalID: logicalID,
+            relativePath: try ArtifactRelativePath(
+                segments: [
+                    ".xcircuite",
+                    "runs",
+                    options.runID,
+                    "inputs",
+                    "release",
+                    destinationFileName,
+                ]
+            ),
+            descriptor: ArtifactDescriptor(
+                role: .input,
+                kind: kind,
+                format: format
+            ),
+            runID: options.runID,
+            producer: nil,
+            mode: .immutable
+        )
     }
 }
 

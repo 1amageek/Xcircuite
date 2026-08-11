@@ -1,9 +1,4 @@
 import Foundation
-import DRCEngine
-import LayoutCore
-import LayoutIO
-import LVSEngine
-import PEXEngine
 import DesignFlowKernel
 
 extension XcircuiteCandidatePlanVerifier {
@@ -42,7 +37,7 @@ extension XcircuiteCandidatePlanVerifier {
     }
 
     func stepResults(
-        for plan: XcircuiteCandidatePlan,
+        for plan: XcircuitePlanningCandidateDraft,
         actionDomainSnapshot: XcircuitePlanningActionDomainSnapshot?
     ) -> [XcircuitePlanVerificationStepResult] {
         symbolicVerificationSummary(
@@ -53,7 +48,7 @@ extension XcircuiteCandidatePlanVerifier {
     }
 
     func symbolicVerificationSummary(
-        for plan: XcircuiteCandidatePlan,
+        for plan: XcircuitePlanningCandidateDraft,
         actionDomainSnapshot: XcircuitePlanningActionDomainSnapshot?,
         planningProblem: XcircuiteCircuitPlanningProblem?
     ) -> SymbolicVerificationSummary {
@@ -78,39 +73,6 @@ extension XcircuiteCandidatePlanVerifier {
         )
     }
 
-    func postExecutionSymbolicVerificationSummary(
-        for plan: XcircuiteCandidatePlan,
-        actionDomainSnapshot: XcircuitePlanningActionDomainSnapshot?,
-        planningProblem: XcircuiteCircuitPlanningProblem?,
-        execution: XcircuiteCandidatePlanExecution
-    ) -> SymbolicVerificationSummary {
-        let initialState = initialSymbolicState(for: plan, planningProblem: planningProblem)
-        var symbolicState = initialState
-        var results: [XcircuitePlanVerificationStepResult] = []
-        for step in plan.steps.sorted(by: { $0.order < $1.order }) {
-            let result = postExecutionStepResult(
-                for: step,
-                execution: execution,
-                actionDomainSnapshot: actionDomainSnapshot,
-                symbolicStateBefore: symbolicState
-            )
-            if result.status == "executed" {
-                var stateAfter = result.symbolicEvaluation?.stateAfter
-                    ?? uniqueStrings(symbolicState + symbolicEffectAtoms(from: step.parameterHints))
-                stateAfter.append(contentsOf: result.producedArtifactRefs.map(\.artifactID).map {
-                    "artifact:\($0)"
-                })
-                symbolicState = uniqueStrings(stateAfter)
-            }
-            results.append(result)
-        }
-        return SymbolicVerificationSummary(
-            stepResults: results,
-            initialSymbolicState: initialState,
-            finalSymbolicState: symbolicState
-        )
-    }
-
     func symbolicEvaluation(
         for step: XcircuiteCandidatePlanStep,
         actionDomainSnapshot: XcircuitePlanningActionDomainSnapshot?,
@@ -125,7 +87,7 @@ extension XcircuiteCandidatePlanVerifier {
     }
 
     func initialSymbolicState(
-        for plan: XcircuiteCandidatePlan,
+        for plan: XcircuitePlanningCandidateDraft,
         planningProblem: XcircuiteCircuitPlanningProblem?
     ) -> [String] {
         var atoms = [
@@ -282,6 +244,14 @@ extension XcircuiteCandidatePlanVerifier {
         for blocker: String,
         stepID: String
     ) -> XcircuitePlanVerificationDiagnostic {
+        if blocker.hasPrefix("operation-not-registered-mutation:") {
+            return XcircuitePlanVerificationDiagnostic(
+                severity: "error",
+                code: "operation-not-registered-mutation",
+                message: blocker,
+                stepID: stepID
+            )
+        }
         if blocker.hasPrefix("operation-not-implemented:") {
             return XcircuitePlanVerificationDiagnostic(
                 severity: "warning",
@@ -307,7 +277,7 @@ extension XcircuiteCandidatePlanVerifier {
     }
 
     func planDiagnostics(
-        for plan: XcircuiteCandidatePlan,
+        for plan: XcircuitePlanningCandidateDraft,
         stepResults: [XcircuitePlanVerificationStepResult]
     ) -> [XcircuitePlanVerificationDiagnostic] {
         var diagnostics: [XcircuitePlanVerificationDiagnostic] = []

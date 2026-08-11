@@ -60,7 +60,12 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
                 runID: decodedRequest.runID,
                 stageID: decodedRequest.stageID,
                 signoffBundle: decodedRequest.signoffBundle,
+                exactReleaseBundle: decodedRequest.exactReleaseBundle,
                 approval: decodedRequest.approval,
+                approvalArtifacts: decodedRequest.approvalArtifacts,
+                qualificationRecordArtifacts: decodedRequest.qualificationRecordArtifacts,
+                artifactBindings: decodedRequest.artifactBindings,
+                additionalContentIdentities: decodedRequest.additionalContentIdentities,
                 toolTrustDecisions: decodedRequest.toolTrustDecisions,
                 toolQualificationRequests: decodedRequest.toolQualificationRequests,
                 requiredToolIDs: decodedRequest.requiredToolIDs,
@@ -101,9 +106,10 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
                     message: contractFailure
                 )
             }
-            let result = ReleaseAuthorizationResult(
+            let result = try ReleaseAuthorizationResult(
                 status: engineResult.status,
                 signoffBundle: engineResult.signoffBundle,
+                exactReleaseBundle: engineResult.exactReleaseBundle,
                 approval: engineResult.approval,
                 diagnostics: engineResult.diagnostics,
                 provenance: try support.provenance(
@@ -122,6 +128,9 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
             let diagnostics = result.diagnostics.map(Self.flowDiagnostic)
             let authorized = result.status == .authorized
             let gateStatus: FlowGateStatus = authorized ? .passed : .blocked
+            let authorizationArtifacts = try result.artifactBindings.map {
+                try $0.flowBinding(producer: result.evidence.provenance.producer)
+            }
             return FlowStageResult(
                 stageID: stage.stageID,
                 status: authorized ? .succeeded : .blocked,
@@ -131,7 +140,7 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
                     status: gateStatus,
                     diagnostics: diagnostics
                 )],
-                artifacts: [requestArtifact, resultArtifact] + result.artifacts
+                artifacts: [requestArtifact, resultArtifact] + authorizationArtifacts
             )
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
@@ -193,15 +202,21 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
         switch result.status {
         case .authorized:
             guard result.signoffBundle == request.signoffBundle,
-                  result.artifacts == [request.signoffBundle.artifact],
+                  result.exactReleaseBundle == request.exactReleaseBundle,
+                  result.artifactBindings == [request.signoffBundle.artifact],
                   result.diagnostics.allSatisfy({ $0.severity != .error }),
-                  result.evidence.provenance.inputs.contains(request.signoffBundle.artifact),
-                  result.evidence.provenance.inputs.contains(request.approval.evidence.plan) else {
+                  result.evidence.provenance.inputs.contains(
+                    request.signoffBundle.artifact.reference
+                  ),
+                  result.evidence.provenance.inputs.contains(
+                    request.approval.evidence.plan.reference
+                  ) else {
                 return "Authorized release output is not bound to the exact bundle, approval plan, and provenance inputs."
             }
         case .blocked:
             guard result.signoffBundle == nil,
-                  result.artifacts.isEmpty else {
+                  result.exactReleaseBundle == nil,
+                  result.artifactBindings.isEmpty else {
                 return "Blocked release output must not expose an authorized signoff bundle."
             }
         }

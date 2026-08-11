@@ -10,8 +10,8 @@ public struct XcircuiteCandidatePlanVerificationResult: Codable, Sendable, Hasha
     public var planID: String
     public var accepted: Bool
     public var candidatePlanPath: String
-    public var planVerificationArtifact: ArtifactReference
-    public var rejectedPlansArtifact: ArtifactReference?
+    public var planVerificationArtifact: FlowArtifactBinding
+    public var rejectedPlansArtifact: FlowArtifactBinding?
     public var nextActions: [String]
 
     public init(
@@ -22,8 +22,8 @@ public struct XcircuiteCandidatePlanVerificationResult: Codable, Sendable, Hasha
         planID: String,
         accepted: Bool,
         candidatePlanPath: String,
-        planVerificationArtifact: ArtifactReference,
-        rejectedPlansArtifact: ArtifactReference? = nil,
+        planVerificationArtifact: FlowArtifactBinding,
+        rejectedPlansArtifact: FlowArtifactBinding? = nil,
         nextActions: [String]
     ) {
         self.schemaVersion = schemaVersion

@@ -1,4 +1,8 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
+import CircuiteFoundationFileSystem
+import CircuiteFoundationFoundation
+import DesignFlowKernel
 import Foundation
 import PDKKit
 import PDKStandardViews
@@ -35,17 +39,17 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
     ) async throws -> PDKExternalInspectionProcessRun {
         try configuration.validate()
         do {
-            _ = try ArtifactID(rawValue: stageID)
+            try FlowIdentifierValidator().validate(stageID, kind: .stageID)
         } catch {
             throw PDKExternalInspectionProcessError.invalidStageID(stageID)
         }
         do {
-            _ = try ArtifactID(rawValue: runID)
+            try FlowIdentifierValidator().validate(runID, kind: .runID)
         } catch {
             throw PDKExternalInspectionProcessError.invalidRunID(runID)
         }
         do {
-            _ = try ArtifactID(rawValue: assetID)
+            try FlowIdentifierValidator().validate(assetID, kind: .artifactID)
         } catch {
             throw PDKExternalInspectionProcessError.invalidAssetID(assetID)
         }
@@ -193,10 +197,9 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
         let artifacts: [ArtifactReference]
         let provenance: ExecutionProvenance
         do {
-            let requestReference = try foundationReference(
+            let requestReference = try contentReference(
                 for: requestURL,
                 projectRoot: projectRoot,
-                artifactID: "pdk-external-request",
                 role: .input,
                 kind: .request,
                 format: .json
@@ -234,41 +237,33 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
 
             artifacts = [
                 requestReference,
-                try foundationReference(
+                try contentReference(
                     for: resultURL,
                     projectRoot: projectRoot,
-                    artifactID: "pdk-external-result",
                     role: .output,
                     kind: .report,
-                    format: .json,
-                    producer: provenance.producer
+                    format: .json
                 ),
-                try foundationReference(
+                try contentReference(
                     for: standardOutputURL,
                     projectRoot: projectRoot,
-                    artifactID: "pdk-external-stdout",
                     role: .output,
                     kind: .log,
-                    format: .text,
-                    producer: provenance.producer
+                    format: .text
                 ),
-                try foundationReference(
+                try contentReference(
                     for: standardErrorURL,
                     projectRoot: projectRoot,
-                    artifactID: "pdk-external-stderr",
                     role: .output,
                     kind: .log,
-                    format: .text,
-                    producer: provenance.producer
+                    format: .text
                 ),
-                try foundationReference(
+                try contentReference(
                     for: executionURL,
                     projectRoot: projectRoot,
-                    artifactID: "pdk-external-execution",
                     role: .output,
                     kind: .evidence,
-                    format: .json,
-                    producer: provenance.producer
+                    format: .json
                 ),
             ]
         } catch {
@@ -294,13 +289,20 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
         as resultType: PDKRuleDeckInspectionResult.Type
     ) throws -> Data {
         _ = resultType
-        var result = try JSONDecoder().decode(PDKRuleDeckInspectionResult.self, from: data)
+        let result = try JSONDecoder().decode(PDKRuleDeckInspectionResult.self, from: data)
         let existing = Set(result.artifacts)
-        result.artifacts.append(contentsOf: artifacts.filter { !existing.contains($0) })
-        result.provenance = provenance
+        let merged = try PDKRuleDeckInspectionResult(
+            schemaVersion: result.schemaVersion,
+            runID: result.runID,
+            status: result.status,
+            diagnostics: result.diagnostics,
+            artifacts: result.artifacts + artifacts.filter { !existing.contains($0) },
+            provenance: provenance,
+            payload: result.payload
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(result)
+        return try encoder.encode(merged)
     }
 
     func appendArtifacts(
@@ -310,23 +312,28 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
         as resultType: PDKStandardViewInspectionResult.Type
     ) throws -> Data {
         _ = resultType
-        var result = try JSONDecoder().decode(PDKStandardViewInspectionResult.self, from: data)
+        let result = try JSONDecoder().decode(PDKStandardViewInspectionResult.self, from: data)
         let existing = Set(result.artifacts)
-        result.artifacts.append(contentsOf: artifacts.filter { !existing.contains($0) })
-        result.provenance = provenance
+        let merged = try PDKStandardViewInspectionResult(
+            schemaVersion: result.schemaVersion,
+            runID: result.runID,
+            status: result.status,
+            diagnostics: result.diagnostics,
+            artifacts: result.artifacts + artifacts.filter { !existing.contains($0) },
+            provenance: provenance,
+            payload: result.payload
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(result)
+        return try encoder.encode(merged)
     }
 
-    private func foundationReference(
+    private func contentReference(
         for url: URL,
         projectRoot: URL,
-        artifactID: String,
         role: ArtifactRole,
         kind: ArtifactKind,
-        format: ArtifactFormat,
-        producer: ProducerIdentity? = nil
+        format: ArtifactFormat
     ) throws -> ArtifactReference {
         let root = projectRoot.standardizedFileURL.resolvingSymlinksInPath()
         let candidate = url.standardizedFileURL.resolvingSymlinksInPath()
@@ -345,14 +352,7 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
             kind: kind,
             format: format
         )
-        let measured = try LocalArtifactReferencer().reference(locator, relativeTo: root)
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: artifactID),
-            locator: measured.locator,
-            digest: measured.digest,
-            byteCount: measured.byteCount,
-            producer: producer ?? measured.producer
-        )
+        return try LocalArtifactReferencer().reference(locator, relativeTo: root)
     }
 
     private func resultData(

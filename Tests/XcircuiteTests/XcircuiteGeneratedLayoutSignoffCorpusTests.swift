@@ -694,19 +694,14 @@ extension XcircuiteFlowRuntimeTests {
         #expect(cliValidation.status == .passed)
         #expect(cliValidation.validationArtifact?.artifactID == "generated-layout-signoff-corpus-validation")
 
-        func retainedLaneReport(_ domain: String) throws -> ArtifactReference {
-            ArtifactReference(
-                id: try ArtifactID(rawValue: "retained-\(domain)-oracle-report"),
-                locator: ArtifactLocator(
-                    location: try ArtifactLocation(
-                        workspaceRelativePath: "assessments/\(domain)-oracle-report.json"
-                    ),
-                    role: .output,
-                    kind: .report,
-                    format: .json
-                ),
-                digest: try SHA256ContentDigester().digest(data: Data(domain.utf8)),
-                byteCount: 128
+        func retainedLaneReport(_ domain: String) throws -> FlowArtifactBinding {
+            try fixtureArtifactBinding(
+                artifactID: "retained-\(domain)-oracle-report",
+                path: "assessments/\(domain)-oracle-report.json",
+                kind: .report,
+                format: .json,
+                byteCount: 128,
+                role: .output
             )
         }
         let retainedSignoffReport = XcircuiteRetainedSignoffReport(

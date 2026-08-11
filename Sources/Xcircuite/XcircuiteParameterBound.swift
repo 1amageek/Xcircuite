@@ -8,6 +8,7 @@ public struct XcircuiteParameterBound: Codable, Sendable, Hashable {
     public var step: Double?
     public var unit: String?
     public var preferredDirection: String?
+    public var target: XcircuiteCircuitParameterTarget?
 
     public init(
         name: String,
@@ -16,7 +17,8 @@ public struct XcircuiteParameterBound: Codable, Sendable, Hashable {
         nominalValue: Double? = nil,
         step: Double? = nil,
         unit: String? = nil,
-        preferredDirection: String? = nil
+        preferredDirection: String? = nil,
+        target: XcircuiteCircuitParameterTarget? = nil
     ) {
         self.name = name
         self.lowerBound = lowerBound
@@ -25,5 +27,6 @@ public struct XcircuiteParameterBound: Codable, Sendable, Hashable {
         self.step = step
         self.unit = unit
         self.preferredDirection = preferredDirection
+        self.target = target
     }
 }

@@ -17,8 +17,8 @@ public struct XcircuiteSymbolicPlannerFamilyCandidateResult: Codable, Sendable, 
     public var unresolvedObjectiveIDs: [String]
     public var missingGoalAtoms: [String]
     public var blockers: [String]
-    public var candidatePlanArtifact: ArtifactReference
-    public var symbolicPlannerTraceArtifact: ArtifactReference
+    public var candidatePlanArtifact: FlowArtifactBinding
+    public var symbolicPlannerTraceArtifact: FlowArtifactBinding
     public var policyTrace: XcircuiteSymbolicPlannerPolicyTrace?
     public var calibrationTrace: XcircuiteSymbolicPlannerCalibrationTrace?
 
@@ -37,8 +37,8 @@ public struct XcircuiteSymbolicPlannerFamilyCandidateResult: Codable, Sendable, 
         unresolvedObjectiveIDs: [String],
         missingGoalAtoms: [String],
         blockers: [String],
-        candidatePlanArtifact: ArtifactReference,
-        symbolicPlannerTraceArtifact: ArtifactReference,
+        candidatePlanArtifact: FlowArtifactBinding,
+        symbolicPlannerTraceArtifact: FlowArtifactBinding,
         policyTrace: XcircuiteSymbolicPlannerPolicyTrace? = nil,
         calibrationTrace: XcircuiteSymbolicPlannerCalibrationTrace? = nil
     ) {

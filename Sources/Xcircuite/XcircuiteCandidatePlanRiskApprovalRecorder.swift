@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import DesignFlowKernel
 import Foundation
 
@@ -19,11 +20,15 @@ public struct XcircuiteCandidatePlanRiskApprovalRecorder: Sendable {
         try validator.validate(request.approvalID, kind: .stageID)
 
         let ledger = try await workspaceStore.loadAttestedRunLedger(runID: request.runID)
-        let (verification, planVerification) = try await currentVerification(in: ledger)
+        let (verificationBinding, planVerification) = try await currentVerification(in: ledger)
         let reviewedPlanReference = planVerification.candidatePlanRef
-        let reviewedPlan: XcircuiteCandidatePlan = try await decodedArtifact(
-            reviewedPlanReference,
-            as: XcircuiteCandidatePlan.self
+        let reviewedPlanBinding = try exactBinding(
+            for: reviewedPlanReference,
+            in: ledger.artifacts
+        )
+        let reviewedPlan: XcircuitePlanningCandidateDraft = try await decodedArtifact(
+            reviewedPlanBinding,
+            as: XcircuitePlanningCandidateDraft.self
         )
         guard reviewedPlan.runID == request.runID,
               reviewedPlan.planID == planVerification.planID,
@@ -48,24 +53,30 @@ public struct XcircuiteCandidatePlanRiskApprovalRecorder: Sendable {
             note: request.note,
             createdAt: request.decidedAt,
             evidence: FlowApprovalEvidenceBinding(
-                plan: reviewedPlanReference,
-                stageResult: verification
+                plan: reviewedPlanBinding,
+                stageResult: verificationBinding
             )
         )
         let approvalPath = "\(XcircuiteWorkspaceLayout.directoryName)/runs/\(request.runID)/approvals/\(request.approvalID).json"
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let approvalContent = try encoder.encode(approval)
-        let approvalArtifact = ArtifactReference(
-            id: try ArtifactID(rawValue: "approval-\(request.approvalID)"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: approvalPath),
-                role: .output,
-                kind: .report,
-                format: .json
-            ),
-            digest: try SHA256ContentDigester().digest(data: approvalContent, using: .sha256),
-            byteCount: UInt64(approvalContent.count)
+        let approvalRelativePath = try ArtifactRelativePath(
+            segments: approvalPath.split(separator: "/").map(String.init)
+        )
+        let approvalReference = try ArtifactReference(
+            digest: SHA256ContentDigester().digest(data: approvalContent, using: .sha256),
+            byteCount: UInt64(approvalContent.count),
+            descriptor: ArtifactDescriptor(role: .output, kind: .report, format: .json)
+        )
+        let approvalArtifact = try FlowArtifactBinding(
+            logicalID: "approval-\(request.approvalID)",
+            reference: approvalReference,
+            availability: .local(
+                artifactID: approvalReference.id,
+                rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID,
+                relativePath: approvalRelativePath
+            )
         )
         let action = FlowRunActionRecord(
             actionID: "\(request.runID)-\(request.approvalID)-approval",
@@ -74,8 +85,8 @@ public struct XcircuiteCandidatePlanRiskApprovalRecorder: Sendable {
             actor: FlowRunActor(kind: request.reviewerKind, identifier: request.reviewer),
             actionKind: "planning.approve-candidate-plan-risk",
             status: request.verdict == .approved ? .succeeded : .failed,
-            inputs: [reviewedPlanReference, verification],
-            outputs: [approvalArtifact],
+            inputs: [reviewedPlanReference, verificationBinding.reference],
+            outputs: [approvalArtifact.reference],
             diagnostics: [
                 FlowRunDiagnostic(
                     severity: request.verdict == .approved ? .info : .warning,
@@ -87,7 +98,10 @@ public struct XcircuiteCandidatePlanRiskApprovalRecorder: Sendable {
         )
         _ = try await workspaceStore.appendApprovalArtifact(
             content: approvalContent,
-            reference: approvalArtifact,
+            logicalID: approvalArtifact.logicalID,
+            relativePath: approvalRelativePath,
+            descriptor: approvalArtifact.descriptor,
+            producer: approvalArtifact.producer,
             approval: approval,
             action: action
         )
@@ -105,15 +119,16 @@ public struct XcircuiteCandidatePlanRiskApprovalRecorder: Sendable {
 
     private func currentVerification(
         in ledger: FlowRunLedger
-    ) async throws -> (ArtifactReference, XcircuitePlanVerification) {
-        let retainedReferences = Set(ledger.artifacts + ledger.actions.flatMap(\.outputs))
+    ) async throws -> (FlowArtifactBinding, XcircuitePlanVerification) {
+        let retainedReferences = Set(ledger.actions.flatMap(\.outputs))
         for action in ledger.actions.reversed() where
             action.actionKind == "planning.verify-candidate-plan" {
-            for reference in action.outputs where
-                reference.id.rawValue == XcircuitePlanningArtifactStore.planVerificationArtifactID
-                    && retainedReferences.contains(reference) {
+            for binding in ledger.artifacts where
+                binding.logicalID == XcircuitePlanningArtifactStore.planVerificationArtifactID
+                    && action.outputs.contains(binding.reference)
+                    && retainedReferences.contains(binding.reference) {
                 let verification: XcircuitePlanVerification = try await decodedArtifact(
-                    reference,
+                    binding,
                     as: XcircuitePlanVerification.self
                 )
                 guard verification.runID == ledger.runID,
@@ -121,7 +136,7 @@ public struct XcircuiteCandidatePlanRiskApprovalRecorder: Sendable {
                       action.inputs == [verification.candidatePlanRef] else {
                     continue
                 }
-                return (reference, verification)
+                return (binding, verification)
             }
         }
         throw XcircuiteRuntimeError.invalidConfiguration(
@@ -130,22 +145,35 @@ public struct XcircuiteCandidatePlanRiskApprovalRecorder: Sendable {
     }
 
     private func decodedArtifact<Value: Decodable>(
-        _ reference: ArtifactReference,
+        _ binding: FlowArtifactBinding,
         as type: Value.Type
     ) async throws -> Value {
-        let data = try await workspaceStore.loadArtifactContent(for: reference)
+        let data = try await workspaceStore.loadArtifactContent(for: binding)
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
             throw XcircuiteCandidatePlanVerificationError.invalidArtifactPayload(
-                path: reference.path,
+                path: binding.path,
                 reason: error.localizedDescription
             )
         }
     }
 
+    private func exactBinding(
+        for reference: ArtifactReference,
+        in bindings: [FlowArtifactBinding]
+    ) throws -> FlowArtifactBinding {
+        let matches = bindings.filter { $0.reference == reference }
+        guard matches.count == 1, let binding = matches.first else {
+            throw XcircuiteCandidatePlanVerificationError.stalePlanVerification(
+                "Expected one exact availability binding for reviewed candidate plan content; found \(matches.count)."
+            )
+        }
+        return binding
+    }
+
     private func validateEvidence(
-        plan: XcircuiteCandidatePlan,
+        plan: XcircuitePlanningCandidateDraft,
         planReference: ArtifactReference,
         verification: XcircuitePlanVerification,
         request: XcircuiteCandidatePlanRiskApprovalRequest

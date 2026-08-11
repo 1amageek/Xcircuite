@@ -2,6 +2,7 @@ import Foundation
 import DesignFlowKernel
 
 public enum XcircuiteCandidatePlanExecutionError: Error, LocalizedError, Equatable {
+    case databaseBoundExecutionRequired
     case missingCandidatePlanReference
     case artifactNotFound(runID: String, artifactID: String)
     case invalidArtifactReference(path: String, reason: String)
@@ -22,6 +23,8 @@ public enum XcircuiteCandidatePlanExecutionError: Error, LocalizedError, Equatab
 
     public var errorDescription: String? {
         switch self {
+        case .databaseBoundExecutionRequired:
+            "Legacy workspace-file candidate execution is unavailable; use a schema-v2 candidate plan, operation registry, exact edit scope, and DesignDatabaseHandle."
         case .missingCandidatePlanReference:
             "Candidate plan execution requires a candidate plan artifact ID or path."
         case .artifactNotFound(let runID, let artifactID):

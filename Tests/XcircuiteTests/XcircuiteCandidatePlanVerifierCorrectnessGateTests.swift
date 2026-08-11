@@ -15,7 +15,7 @@ struct XcircuiteCandidatePlanVerifierCorrectnessGateTests {
     }
 
     @Test func artifactReferencesPreserveIdentityAndIntegrityMetadata() async throws {
-        let canonicalReference = try fixtureArtifactReference(
+        let canonicalBinding = try fixtureArtifactBinding(
             artifactID: "planning-native-drc-result",
             path: ".xcircuite/runs/run-evidence/planning/native-drc/result.json",
             kind: .report,
@@ -24,44 +24,25 @@ struct XcircuiteCandidatePlanVerifierCorrectnessGateTests {
             byteCount: 7,
         )
 
-        let artifact = canonicalReference
+        let artifact = canonicalBinding.reference
 
-        #expect(artifact.id.rawValue == "planning-native-drc-result")
-        #expect(artifact.locator.role == .input)
+        #expect(canonicalBinding.logicalID == "planning-native-drc-result")
+        #expect(canonicalBinding.availability.artifactID == artifact.id)
+        #expect(artifact.descriptor.role == .input)
         #expect(artifact.digest.hexadecimalValue == String(repeating: "a", count: 64))
         #expect(artifact.byteCount == 7)
         #expect(uniqueArtifactReferences([artifact, artifact]) == [artifact])
     }
 
-    @Test func postExecutionSignoffRejectsPassedNativeGateWithoutEvidenceArtifact() async throws {
-        let gate = try makeVerifier().postExecutionSignoffCorrectnessGate(
-            verificationMode: "post-execution",
-            gateResults: [
-                XcircuitePlanVerificationGateResult(
-                    gateID: "native-drc",
-                    required: true,
-                    status: "passed",
-                    sourceStepIDs: ["step-1"]
-                ),
-            ],
-            artifactReferences: [
-                try fixtureArtifactReference(
-                    artifactID: XcircuitePlanningArtifactStore.candidatePlanArtifactID,
-                    path: ".xcircuite/runs/run-evidence/planning/candidate-plan.json",
-                    kind: .other,
-                    format: .json,
-                    sha256: String(repeating: "0", count: 64),
-                    byteCount: 2,
-                ),
-            ]
-        )
+    @Test func symbolicPreflightRequiresDatabaseBoundVerification() async throws {
+        let gate = try makeVerifier().databaseBoundVerificationCorrectnessGate()
 
-        #expect(gate.status == "failed")
+        #expect(gate.gateID == "database-bound-verification")
+        #expect(gate.status == "pending")
         #expect(gate.diagnostics.contains {
-            $0.code == "post-execution-signoff-evidence-missing"
-                && $0.gateID == "native-drc"
+            $0.code == "database-bound-verification-required"
         })
-        #expect(gate.nextActions.contains("rerun-verification-gate:native-drc"))
+        #expect(gate.nextActions.contains("dispatch-candidate-verification"))
     }
 
     @Test func verificationStatusRejectsFailedCorrectnessGateEvenWhenAcceptedFlagIsStale() async throws {
@@ -96,12 +77,12 @@ struct XcircuiteCandidatePlanVerifierCorrectnessGateTests {
             ],
             correctnessGateResults: [
                 XcircuitePlanningCorrectnessGateResult(
-                    gateID: "post-execution-signoff",
+                    gateID: "database-bound-verification",
                     status: "failed",
-                    summary: "Missing signoff evidence."
+                    summary: "Missing database-bound verification evidence."
                 ),
             ],
-            artifactRefs: [],
+            artifactBindings: [],
             diagnostics: [],
             accepted: true,
             nextActions: []

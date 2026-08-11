@@ -9,18 +9,21 @@ extension XcircuiteWorkspaceStore {
         path: String,
         kind: ArtifactKind = .report,
         mode: FlowArtifactPersistenceMode = .replaceable
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await persistProjectArtifact(
             content: encoder.encode(value),
-            id: ArtifactID(rawValue: id),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
+            logicalID: id,
+            relativePath: try ArtifactRelativePath(
+                segments: path.split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: kind,
                 format: .json
             ),
+            producer: nil,
             mode: mode
         )
     }
@@ -31,16 +34,19 @@ extension XcircuiteWorkspaceStore {
         path: String,
         kind: ArtifactKind = .report,
         mode: FlowArtifactPersistenceMode = .replaceable
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await persistProjectArtifact(
             content: Data(value.utf8),
-            id: ArtifactID(rawValue: id),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
+            logicalID: id,
+            relativePath: try ArtifactRelativePath(
+                segments: path.split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: kind,
                 format: .text
             ),
+            producer: nil,
             mode: mode
         )
     }

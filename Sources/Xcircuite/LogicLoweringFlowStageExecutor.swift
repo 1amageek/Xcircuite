@@ -91,7 +91,12 @@ public struct LogicLoweringFlowStageExecutor: FlowStageExecutor {
             return try support.result(
                 status: result.status,
                 diagnostics: result.diagnostics,
-                artifacts: result.artifacts,
+                artifacts: support.logicArtifactBindings(
+                    result.artifactBindings,
+                    logicalIDsByReference: artifactLogicalIDs(for: result),
+                    producer: result.provenance.producer,
+                    context: context
+                ),
                 resultArtifact: resultArtifact,
                 stageID: stageID,
                 gateID: stageID,
@@ -107,6 +112,15 @@ public struct LogicLoweringFlowStageExecutor: FlowStageExecutor {
                 message: error.localizedDescription
             )
         }
+    }
+
+    private func artifactLogicalIDs(
+        for result: LogicLoweringResult
+    ) -> [ArtifactReference: String] {
+        guard let executionDesign = result.payload.executionDesign else {
+            return [:]
+        }
+        return [executionDesign.artifact: "logic-execution-design"]
     }
 
     private func makeRequest(context: FlowExecutionContext) async throws -> LogicLoweringRequest {
@@ -136,7 +150,7 @@ public struct LogicLoweringFlowStageExecutor: FlowStageExecutor {
             kind: .rtl,
             format: .json
         )
-        let designURL = try designArtifact.locator.location.resolvedFileURL(relativeTo: projectRoot)
+        let designURL = try designArtifact.localLocator().location.resolvedFileURL(relativeTo: projectRoot)
         let snapshot = try LogicDesignSnapshotCodec.decode(Data(contentsOf: designURL))
         let designDigest = try LogicDesignSnapshotCodec.digest(snapshot)
         guard snapshot.rtl.topModuleName == topDesignName else {
@@ -146,9 +160,9 @@ public struct LogicLoweringFlowStageExecutor: FlowStageExecutor {
         }
         return LogicLoweringRequest(
             runID: context.runID,
-            inputs: [designArtifact],
+            inputBindings: [try designArtifact.logicArtifactBinding()],
             design: LogicDesignReference(
-                artifact: designArtifact,
+                artifact: designArtifact.reference,
                 topDesignName: topDesignName,
                 designDigest: designDigest
             )

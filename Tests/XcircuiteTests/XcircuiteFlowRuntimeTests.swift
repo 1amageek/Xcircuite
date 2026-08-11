@@ -1,5 +1,7 @@
 import DesignFlowKernel
 import CircuiteFoundation
+import CircuiteFoundationCrypto
+import DesignDatabaseCore
 import DRCEngine
 import Foundation
 import LayoutIO
@@ -8,7 +10,7 @@ import LVSEngine
 import PEXEngine
 import Testing
 import ToolQualification
-import Xcircuite
+@testable import Xcircuite
 import XcircuiteFlowCLISupport
 
 @Suite("Xcircuite flow runtime")
@@ -47,9 +49,176 @@ extension XcircuiteFlowRuntimeTests {
         )
 
         #expect(result.status == .succeeded)
+        let outputArtifacts = result.stages.flatMap(\.artifacts)
+        let duplicateOutputs = Dictionary(
+            grouping: outputArtifacts,
+            by: \.reference
+        ).values.filter { $0.count > 1 }
+        if !duplicateOutputs.isEmpty {
+            let descriptions = duplicateOutputs.map { bindings in
+                bindings.map {
+                    "\($0.logicalID)@\($0.path)"
+                }.joined(separator: " | ")
+            }.joined(separator: ", ")
+            Issue.record(
+                "DRC stage returned duplicate artifact references: \(descriptions)"
+            )
+        }
         #expect(result.stages.first?.gates.contains {
             $0.gateID == "drc" && $0.status == .passed
         } == true)
+    }
+
+    @Test func runtimeAttestsOnlyTheExactCandidateInputsConsumedByDRC() async throws {
+        let root = try makeTemporaryRoot("runtime-candidate-attestation")
+        defer { removeTemporaryRoot(root) }
+        let layoutURL = try writeLayout(cleanLayout(), root: root)
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let layoutBinding = try await store.makeArtifactBinding(
+            forProjectRelativePath: layoutURL.lastPathComponent,
+            logicalID: "candidate-layout",
+            role: .input,
+            kind: .layout,
+            format: .json
+        )
+        let commitReceiptBinding = try await store.persistProjectArtifact(
+            content: Data(#"{"candidate":"committed"}"#.utf8),
+            logicalID: "candidate-commit-receipt",
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "candidate-verification-contexts",
+                "runtime-candidate-attestation", "commit-receipt.json",
+            ]),
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .evidence,
+                format: .json
+            ),
+            mode: .immutable
+        )
+        let databaseID = try DesignDatabaseID(high: 91, low: 1)
+        let candidateRevision = DesignRevisionReference(
+            databaseID: databaseID,
+            revisionID: DesignRevisionID(high: 91, low: 2)
+        )
+        let semanticGraphDigest = try SHA256ContentDigester().digest(
+            data: Data("candidate-graph".utf8)
+        )
+        let verificationContext = XcircuiteCandidateVerificationContext(
+            runID: "runtime-candidate-attestation",
+            stageID: "007-drc",
+            evidenceType: "drc-result",
+            candidateRevision: candidateRevision,
+            semanticGraphDigest: semanticGraphDigest,
+            commitReceipt: commitReceiptBinding.reference,
+            inputDeclarations: [.artifact(layoutBinding.reference)],
+            canonicalResultLogicalID: "drc-execution-result",
+            attestationLogicalID: "drc-candidate-attestation",
+            maximumArtifactByteCount: 1_048_576
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let contextBinding = try await store.persistProjectArtifact(
+            content: encoder.encode(verificationContext),
+            logicalID: try XcircuiteCandidateVerificationContext.logicalID(
+                for: "007-drc"
+            ),
+            relativePath: try ArtifactRelativePath(segments: [
+                ".xcircuite", "candidate-verification-contexts",
+                "runtime-candidate-attestation", "007-drc", "context.json",
+            ]),
+            descriptor: ArtifactDescriptor(
+                role: .input,
+                kind: .evidence,
+                format: .json
+            ),
+            mode: .immutable
+        )
+        let executionContext = FlowExecutionContext(
+            workspaceID: try await workspaceID(projectRoot: root),
+            runID: verificationContext.runID,
+            infrastructure: store,
+            toolRegistry: ToolRegistry(),
+            healthResults: [:],
+            stageInputArtifacts: [contextBinding, layoutBinding],
+            stageExecutionAttemptID: .generated()
+        )
+        do {
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: [commitReceiptBinding.reference],
+                    stageID: "007-drc",
+                    context: executionContext
+                )
+            Issue.record("A result input not present in the exact candidate context must fail.")
+        } catch let error as XcircuiteCandidateStageInputConsumptionError {
+            guard case .consumedInputsMismatch = error else {
+                Issue.record("Expected consumed input mismatch, received \(error).")
+                return
+            }
+        }
+        let runtime = try await makeQualifiedRuntime(
+            projectRoot: root,
+            executors: [
+                DRCFlowStageExecutor.native(
+                    stageID: "007-drc",
+                    layoutInput: .artifact(layoutBinding),
+                    topCell: "TOP"
+                ),
+            ],
+            descriptors: [SignoffToolDescriptors.nativeDRC()]
+        )
+
+        let result = try await runtime.run(
+            request: FlowOperationRequest(
+                workspaceID: try await workspaceID(projectRoot: root),
+                runID: verificationContext.runID,
+                intent: "Verify exact candidate DRC inputs",
+                stages: [
+                    FlowStageDefinition(
+                        stageID: "007-drc",
+                        displayName: "Candidate DRC",
+                        requiredTool: drcRequirement()
+                    ),
+                ],
+                stageInputs: [
+                    FlowStageInputBinding(
+                        stageID: "007-drc",
+                        artifacts: [contextBinding, layoutBinding]
+                    ),
+                ]
+            )
+        )
+
+        if result.status != .succeeded {
+            let diagnostics = result.stages.flatMap { stage in
+                stage.diagnostics.map {
+                    "\(stage.stageID):\($0.code):\($0.message)"
+                }
+            }
+            Issue.record(
+                "Candidate DRC runtime failed: \(diagnostics.joined(separator: ", "))"
+            )
+        }
+        #expect(result.status == .succeeded)
+        let stage = try #require(result.stages.first)
+        let attestationBinding = try #require(stage.artifacts.first {
+            $0.logicalID == verificationContext.attestationLogicalID
+        })
+        let attestation = try JSONDecoder().decode(
+            FlowCandidateStageAttestation.self,
+            from: await store.loadArtifactContent(for: attestationBinding)
+        )
+        try FlowCandidateStageAttestationValidator().validate(attestation)
+        #expect(attestation.candidateRevision == candidateRevision)
+        #expect(attestation.semanticGraphDigest == semanticGraphDigest)
+        #expect(attestation.commitReceipt == commitReceiptBinding.reference)
+        #expect(attestation.inputArtifacts == [layoutBinding.reference])
+        let consumptionLogicalID = try XcircuiteCandidateVerificationContext
+            .consumptionLogicalID(for: "007-drc")
+        #expect(stage.artifacts.contains {
+            $0.logicalID == consumptionLogicalID
+        })
     }
 
     @Test func runtimeFeedsSimulationWaveformArtifactsIntoPostLayoutComparisonStage() async throws {
@@ -372,8 +541,8 @@ extension XcircuiteFlowRuntimeTests {
         #expect(planningArtifact.digest.hexadecimalValue.isEmpty == false)
         #expect(planningArtifact.byteCount > 0)
         let evidence = try #require(terminalLedger.evidence)
-        #expect(evidence.artifacts.contains { $0.id.rawValue == XcircuitePlanningArtifactStore.actionDomainArtifactID })
-        #expect(terminalLedger.artifacts == evidence.artifacts)
+        #expect(evidence.artifacts.contains(planningArtifact.reference))
+        #expect(terminalLedger.artifacts.map(\.reference) == evidence.artifacts)
 
         let bundle = try await DefaultFlowRunReviewBundler(
             loader: store,
@@ -382,11 +551,11 @@ extension XcircuiteFlowRuntimeTests {
             runID: "run-1",
             workspaceID: try await workspaceID(projectRoot: root)
         )
-        #expect(bundle.artifacts.first(where: {
+        let actionDomainReviewArtifact = bundle.artifacts.first {
             $0.purpose == .planningActionDomain
-                && $0.reference.path == snapshotPath
-                && $0.integrity?.status == .verified
-        }) != nil)
+        }
+        #expect(actionDomainReviewArtifact?.binding.path == snapshotPath)
+        #expect(actionDomainReviewArtifact?.integrity?.status == .verified)
     }
 
     @Test func runtimeResumesPersistedPlanAfterApproval() async throws {
@@ -433,7 +602,7 @@ extension XcircuiteFlowRuntimeTests {
         #expect(initial.status == .blocked)
         let blockedLedger = try await store.loadRunLedger(runID: "run-1")
         let originalActionDomainReference = try #require(blockedLedger.artifacts.first {
-            $0.id.rawValue == XcircuitePlanningArtifactStore.actionDomainArtifactID
+            $0.logicalID == XcircuitePlanningArtifactStore.actionDomainArtifactID
         })
         let originalActionDomainData = try await store.loadArtifactContent(
             for: originalActionDomainReference
@@ -479,12 +648,13 @@ extension XcircuiteFlowRuntimeTests {
         #expect(persistedProfile.profileID == "resume-profile")
         let terminalLedger = try await store.loadRunLedger(runID: "run-1")
         let evidence = try #require(terminalLedger.evidence)
-        #expect(evidence.artifacts.contains {
-            $0.locator.location.value == ".xcircuite/runs/run-1/toolchain-profile.json"
+        let toolchainBinding = try #require(terminalLedger.artifacts.first {
+            $0.path == ".xcircuite/runs/run-1/toolchain-profile.json"
         })
-        #expect(terminalLedger.artifacts == evidence.artifacts)
+        #expect(evidence.artifacts.contains(toolchainBinding.reference))
+        #expect(terminalLedger.artifacts.map(\.reference) == evidence.artifacts)
         let resumedActionDomainReference = try #require(terminalLedger.artifacts.first {
-            $0.id.rawValue == XcircuitePlanningArtifactStore.actionDomainArtifactID
+            $0.logicalID == XcircuitePlanningArtifactStore.actionDomainArtifactID
         })
         #expect(resumedActionDomainReference == originalActionDomainReference)
         #expect(

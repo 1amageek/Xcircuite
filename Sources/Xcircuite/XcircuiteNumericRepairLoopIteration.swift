@@ -18,16 +18,16 @@ public struct XcircuiteNumericRepairLoopIteration: Codable, Sendable, Hashable {
     public var verificationStatus: String?
     public var accepted: Bool
     public var policyTrace: XcircuiteNumericRepairLoopPolicyTrace?
-    public var parameterCandidatesArtifact: ArtifactReference?
-    public var searchTraceArtifact: ArtifactReference?
-    public var selectionTraceArtifact: ArtifactReference?
-    public var candidatePlanArtifact: ArtifactReference?
-    public var planExecutionArtifact: ArtifactReference?
-    public var designDiffArtifact: ArtifactReference?
+    public var parameterCandidatesArtifact: FlowArtifactBinding?
+    public var searchTraceArtifact: FlowArtifactBinding?
+    public var selectionTraceArtifact: FlowArtifactBinding?
+    public var candidatePlanArtifact: FlowArtifactBinding?
+    public var planExecutionArtifact: FlowArtifactBinding?
+    public var designDiffArtifact: FlowArtifactBinding?
     public var producedArtifacts: [ArtifactReference]
-    public var planVerificationArtifact: ArtifactReference?
-    public var rejectedPlansArtifact: ArtifactReference?
-    public var archivedArtifactRefs: [ArtifactReference]
+    public var planVerificationArtifact: FlowArtifactBinding?
+    public var rejectedPlansArtifact: FlowArtifactBinding?
+    public var archivedArtifactRefs: [FlowArtifactBinding]
     public var diagnostics: [XcircuiteNumericRepairLoopDiagnostic]
     public var nextActions: [String]
 
@@ -47,16 +47,16 @@ public struct XcircuiteNumericRepairLoopIteration: Codable, Sendable, Hashable {
         verificationStatus: String? = nil,
         accepted: Bool = false,
         policyTrace: XcircuiteNumericRepairLoopPolicyTrace? = nil,
-        parameterCandidatesArtifact: ArtifactReference? = nil,
-        searchTraceArtifact: ArtifactReference? = nil,
-        selectionTraceArtifact: ArtifactReference? = nil,
-        candidatePlanArtifact: ArtifactReference? = nil,
-        planExecutionArtifact: ArtifactReference? = nil,
-        designDiffArtifact: ArtifactReference? = nil,
+        parameterCandidatesArtifact: FlowArtifactBinding? = nil,
+        searchTraceArtifact: FlowArtifactBinding? = nil,
+        selectionTraceArtifact: FlowArtifactBinding? = nil,
+        candidatePlanArtifact: FlowArtifactBinding? = nil,
+        planExecutionArtifact: FlowArtifactBinding? = nil,
+        designDiffArtifact: FlowArtifactBinding? = nil,
         producedArtifacts: [ArtifactReference] = [],
-        planVerificationArtifact: ArtifactReference? = nil,
-        rejectedPlansArtifact: ArtifactReference? = nil,
-        archivedArtifactRefs: [ArtifactReference] = [],
+        planVerificationArtifact: FlowArtifactBinding? = nil,
+        rejectedPlansArtifact: FlowArtifactBinding? = nil,
+        archivedArtifactRefs: [FlowArtifactBinding] = [],
         diagnostics: [XcircuiteNumericRepairLoopDiagnostic] = [],
         nextActions: [String] = []
     ) {

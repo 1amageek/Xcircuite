@@ -12,19 +12,16 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
         artifactStore: XcircuitePlanningArtifactStore,
-        solverRunner: (any XcircuiteSymbolicPlannerSolving)? = nil,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        solverRunner: (any XcircuiteSymbolicPlannerSolving)? = nil
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
         self.solverRunner = solverRunner ?? XcircuiteSymbolicPlannerSolverRunner(
             workspaceStore: workspaceStore,
-            artifactStore: artifactStore,
-            artifactVerifier: artifactVerifier
+            artifactStore: artifactStore
         )
         self.artifactReferenceResolver = XcircuiteSymbolicPlannerArtifactReferenceResolver(
-            workspaceStore: workspaceStore,
-            artifactVerifier: artifactVerifier
+            workspaceStore: workspaceStore
         )
     }
 
@@ -71,7 +68,7 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
             solverResult: solverResult,
             projectRoot: projectRoot
         )
-        let planReplayValidationArtifact: ArtifactReference?
+        let planReplayValidationArtifact: FlowArtifactBinding?
         if let retainedArtifact = solverResult.planReplayValidationArtifact {
             planReplayValidationArtifact = retainedArtifact
         } else if let planReplayValidation {
@@ -116,7 +113,7 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
             diagnostics: &diagnostics
         )
 
-        var planVerificationArtifact: ArtifactReference?
+        var planVerificationArtifact: FlowArtifactBinding?
         var goalCoverageStatus: String?
         var missingGoalAtoms: [String] = []
         if solverResult.importResult != nil {
@@ -130,8 +127,7 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
             planVerificationArtifact = verifierResult.planVerificationArtifact
             let verification = try await workspaceStore.readJSON(
                 XcircuitePlanVerification.self,
-                from: planVerificationArtifact?.path
-                    ?? verifierResult.planVerificationArtifact.path
+                from: verifierResult.planVerificationArtifact
             )
             goalCoverageStatus = verification.goalCoverageStatus
             missingGoalAtoms = verification.missingGoalAtoms
@@ -306,16 +302,15 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         guard let importResult = solverResult.importResult else {
             return nil
         }
-        let pddlExportArtifact = try await artifactReferenceResolver.verifiedArtifactReference(
+        let pddlExportArtifact = try await artifactReferenceResolver.verifiedBinding(
             importResult.pddlExportArtifact,
             field: "pddlExportArtifact",
             expectedFormat: .json,
-            runID: solverResult.runID,
-            projectRoot: projectRoot
+            runID: solverResult.runID
         )
         let pddlExport = try await workspaceStore.readJSON(
             XcircuiteSymbolicPlannerPDDLExport.self,
-            from: pddlExportArtifact.path
+            from: pddlExportArtifact
         )
         return XcircuiteSymbolicPlannerPlanCostEvaluator()
             .evaluate(candidatePlan: importResult.candidatePlan, pddlExport: pddlExport)
@@ -331,16 +326,15 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         guard let importResult = solverResult.importResult else {
             return nil
         }
-        let pddlExportArtifact = try await artifactReferenceResolver.verifiedArtifactReference(
+        let pddlExportArtifact = try await artifactReferenceResolver.verifiedBinding(
             importResult.pddlExportArtifact,
             field: "pddlExportArtifact",
             expectedFormat: .json,
-            runID: solverResult.runID,
-            projectRoot: projectRoot
+            runID: solverResult.runID
         )
         let pddlExport = try await workspaceStore.readJSON(
             XcircuiteSymbolicPlannerPDDLExport.self,
-            from: pddlExportArtifact.path
+            from: pddlExportArtifact
         )
         return XcircuiteSymbolicPlannerPlanReplayValidator().validate(
             candidatePlan: importResult.candidatePlan,
@@ -530,7 +524,7 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         solverResult: XcircuiteSymbolicPlannerSolverResult,
         manifest: FlowRunManifest,
         projectRoot: URL
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         let artifactID = request.certificateArtifactID
             ?? XcircuitePlanningArtifactStore.symbolicPlannerSolverCertificateArtifactID
         if let certificatePath = request.certificatePath {
@@ -548,11 +542,11 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
             )
         }
         if request.certificateArtifactID == nil {
-            return try verifiedFoundationArtifactReference(
+            return try await artifactReferenceResolver.verifiedBinding(
                 solverResult.standardOutputArtifact,
                 field: "nativeCertificateStandardOutputArtifact",
                 expectedFormat: .text,
-                projectRoot: projectRoot
+                runID: request.runID
             )
         }
         return try await artifactReferenceResolver.uniqueManifestArtifact(
@@ -740,36 +734,36 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
             )
         }
 
-        let domainArtifact = try verifiedFoundationArtifactReference(
+        let domainArtifact = try await artifactReferenceResolver.verifiedBinding(
             solverResult.domainArtifact,
             field: "proofValidationDomainArtifact",
             expectedFormat: .text,
-            projectRoot: projectRoot
+            runID: request.runID
         )
-        let problemArtifact = try verifiedFoundationArtifactReference(
+        let problemArtifact = try await artifactReferenceResolver.verifiedBinding(
             solverResult.problemArtifact,
             field: "proofValidationProblemArtifact",
             expectedFormat: .text,
-            projectRoot: projectRoot
+            runID: request.runID
         )
-        let pddlExportArtifact: ArtifactReference?
+        let pddlExportArtifact: FlowArtifactBinding?
         if let reference = solverResult.pddlExportArtifact {
-            pddlExportArtifact = try verifiedFoundationArtifactReference(
+            pddlExportArtifact = try await artifactReferenceResolver.verifiedBinding(
                 reference,
                 field: "proofValidationPDDLExportArtifact",
                 expectedFormat: .json,
-                projectRoot: projectRoot
+                runID: request.runID
             )
         } else {
             pddlExportArtifact = nil
         }
-        let solverPlanArtifact: ArtifactReference?
+        let solverPlanArtifact: FlowArtifactBinding?
         if let reference = solverResult.solverPlanArtifact {
-            solverPlanArtifact = try verifiedFoundationArtifactReference(
+            solverPlanArtifact = try await artifactReferenceResolver.verifiedBinding(
                 reference,
                 field: "proofValidationSolverPlanArtifact",
                 expectedFormat: .text,
-                projectRoot: projectRoot
+                runID: request.runID
             )
         } else {
             solverPlanArtifact = nil
@@ -852,7 +846,7 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         request: XcircuiteSymbolicPlannerSolverValidationRequest,
         manifest: FlowRunManifest,
         projectRoot: URL
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         let artifactID = request.proofArtifactID ?? XcircuitePlanningArtifactStore.symbolicPlannerSolverProofArtifactID
         if let proofPath = request.proofPath {
             let proofURL = try await workspaceStore.url(for: proofPath)
@@ -895,11 +889,21 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
             )
             let retained = try await workspaceStore.persistArtifact(
                 content: Data(contentsOf: proofURL, options: [.mappedIfSafe]),
-                id: reference.id,
-                locator: reference.locator,
+                logicalID: reference.logicalID,
+                relativePath: try reference.requireLocalRelativePath(),
+                descriptor: reference.descriptor,
                 runID: request.runID,
+                producer: reference.producer,
                 mode: .immutable
             )
+            guard retained.reference == reference.reference else {
+                throw XcircuiteSymbolicPlannerSolverError.artifactReferenceMismatch(
+                    field: "proofArtifact",
+                    artifactID: reference.logicalID,
+                    path: reference.path,
+                    manifestPath: retained.path
+                )
+            }
             return retained
         }
         return try await artifactReferenceResolver.uniqueManifestArtifact(
@@ -1117,11 +1121,11 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         planReplayValidation: XcircuiteSymbolicPlannerPlanReplayValidation?,
         nativeCertificate: XcircuiteSymbolicPlannerSolverCertificateParseResult?,
         proofValidation: XcircuiteSymbolicPlannerProofValidation?,
-        planReplayValidationArtifact: ArtifactReference?,
-        nativeCertificateArtifact: ArtifactReference?,
-        proofValidationArtifact: ArtifactReference?,
-        planVerificationArtifact: ArtifactReference?,
-        validationArtifact: ArtifactReference?,
+        planReplayValidationArtifact: FlowArtifactBinding?,
+        nativeCertificateArtifact: FlowArtifactBinding?,
+        proofValidationArtifact: FlowArtifactBinding?,
+        planVerificationArtifact: FlowArtifactBinding?,
+        validationArtifact: FlowArtifactBinding?,
         diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
     ) -> XcircuiteSymbolicPlannerSolverValidationResult {
         let solverMetadata = solverResult.solverMetadata
@@ -1158,53 +1162,19 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         try await artifactReferenceResolver.runManifest(runID: runID)
     }
 
-    private func verifiedFoundationArtifactReference(
-        _ reference: ArtifactReference,
-        field: String,
-        expectedFormat: ArtifactFormat,
-        projectRoot: URL
-    ) throws -> ArtifactReference {
-        guard reference.locator.kind == .other else {
-            throw XcircuiteSymbolicPlannerSolverError.invalidArtifactReference(
-                field: field,
-                path: reference.path,
-                reason: "expected artifact kind \(ArtifactKind.other.rawValue), got \(reference.locator.kind.rawValue)"
-            )
-        }
-        guard reference.locator.format == expectedFormat else {
-            throw XcircuiteSymbolicPlannerSolverError.invalidArtifactReference(
-                field: field,
-                path: reference.path,
-                reason: "expected format \(expectedFormat.rawValue), got \(reference.locator.format.rawValue)"
-            )
-        }
-        let integrity = LocalArtifactVerifier().verify(reference, relativeTo: projectRoot)
-        guard integrity.isVerified else {
-            let reason = integrity.issues.map { issue in
-                issue.detail ?? issue.location ?? issue.code.rawValue
-            }.joined(separator: "; ")
-            throw XcircuiteSymbolicPlannerSolverError.invalidArtifactReference(
-                field: field,
-                path: reference.path,
-                reason: "artifact integrity verification failed: \(reason)"
-            )
-        }
-        return reference
-    }
-
     private static func currentTimestamp() -> String {
         ISO8601DateFormatter().string(from: Date())
     }
 
     private struct ProofValidationRunResult: Sendable, Hashable {
         var validation: XcircuiteSymbolicPlannerProofValidation?
-        var artifact: ArtifactReference?
+        var artifact: FlowArtifactBinding?
         var diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
     }
 
     private struct NativeCertificateRunResult: Sendable, Hashable {
         var certificate: XcircuiteSymbolicPlannerSolverCertificateParseResult?
-        var artifact: ArtifactReference?
+        var artifact: FlowArtifactBinding?
         var diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
     }
 

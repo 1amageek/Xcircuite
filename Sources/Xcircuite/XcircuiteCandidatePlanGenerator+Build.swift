@@ -1,5 +1,6 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import DesignFlowKernel
 
 extension XcircuiteCandidatePlanGenerator {
@@ -43,22 +44,26 @@ extension XcircuiteCandidatePlanGenerator {
         )
         var effectiveRequest = request
         effectiveRequest.strategy = policySelection.strategy
-        effectiveRequest.metricThresholdProfileArtifactID = policySelection.trace.metricThresholdProfileArtifact?.artifactID
+        effectiveRequest.metricThresholdProfileArtifactID = policySelection.metricThresholdProfileBinding?.logicalID
             ?? effectiveRequest.metricThresholdProfileArtifactID
-        effectiveRequest.metricThresholdProfilePath = policySelection.trace.metricThresholdProfileArtifact?.path
+        effectiveRequest.metricThresholdProfilePath = policySelection.metricThresholdProfileBinding?.path
             ?? effectiveRequest.metricThresholdProfilePath
-        effectiveRequest.costCalibrationArtifactID = policySelection.trace.costCalibrationArtifact?.artifactID
+        effectiveRequest.costCalibrationArtifactID = policySelection.costCalibrationBinding?.logicalID
             ?? effectiveRequest.costCalibrationArtifactID
-        effectiveRequest.costCalibrationPath = policySelection.trace.costCalibrationArtifact?.path
+        effectiveRequest.costCalibrationPath = policySelection.costCalibrationBinding?.path
             ?? effectiveRequest.costCalibrationPath
-        effectiveRequest.paretoCandidatesArtifactID = policySelection.trace.paretoCandidatesArtifact?.artifactID
+        effectiveRequest.paretoCandidatesArtifactID = policySelection.paretoCandidatesBinding?.logicalID
             ?? effectiveRequest.paretoCandidatesArtifactID
-        effectiveRequest.paretoCandidatesPath = policySelection.trace.paretoCandidatesArtifact?.path
+        effectiveRequest.paretoCandidatesPath = policySelection.paretoCandidatesBinding?.path
             ?? effectiveRequest.paretoCandidatesPath
-        let actionDomainContext = try await loadOrPersistActionDomainSnapshot(
+        let actionDomainContext = try await loadRequiredActionDomainSnapshot(
             manifest: manifest,
             runID: request.runID,
             projectRoot: projectRoot
+        )
+        try requireExecutableCandidateActions(
+            problem.candidateActions,
+            actionDomainSnapshot: actionDomainContext.snapshot
         )
         let feedbackSummary = try loadRejectedPlanFeedback(
             request: effectiveRequest,
@@ -88,6 +93,25 @@ extension XcircuiteCandidatePlanGenerator {
             problemTranslationAuditArtifact: translationAuditResult.auditArtifact,
             actionDomainSnapshotArtifact: actionDomainContext.reference
         )
+    }
+
+    private func requireExecutableCandidateActions(
+        _ actions: [XcircuitePlanningCandidateAction],
+        actionDomainSnapshot: XcircuitePlanningActionDomainSnapshot
+    ) throws {
+        for action in actions {
+            let operation = actionDomainSnapshot.domains
+                .first { $0.domainID == action.domainID }?
+                .operations
+                .first { $0.operationID == action.operationID }
+            guard operation?.candidateMutationExecutable == true else {
+                throw XcircuiteCandidatePlanGenerationError.unexecutableCandidateAction(
+                    actionID: action.actionID,
+                    domainID: action.domainID,
+                    operationID: action.operationID
+                )
+            }
+        }
     }
 
     func validateFamilyRequest(_ request: XcircuiteSymbolicPlannerFamilyRunRequest) throws {
@@ -173,43 +197,46 @@ extension XcircuiteCandidatePlanGenerator {
         ) + "candidates/\(slotID)"
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let producer = try ProducerIdentity(
+            kind: .library,
+            identifier: "XcircuitePlanning",
+            version: "2"
+        )
         let planArtifact = try await workspaceStore.persistArtifact(
             content: encoder.encode(build.draft.plan),
-            id: ArtifactID(rawValue: familyCandidateArtifactID(
+            logicalID: try familyCandidateArtifactID(
                 prefix: "planning-symbolic-planner-family-candidate-plan",
                 familyRunID: familyRunID,
                 slotID: slotID
-            )),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: "\(basePath)/candidate-plan.json"),
-                role: .output,
-                kind: .other,
-                format: .json
             ),
+            relativePath: try ArtifactRelativePath(
+                segments: "\(basePath)/candidate-plan.json".split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(role: .output, kind: .other, format: .json),
             runID: build.problem.runID,
+            producer: producer,
             mode: .immutable
         )
         let traceArtifact = try await workspaceStore.persistArtifact(
             content: encoder.encode(build.draft.trace),
-            id: ArtifactID(rawValue: familyCandidateArtifactID(
+            logicalID: try familyCandidateArtifactID(
                 prefix: "planning-symbolic-planner-family-candidate-trace",
                 familyRunID: familyRunID,
                 slotID: slotID
-            )),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: "\(basePath)/symbolic-planner-trace.json"),
-                role: .output,
-                kind: .other,
-                format: .json
             ),
+            relativePath: try ArtifactRelativePath(
+                segments: "\(basePath)/symbolic-planner-trace.json".split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(role: .output, kind: .other, format: .json),
             runID: build.problem.runID,
+            producer: producer,
             mode: .immutable
         )
         return FamilyCandidateArtifacts(plan: planArtifact, trace: traceArtifact)
     }
 
     func familySelectionScoreComponents(
-        plan: XcircuiteCandidatePlan,
+        plan: XcircuitePlanningCandidateDraft,
         trace: XcircuiteSymbolicPlannerTrace,
         candidateIndex: Int
     ) -> [XcircuiteSymbolicPlannerFamilySelectionScoreComponent] {
@@ -379,21 +406,24 @@ extension XcircuiteCandidatePlanGenerator {
         "\(XcircuiteWorkspaceLayout.directoryName)/runs/\(runID)/planning/symbolic-planner/family/\(familyRunID)/"
     }
 
-    func familyCandidateArtifactID(prefix: String, familyRunID: String, slotID: String) -> String {
+    func familyCandidateArtifactID(prefix: String, familyRunID: String, slotID: String) throws -> String {
         let familyToken = [
             artifactSlug(from: familyRunID, limit: 16),
-            artifactDigest(from: familyRunID, limit: 12),
+            try artifactDigest(from: familyRunID, limit: 12),
         ].joined(separator: "-")
         let slotToken = [
             artifactSlug(from: slotID, limit: 32),
-            artifactDigest(from: slotID, limit: 8),
+            try artifactDigest(from: slotID, limit: 8),
         ].joined(separator: "-")
         return "\(prefix)-\(familyToken)-\(slotToken)"
     }
 
-    func artifactDigest(from value: String, limit: Int) -> String {
-        let derivedID = ArtifactID(stableKey: value).rawValue
-        return String(derivedID.dropFirst("derived-".count).prefix(limit))
+    func artifactDigest(from value: String, limit: Int) throws -> String {
+        let digest = try SHA256ContentDigester().digest(
+            data: Data(value.utf8),
+            using: .sha256
+        )
+        return String(digest.hexadecimalValue.prefix(limit))
     }
 
     func artifactSlug(from value: String, limit: Int) -> String {

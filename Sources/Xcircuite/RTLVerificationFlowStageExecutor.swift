@@ -1,5 +1,6 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import DesignFlowKernel
 import LogicIR
 import RTLVerificationCore
@@ -29,7 +30,6 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
     private let oracleTimeoutSeconds: TimeInterval
     private let oracleExecutor: (any RTLVerificationOracleExecuting)?
     private let oracleEvidenceBuilder: (any RTLVerificationOracleEvidenceBuilding)?
-    private let artifactBuilder: StageArtifactReferenceBuilder
 
     public init(
         stageID: String,
@@ -75,7 +75,6 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
         self.oracleTimeoutSeconds = oracleTimeoutSeconds
         self.oracleExecutor = oracleExecutor
         self.oracleEvidenceBuilder = oracleEvidenceBuilder
-        self.artifactBuilder = StageArtifactReferenceBuilder()
     }
 
     public static func native(
@@ -108,122 +107,124 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
         do {
             try await context.checkCancellation()
             try validate(stage: stage)
+            let projectRoot = try context.xcircuiteProjectRoot()
+            let runDirectory = try context.xcircuiteRunDirectory()
             let resolvedRTL = try await rtlInput.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
+                projectRoot: projectRoot,
+                runDirectory: runDirectory,
                 infrastructure: context.infrastructure
             )
-            let rtlReference = try artifactBuilder.reference(
-                for: resolvedRTL,
-                projectRoot: try context.xcircuiteProjectRoot(),
+            let rtlBinding = try await rtlInput.resolveArtifactReference(
+                projectRoot: projectRoot,
+                runDirectory: runDirectory,
+                infrastructure: context.infrastructure,
                 artifactID: "rtl-input",
-                role: .input,
                 kind: ArtifactKind.rtl,
                 format: format(for: resolvedRTL)
             )
-            var additionalRTLReferences: [ArtifactReference] = []
-            additionalRTLReferences.reserveCapacity(additionalRTLInputs.count)
+            var additionalRTLBindings: [FlowArtifactBinding] = []
+            additionalRTLBindings.reserveCapacity(additionalRTLInputs.count)
             for (index, input) in additionalRTLInputs.enumerated() {
                 let resolvedInput = try await input.resolveExisting(
-                    projectRoot: try context.xcircuiteProjectRoot(),
-                    runDirectory: try context.xcircuiteRunDirectory(),
+                    projectRoot: projectRoot,
+                    runDirectory: runDirectory,
                     infrastructure: context.infrastructure
                 )
-                additionalRTLReferences.append(try artifactBuilder.reference(
-                    for: resolvedInput,
-                    projectRoot: try context.xcircuiteProjectRoot(),
+                additionalRTLBindings.append(try await input.resolveArtifactReference(
+                    projectRoot: projectRoot,
+                    runDirectory: runDirectory,
+                    infrastructure: context.infrastructure,
                     artifactID: "rtl-input-\(index + 1)",
-                    role: .input,
                     kind: ArtifactKind.rtl,
                     format: format(for: resolvedInput)
                 ))
             }
             let referenceDesign: LogicDesignReference?
+            let referenceDesignBinding: FlowArtifactBinding?
             if let referenceInput {
                 let resolvedReference = try await referenceInput.resolveExisting(
-                    projectRoot: try context.xcircuiteProjectRoot(),
-                    runDirectory: try context.xcircuiteRunDirectory(),
+                    projectRoot: projectRoot,
+                    runDirectory: runDirectory,
                     infrastructure: context.infrastructure
                 )
-                let reference = try artifactBuilder.reference(
-                    for: resolvedReference,
-                    projectRoot: try context.xcircuiteProjectRoot(),
+                let binding = try await referenceInput.resolveArtifactReference(
+                    projectRoot: projectRoot,
+                    runDirectory: runDirectory,
+                    infrastructure: context.infrastructure,
                     artifactID: "rtl-reference",
-                    role: .input,
                     kind: ArtifactKind.rtl,
                     format: format(for: resolvedReference)
                 )
+                referenceDesignBinding = binding
                 referenceDesign = LogicDesignReference(
-                    artifact: reference,
+                    artifact: binding.reference,
                     topDesignName: topModuleName,
-                    designDigest: reference.digest.hexadecimalValue
+                    designDigest: binding.digest.hexadecimalValue
                 )
             } else {
                 referenceDesign = nil
+                referenceDesignBinding = nil
             }
-            var additionalReferenceReferences: [ArtifactReference] = []
-            additionalReferenceReferences.reserveCapacity(additionalReferenceInputs.count)
+            var additionalReferenceBindings: [FlowArtifactBinding] = []
+            additionalReferenceBindings.reserveCapacity(additionalReferenceInputs.count)
             for (index, input) in additionalReferenceInputs.enumerated() {
                 let resolvedInput = try await input.resolveExisting(
-                    projectRoot: try context.xcircuiteProjectRoot(),
-                    runDirectory: try context.xcircuiteRunDirectory(),
+                    projectRoot: projectRoot,
+                    runDirectory: runDirectory,
                     infrastructure: context.infrastructure
                 )
-                additionalReferenceReferences.append(try artifactBuilder.reference(
-                    for: resolvedInput,
-                    projectRoot: try context.xcircuiteProjectRoot(),
+                additionalReferenceBindings.append(try await input.resolveArtifactReference(
+                    projectRoot: projectRoot,
+                    runDirectory: runDirectory,
+                    infrastructure: context.infrastructure,
                     artifactID: "rtl-reference-\(index + 1)",
-                    role: .input,
                     kind: ArtifactKind.rtl,
                     format: format(for: resolvedInput)
                 ))
             }
             let constraintReference: RTLConstraintReference?
-            let constraintArtifact: ArtifactReference?
+            let constraintBinding: FlowArtifactBinding?
             if let constraintsInput {
-                let resolvedConstraints = try await constraintsInput.resolveExisting(
-                    projectRoot: try context.xcircuiteProjectRoot(),
-                    runDirectory: try context.xcircuiteRunDirectory(),
-                    infrastructure: context.infrastructure
-                )
-                let artifact = try artifactBuilder.reference(
-                    for: resolvedConstraints,
-                    projectRoot: try context.xcircuiteProjectRoot(),
+                let binding = try await constraintsInput.resolveArtifactReference(
+                    projectRoot: projectRoot,
+                    runDirectory: runDirectory,
+                    infrastructure: context.infrastructure,
                     artifactID: "rtl-constraints",
-                    role: .input,
                     kind: ArtifactKind.constraint,
                     format: ArtifactFormat.sdc
                 )
-                constraintArtifact = artifact
+                constraintBinding = binding
                 constraintReference = RTLConstraintReference(
-                    artifact: artifact,
+                    artifact: binding.reference,
                     modeIDs: []
                 )
             } else {
                 constraintReference = nil
-                constraintArtifact = nil
+                constraintBinding = nil
             }
             let evidenceInputValue: RTLVerificationEvidenceInput?
-            let evidenceArtifact: ArtifactReference?
+            let evidenceBinding: FlowArtifactBinding?
             if let evidenceInput {
-                let resolvedEvidence = try await evidenceInput.resolveExisting(
-                    projectRoot: try context.xcircuiteProjectRoot(),
-                    runDirectory: try context.xcircuiteRunDirectory(),
-                    infrastructure: context.infrastructure
-                )
-                evidenceArtifact = try artifactBuilder.reference(
-                    for: resolvedEvidence,
-                    projectRoot: try context.xcircuiteProjectRoot(),
+                let binding = try await evidenceInput.resolveArtifactReference(
+                    projectRoot: projectRoot,
+                    runDirectory: runDirectory,
+                    infrastructure: context.infrastructure,
                     artifactID: "rtl-evidence-input",
-                    role: .input,
                     kind: ArtifactKind.report,
                     format: ArtifactFormat.json
                 )
-                let loadedEvidence = try loadEvidenceInput(from: resolvedEvidence)
+                evidenceBinding = binding
+                let loadedEvidence = try await loadEvidenceInput(
+                    from: binding,
+                    infrastructure: context.infrastructure
+                )
                 do {
-                    try RTLVerificationEvidenceInputArtifactAuditor().audit(
+                    try await RTLVerificationEvidenceInputArtifactAuditor().audit(
                         loadedEvidence,
-                        reader: FileSystemRTLArtifactReader(projectRoot: try context.xcircuiteProjectRoot())
+                        reader: try FileSystemRTLArtifactReader(
+                            projectRoot: projectRoot,
+                            rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID
+                        )
                     )
                 } catch {
                     return blockedResult(
@@ -234,35 +235,41 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                 evidenceInputValue = loadedEvidence
             } else {
                 evidenceInputValue = nil
-                evidenceArtifact = nil
+                evidenceBinding = nil
             }
-            var requestInputs = [rtlReference] + additionalRTLReferences
-            if let constraintArtifact {
-                requestInputs.append(constraintArtifact)
+            var requestBindings = [rtlBinding] + additionalRTLBindings + additionalReferenceBindings
+            if let referenceDesignBinding {
+                requestBindings.append(referenceDesignBinding)
             }
-            if let evidenceArtifact {
-                requestInputs.append(evidenceArtifact)
+            if let constraintBinding {
+                requestBindings.append(constraintBinding)
+            }
+            if let evidenceBinding {
+                requestBindings.append(evidenceBinding)
             }
             if let pdkInput {
-                requestInputs.append(try await pdkInput.resolveArtifactReference(
-                    projectRoot: try context.xcircuiteProjectRoot(),
-                    runDirectory: try context.xcircuiteRunDirectory(),
+                requestBindings.append(try await pdkInput.resolveArtifactReference(
+                    projectRoot: projectRoot,
+                    runDirectory: runDirectory,
                     infrastructure: context.infrastructure,
                     artifactID: "rtl-pdk-input",
                     kind: .technology,
                     format: .json
                 ))
             }
+            let uniqueRequestBindings = uniqueFlowBindings(requestBindings)
             let request = RTLVerificationRequest(
                 runID: context.runID,
-                inputs: requestInputs,
+                inputBindings: try uniqueRequestBindings.map {
+                    try $0.rtlArtifactBinding()
+                },
                 design: LogicDesignReference(
-                    artifact: rtlReference,
+                    artifact: rtlBinding.reference,
                     topDesignName: topModuleName,
-                    designDigest: rtlReference.digest.hexadecimalValue
+                    designDigest: rtlBinding.digest.hexadecimalValue
                 ),
                 referenceDesign: referenceDesign,
-                referenceInputs: additionalReferenceReferences,
+                referenceInputs: additionalReferenceBindings.map(\.reference),
                 constraints: constraintReference,
                 analysis: analysis,
                 policy: policy,
@@ -277,8 +284,14 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
             if let blocked = await oracleToolQualificationBlocker(request: request, context: context) {
                 return blocked
             }
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: uniqueRequestBindings.map(\.reference),
+                    stageID: stage.stageID,
+                    context: context
+                )
             if let resumable = try await loadResumableResult(request: request, context: context) {
-                return stageResult(
+                return try stageResult(
                     envelope: resumable.envelope,
                     resultArtifacts: resumable.artifacts
                 )
@@ -288,10 +301,14 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                 verificationEngine = engine
             } else {
                 let environment = RTLVerificationEnvironment(
-                    reader: FileSystemRTLArtifactReader(projectRoot: try context.xcircuiteProjectRoot()),
+                    reader: try FileSystemRTLArtifactReader(
+                        projectRoot: projectRoot,
+                        rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID
+                    ),
                     writer: try FileSystemRTLArtifactStore(
-                        artifactRoot: context.xcircuiteProjectRoot(),
-                        namespace: RTLArtifactNamespace(validating: ".xcircuite/runs")
+                        artifactRoot: projectRoot,
+                        namespace: RTLArtifactNamespace(validating: ".xcircuite/runs"),
+                        rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID
                     )
                 )
                 verificationEngine = RTLVerificationEngine(environment: environment)
@@ -313,8 +330,9 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                     } else {
                         builder = RTLVerificationOracleEvidenceBuilder(
                             writer: try FileSystemRTLArtifactStore(
-                                artifactRoot: context.xcircuiteProjectRoot(),
-                                namespace: RTLArtifactNamespace(validating: ".xcircuite/runs")
+                                artifactRoot: projectRoot,
+                                namespace: RTLArtifactNamespace(validating: ".xcircuite/runs"),
+                                rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID
                             )
                         )
                     }
@@ -332,7 +350,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                         evidence: evidence
                     )
                 } catch {
-                    let failedEnvelope = makeOracleFailureEnvelope(
+                    let failedEnvelope = try makeOracleFailureEnvelope(
                         native: nativeEnvelope,
                         error: error
                     )
@@ -341,7 +359,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                         request: request,
                         context: context
                     )
-                    return stageResult(
+                    return try stageResult(
                         envelope: failedEnvelope,
                         resultArtifacts: resultArtifacts
                     )
@@ -354,7 +372,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                 request: request,
                 context: context
             )
-            return stageResult(envelope: envelope, resultArtifacts: resultArtifacts)
+            return try stageResult(envelope: envelope, resultArtifacts: resultArtifacts)
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
         } catch {
@@ -567,13 +585,13 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                 assessment: assessment
             )
             : .blocked
-        return RTLVerificationResult(
+        return try RTLVerificationResult(
             schemaVersion: native.schemaVersion,
             runID: native.runID,
             status: status,
             diagnostics: diagnostics,
-            artifacts: uniqueArtifactReferences(
-                native.artifacts + [
+            artifactBindings: uniqueRTLArtifactBindings(
+                native.artifactBindings + [
                     evidence.nativeArtifact,
                     evidence.oracleArtifact,
                     evidence.evidenceArtifact,
@@ -587,7 +605,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
     private func makeOracleFailureEnvelope(
         native: RTLVerificationResult,
         error: Error
-    ) -> RTLVerificationResult {
+    ) throws -> RTLVerificationResult {
         var diagnostics = native.rtlDiagnostics
         diagnostics.append(RTLDiagnostic(
             severity: .error,
@@ -595,26 +613,40 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
             message: error.localizedDescription,
             suggestedActions: ["inspect_external_tool_log", "verify_oracle_artifacts", "retry_run"]
         ))
-        return RTLVerificationResult(
+        return try RTLVerificationResult(
             schemaVersion: native.schemaVersion,
             runID: native.runID,
             status: .blocked,
             diagnostics: diagnostics,
-            artifacts: native.artifacts,
+            artifactBindings: native.artifactBindings,
             provenance: native.provenance,
             payload: native.payload
         )
     }
 
-    private func uniqueArtifactReferences(
-        _ references: [ArtifactReference]
-    ) -> [ArtifactReference] {
-        var keys: Set<ArtifactReference> = []
-        var unique: [ArtifactReference] = []
-        unique.reserveCapacity(references.count)
-        for reference in references {
-            if keys.insert(reference).inserted {
-                unique.append(reference)
+    private func uniqueRTLArtifactBindings(
+        _ bindings: [RTLArtifactBinding]
+    ) -> [RTLArtifactBinding] {
+        var identities = Set<ArtifactID>()
+        var unique: [RTLArtifactBinding] = []
+        unique.reserveCapacity(bindings.count)
+        for binding in bindings {
+            if identities.insert(binding.reference.id).inserted {
+                unique.append(binding)
+            }
+        }
+        return unique
+    }
+
+    private func uniqueFlowBindings(
+        _ bindings: [FlowArtifactBinding]
+    ) -> [FlowArtifactBinding] {
+        var identities = Set<ArtifactID>()
+        var unique: [FlowArtifactBinding] = []
+        unique.reserveCapacity(bindings.count)
+        for binding in bindings {
+            if identities.insert(binding.reference.id).inserted {
+                unique.append(binding)
             }
         }
         return unique
@@ -650,7 +682,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
         _ envelope: RTLVerificationResult,
         request: RTLVerificationRequest,
         context: FlowExecutionContext
-    ) async throws -> [ArtifactReference] {
+    ) async throws -> [FlowArtifactBinding] {
         let requestReference = try await context.persistJSONArtifact(
             request,
             artifactID: "rtl-verification-request",
@@ -706,20 +738,23 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
         return [requestReference, resultReference, assessmentReference, auditReference]
     }
 
-    private func loadEvidenceInput(from url: URL) throws -> RTLVerificationEvidenceInput {
+    private func loadEvidenceInput(
+        from binding: FlowArtifactBinding,
+        infrastructure: any FlowRunInfrastructure
+    ) async throws -> RTLVerificationEvidenceInput {
         let data: Data
         do {
-            data = try Data(contentsOf: url)
+            data = try await infrastructure.loadArtifactContent(for: binding)
         } catch {
             throw RTLVerificationExecutionError.invalidArtifact(
-                "Could not read RTL evidence input \(url.path(percentEncoded: false)): \(error.localizedDescription)"
+                "Could not read RTL evidence input \(binding.availabilityDescription): \(error.localizedDescription)"
             )
         }
         do {
             return try JSONDecoder().decode(RTLVerificationEvidenceInput.self, from: data)
         } catch {
             throw RTLVerificationExecutionError.invalidArtifact(
-                "Could not decode RTL evidence input \(url.path(percentEncoded: false)): \(error.localizedDescription)"
+                "Could not decode RTL evidence input \(binding.availabilityDescription): \(error.localizedDescription)"
             )
         }
     }
@@ -727,14 +762,33 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
     private func loadResumableResult(
         request: RTLVerificationRequest,
         context: FlowExecutionContext
-    ) async throws -> (envelope: RTLVerificationResult, artifacts: [ArtifactReference])? {
+    ) async throws -> (envelope: RTLVerificationResult, artifacts: [FlowArtifactBinding])? {
         let definitions = try persistedArtifactDefinitions(context: context)
+        let ledger = try await context.infrastructure.loadRunLedger(runID: context.runID)
         var contents: [String: Data] = [:]
+        var bindings: [FlowArtifactBinding] = []
+        bindings.reserveCapacity(definitions.count)
         for definition in definitions {
-            guard let data = try await context.infrastructure.loadArtifactContent(at: definition.locator) else {
+            let matches = ledger.artifacts.filter { binding in
+                binding.logicalID == definition.logicalID
+                    && binding.descriptor == definition.descriptor
+                    && binding.availability == .local(
+                        artifactID: binding.reference.id,
+                        rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID,
+                        relativePath: definition.relativePath
+                    )
+            }
+            guard !matches.isEmpty else {
                 return nil
             }
-            contents[definition.artifactID] = data
+            guard matches.count == 1, let binding = matches.first else {
+                throw RTLVerificationExecutionError.invalidArtifact(
+                    "Multiple persisted RTL artifacts match \(definition.logicalID) at \(definition.relativePath.stringValue)."
+                )
+            }
+            let data = try await context.infrastructure.loadArtifactContent(for: binding)
+            contents[definition.logicalID] = data
+            bindings.append(binding)
         }
         guard let auditData = contents["rtl-verification-audit"],
               let resultData = contents["rtl-verification-result"],
@@ -778,22 +832,14 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
         }
         return (
             envelope: envelope,
-            artifacts: try definitions.compactMap { definition in
-                guard let data = contents[definition.artifactID] else { return nil }
-                return try artifactReference(
-                    definition: definition,
-                    content: data,
-                    producer: definition.artifactID == "rtl-verification-result"
-                        ? envelope.provenance.producer
-                        : nil
-                )
-            }
+            artifacts: bindings
         )
     }
 
     private struct PersistedArtifactDefinition {
-        var artifactID: String
-        var locator: ArtifactLocator
+        var logicalID: String
+        var relativePath: ArtifactRelativePath
+        var descriptor: ArtifactDescriptor
     }
 
     private func persistedArtifactDefinitions(
@@ -807,31 +853,19 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
         ]
         return try definitions.map { directory, fileName, artifactID in
             PersistedArtifactDefinition(
-                artifactID: artifactID,
-                locator: ArtifactLocator(
-                    location: try ArtifactLocation(
-                        workspaceRelativePath: ".xcircuite/runs/\(context.runID)/stages/\(stageID)/\(directory)/\(fileName)"
-                    ),
+                logicalID: artifactID,
+                relativePath: try ArtifactRelativePath(
+                    segments: ".xcircuite/runs/\(context.runID)/stages/\(stageID)/\(directory)/\(fileName)"
+                        .split(separator: "/")
+                        .map(String.init)
+                ),
+                descriptor: ArtifactDescriptor(
                     role: artifactID == "rtl-verification-request" ? .input : .output,
                     kind: artifactID == "rtl-verification-request" ? .request : .report,
                     format: ArtifactFormat.json
                 )
             )
         }
-    }
-
-    private func artifactReference(
-        definition: PersistedArtifactDefinition,
-        content: Data,
-        producer: ProducerIdentity?
-    ) throws -> ArtifactReference {
-        ArtifactReference(
-            id: try ArtifactID(rawValue: definition.artifactID),
-            locator: definition.locator,
-            digest: try SHA256ContentDigester().digest(data: content),
-            byteCount: UInt64(content.count),
-            producer: producer
-        )
     }
 
     private func suggestedActions(
@@ -852,8 +886,8 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
 
     private func stageResult(
         envelope: RTLVerificationResult,
-        resultArtifacts: [ArtifactReference]
-    ) -> FlowStageResult {
+        resultArtifacts: [FlowArtifactBinding]
+    ) throws -> FlowStageResult {
         let diagnostics = envelope.rtlDiagnostics.map(flowDiagnostic)
         let gate = FlowGateResult(
             gateID: stageID,
@@ -871,7 +905,10 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
             status: stageStatus,
             diagnostics: diagnostics,
             gates: [gate],
-            artifacts: envelope.artifacts + resultArtifacts
+            artifacts: uniqueFlowBindings(
+                try envelope.artifactBindings.map { try $0.flowArtifactBinding() }
+                    + resultArtifacts
+            )
         )
     }
 

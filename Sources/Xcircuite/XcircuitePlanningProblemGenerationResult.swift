@@ -17,7 +17,7 @@ public struct XcircuitePlanningProblemGenerationResult: Codable, Sendable, Hasha
     public var metricReportPath: String?
     public var repairHintPath: String?
     public var actionDomainPath: String?
-    public var problemArtifact: ArtifactReference
+    public var problemArtifact: FlowArtifactBinding
 
     public init(
         schemaVersion: Int = 1,
@@ -34,7 +34,7 @@ public struct XcircuitePlanningProblemGenerationResult: Codable, Sendable, Hasha
         metricReportPath: String?,
         repairHintPath: String? = nil,
         actionDomainPath: String?,
-        problemArtifact: ArtifactReference
+        problemArtifact: FlowArtifactBinding
     ) {
         self.schemaVersion = schemaVersion
         self.status = status

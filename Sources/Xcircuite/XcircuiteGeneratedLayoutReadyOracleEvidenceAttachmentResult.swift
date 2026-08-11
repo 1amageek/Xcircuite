@@ -8,7 +8,7 @@ public struct XcircuiteGeneratedLayoutReadyOracleEvidenceAttachmentResult: Codab
     public var status: Status
     public var summary: Summary
     public var updatedReport: XcircuiteGeneratedLayoutSignoffCorpusReport
-    public var reportArtifact: ArtifactReference?
+    public var reportArtifact: FlowArtifactBinding?
     public var diagnostics: [Diagnostic]
 
     public init(
@@ -17,7 +17,7 @@ public struct XcircuiteGeneratedLayoutReadyOracleEvidenceAttachmentResult: Codab
         status: Status,
         summary: Summary,
         updatedReport: XcircuiteGeneratedLayoutSignoffCorpusReport,
-        reportArtifact: ArtifactReference? = nil,
+        reportArtifact: FlowArtifactBinding? = nil,
         diagnostics: [Diagnostic]
     ) {
         self.schemaVersion = schemaVersion

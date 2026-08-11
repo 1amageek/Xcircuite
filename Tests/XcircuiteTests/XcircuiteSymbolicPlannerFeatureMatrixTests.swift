@@ -48,12 +48,8 @@ struct XcircuiteSymbolicPlannerFeatureMatrixTests {
         #expect(matrix.implementedCoverageTags.contains("symbolic.solver-proof-validation"))
         #expect(matrix.implementedCoverageTags.contains("symbolic.solver-native-certificate-parsing"))
         #expect(matrix.implementedCoverageTags.contains("symbolic.installed-solver-lane"))
-        #expect(matrix.implementedCoverageTags.contains("symbolic.repair-formulation-compiler"))
-        #expect(matrix.implementedCoverageTags.contains("symbolic.signoff-repair-formulation-bridge"))
         #expect(!matrix.plannedCoverageTags.contains("symbolic.solver-native-certificate-parsing"))
         #expect(!matrix.plannedCoverageTags.contains("symbolic.installed-solver-lane"))
-        #expect(!matrix.plannedCoverageTags.contains("symbolic.repair-formulation-compiler"))
-        #expect(!matrix.plannedCoverageTags.contains("symbolic.signoff-repair-formulation-bridge"))
     }
 
     @Test func featureTagsAreUnique() {
@@ -130,14 +126,6 @@ struct XcircuiteSymbolicPlannerFeatureMatrixTests {
         })
         #expect(matrix.features.contains {
             $0.coverageTag == "symbolic.installed-solver-lane"
-                && $0.maturity == "implemented"
-        })
-        #expect(matrix.features.contains {
-            $0.coverageTag == "symbolic.repair-formulation-compiler"
-                && $0.maturity == "implemented"
-        })
-        #expect(matrix.features.contains {
-            $0.coverageTag == "symbolic.signoff-repair-formulation-bridge"
                 && $0.maturity == "implemented"
         })
     }

@@ -9,11 +9,11 @@ public struct XcircuiteSymbolicPlannerPDDLExportResult: Codable, Sendable, Hasha
     public var domainName: String
     public var problemName: String
     public var problemPath: String
-    public var problemTranslationAuditArtifact: ArtifactReference?
-    public var actionDomainSnapshotArtifact: ArtifactReference
-    public var domainArtifact: ArtifactReference
-    public var problemArtifact: ArtifactReference
-    public var exportArtifact: ArtifactReference
+    public var problemTranslationAuditArtifact: FlowArtifactBinding?
+    public var actionDomainSnapshotArtifact: FlowArtifactBinding
+    public var domainArtifact: FlowArtifactBinding
+    public var problemArtifact: FlowArtifactBinding
+    public var exportArtifact: FlowArtifactBinding
     public var export: XcircuiteSymbolicPlannerPDDLExport
 
     public init(
@@ -24,11 +24,11 @@ public struct XcircuiteSymbolicPlannerPDDLExportResult: Codable, Sendable, Hasha
         domainName: String,
         problemName: String,
         problemPath: String,
-        problemTranslationAuditArtifact: ArtifactReference? = nil,
-        actionDomainSnapshotArtifact: ArtifactReference,
-        domainArtifact: ArtifactReference,
-        problemArtifact: ArtifactReference,
-        exportArtifact: ArtifactReference,
+        problemTranslationAuditArtifact: FlowArtifactBinding? = nil,
+        actionDomainSnapshotArtifact: FlowArtifactBinding,
+        domainArtifact: FlowArtifactBinding,
+        problemArtifact: FlowArtifactBinding,
+        exportArtifact: FlowArtifactBinding,
         export: XcircuiteSymbolicPlannerPDDLExport
     ) {
         self.schemaVersion = schemaVersion

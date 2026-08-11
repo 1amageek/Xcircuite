@@ -68,7 +68,7 @@ public struct ReleaseSignoffFlowStageExecutor: FlowStageExecutor {
                 runID: engineResult.runID,
                 status: engineResult.status,
                 diagnostics: engineResult.diagnostics,
-                artifacts: engineResult.artifacts,
+                artifactBindings: engineResult.artifactBindings,
                 metadata: try support.provenance(
                     engineResult.provenance,
                     retaining: requestArtifact
@@ -83,10 +83,13 @@ public struct ReleaseSignoffFlowStageExecutor: FlowStageExecutor {
                 context: context,
                 producer: result.provenance.producer
             )
+            let resultBindings = try result.artifactBindings.map {
+                try $0.flowBinding(producer: result.provenance.producer)
+            }
             return support.stageResult(
                 result: result,
                 stageID: stageID,
-                artifacts: result.artifacts + [requestArtifact, artifact],
+                artifacts: resultBindings + [requestArtifact, artifact],
                 approved: result.payload.passed
             )
         } catch let cancellationError as FlowRunCancellationError {

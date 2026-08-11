@@ -5,16 +5,13 @@ import DesignFlowKernel
 public struct XcircuiteParameterCandidateGenerator: Sendable {
     private let workspaceStore: XcircuiteWorkspaceStore
     private let artifactStore: XcircuitePlanningArtifactStore
-    private let artifactVerifier: LocalArtifactVerifier
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        artifactStore: XcircuitePlanningArtifactStore
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
-        self.artifactVerifier = artifactVerifier
     }
 
     public func generateParameterCandidates(
@@ -26,7 +23,7 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             throw XcircuiteParameterCandidateGenerationError.invalidMaxCandidates(request.maxCandidates)
         }
         let manifest = try await loadRunManifest(runID: request.runID)
-        let problemPath = try await requiredPath(
+        let problemBinding = try await requiredBinding(
             explicitPath: request.problemPath,
             artifactID: request.problemArtifactID ?? XcircuitePlanningArtifactStore.problemArtifactID,
             manifest: manifest,
@@ -34,7 +31,12 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             projectRoot: projectRoot,
             expectedFormat: .json
         )
-        let problem = try await workspaceStore.readJSON(XcircuiteCircuitPlanningProblem.self, from: problemPath)
+        let problemPath = problemBinding.path
+        let problemData = try await workspaceStore.loadArtifactContent(for: problemBinding)
+        let problem = try JSONDecoder().decode(
+            XcircuiteCircuitPlanningProblem.self,
+            from: problemData
+        )
         guard problem.runID == request.runID else {
             throw XcircuiteParameterCandidateGenerationError.runMismatch(
                 expected: request.runID,
@@ -60,7 +62,7 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             feedbackContext: feedbackContext,
             calibrationContext: calibrationContext
         )
-        let reference: ArtifactReference?
+        let reference: FlowArtifactBinding?
         if generated.candidates.isEmpty {
             reference = nil
         } else {
@@ -209,7 +211,8 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             XcircuiteParameterAssignment(
                 name: $0.name,
                 value: nominalValue(for: $0),
-                unit: $0.unit
+                unit: $0.unit,
+                target: $0.target
             )
         }
         let baseFeedback = learningEnabled
@@ -264,7 +267,8 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
                         ? XcircuiteParameterAssignment(
                             name: assignment.name,
                             value: value,
-                            unit: assignment.unit
+                            unit: assignment.unit,
+                            target: assignment.target
                         )
                         : assignment
                 }
@@ -834,28 +838,28 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
         return try await workspaceStore.loadRunManifest(runID: runID)
     }
 
-    private func requiredPath(
+    private func requiredBinding(
         explicitPath: String?,
         artifactID: String?,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL,
         expectedFormat: ArtifactFormat
-    ) async throws -> String {
+    ) async throws -> FlowArtifactBinding {
         if let explicitPath {
-            return try await verifiedExplicitPath(
+            return try await verifiedExplicitBinding(
                 explicitPath,
                 artifactID: artifactID,
                 manifest: manifest,
                 runID: runID,
                 projectRoot: projectRoot,
                 expectedFormat: expectedFormat
-            ).path
+            )
         }
         guard let artifactID else {
             throw XcircuiteParameterCandidateGenerationError.missingProblemReference
         }
-        guard let reference = try await verifiedManifestArtifactReference(
+        guard let binding = try await verifiedManifestArtifactBinding(
             artifactID: artifactID,
             expectedFormat: expectedFormat,
             manifest: manifest,
@@ -864,47 +868,47 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
         ) else {
             throw XcircuiteParameterCandidateGenerationError.artifactNotFound(runID: runID, artifactID: artifactID)
         }
-        return reference.path
+        return binding
     }
 
-    private func optionalPath(
+    private func optionalBinding(
         explicitPath: String?,
         artifactID: String?,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL,
         expectedFormat: ArtifactFormat
-    ) async throws -> String? {
+    ) async throws -> FlowArtifactBinding? {
         if let explicitPath {
-            return try await verifiedExplicitPath(
+            return try await verifiedExplicitBinding(
                 explicitPath,
                 artifactID: artifactID,
                 manifest: manifest,
                 runID: runID,
                 projectRoot: projectRoot,
                 expectedFormat: expectedFormat
-            ).path
+            )
         }
         guard let artifactID else {
             return nil
         }
-        return try await verifiedManifestArtifactReference(
+        return try await verifiedManifestArtifactBinding(
             artifactID: artifactID,
             expectedFormat: expectedFormat,
             manifest: manifest,
             runID: runID,
             projectRoot: projectRoot
-        )?.path
+        )
     }
 
-    private func verifiedExplicitPath(
+    private func verifiedExplicitBinding(
         _ explicitPath: String,
         artifactID: String?,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL,
         expectedFormat: ArtifactFormat
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let matches = manifest.artifacts.filter { $0.path == explicitPath }
         guard matches.count <= 1 else {
             throw XcircuiteParameterCandidateGenerationError.invalidArtifactReference(
@@ -912,34 +916,34 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
                 reason: "multiple manifest artifacts reference the same explicit path."
             )
         }
-        let reference: ArtifactReference
+        let binding: FlowArtifactBinding
         if let match = matches.first {
-            reference = match
+            binding = match
         } else {
-            reference = try await workspaceStore.makeArtifactReference(
+            binding = try await workspaceStore.makeArtifactBinding(
                 forProjectRelativePath: explicitPath,
-                artifactID: artifactID,
+                logicalID: artifactID,
                 kind: .other,
                 format: expectedFormat
             )
         }
-        try validateArtifactReference(
-            reference,
+        try await validateArtifactBinding(
+            binding,
             expectedArtifactID: artifactID,
             expectedFormat: expectedFormat,
             runID: runID,
             projectRoot: projectRoot
         )
-        return reference
+        return binding
     }
 
-    private func verifiedManifestArtifactReference(
+    private func verifiedManifestArtifactBinding(
         artifactID: String,
         expectedFormat: ArtifactFormat,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         let matches = manifest.artifacts.filter { $0.artifactID == artifactID }
         guard !matches.isEmpty else {
             return nil
@@ -950,40 +954,40 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
                 reason: "run manifest contains \(matches.count) artifacts with the same artifact ID."
             )
         }
-        let reference = matches[0]
-        try validateArtifactReference(
-            reference,
+        let binding = matches[0]
+        try await validateArtifactBinding(
+            binding,
             expectedArtifactID: artifactID,
             expectedFormat: expectedFormat,
             runID: runID,
             projectRoot: projectRoot
         )
-        return reference
+        return binding
     }
 
-    private func validateArtifactReference(
-        _ reference: ArtifactReference,
+    private func validateArtifactBinding(
+        _ binding: FlowArtifactBinding,
         expectedArtifactID: String?,
         expectedFormat: ArtifactFormat,
         runID: String,
         projectRoot: URL
-    ) throws {
-        if let expectedArtifactID, reference.artifactID != expectedArtifactID {
+    ) async throws {
+        if let expectedArtifactID, binding.logicalID != expectedArtifactID {
             throw XcircuiteParameterCandidateGenerationError.invalidArtifactReference(
-                path: reference.path,
+                path: binding.availabilityDescription,
                 reason: "artifactID does not match requested \(expectedArtifactID)."
             )
         }
-        guard reference.kind == .other, reference.format == expectedFormat else {
+        guard binding.kind == .other, binding.format == expectedFormat else {
             throw XcircuiteParameterCandidateGenerationError.invalidArtifactReference(
-                path: reference.path,
-                reason: "expected \(expectedFormat.rawValue) artifact, got \(reference.kind.rawValue)/\(reference.format.rawValue)."
+                path: binding.availabilityDescription,
+                reason: "expected \(expectedFormat.rawValue) artifact, got \(binding.kind.rawValue)/\(binding.format.rawValue)."
             )
         }
-        let integrity = artifactVerifier.verify(reference, relativeTo: projectRoot)
+        let integrity = await workspaceStore.verifyArtifact(binding)
         guard integrity.isVerified else {
             throw XcircuiteParameterCandidateGenerationError.artifactIntegrityFailed(
-                path: reference.path,
+                path: binding.availabilityDescription,
                 status: integrity.flowVerificationStatus,
                 message: integrity.diagnosticMessage
             )
@@ -995,7 +999,7 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
         manifest: FlowRunManifest,
         projectRoot: URL
     ) async throws -> FeedbackLearningContext? {
-        let rejectedPlansPath = try await optionalPath(
+        let rejectedPlansBinding = try await optionalBinding(
             explicitPath: request.rejectedPlansPath,
             artifactID: request.rejectedPlansArtifactID ?? XcircuitePlanningArtifactStore.rejectedPlansArtifactID,
             manifest: manifest,
@@ -1003,11 +1007,12 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             projectRoot: projectRoot,
             expectedFormat: .text
         )
-        guard let rejectedPlansPath else {
+        guard let rejectedPlansBinding else {
             return nil
         }
+        let rejectedPlansPath = rejectedPlansBinding.path
 
-        let records = try await readRejectedPlanRecords(path: rejectedPlansPath)
+        let records = try await readRejectedPlanRecords(binding: rejectedPlansBinding)
         if let mismatched = records.first(where: { $0.runID != request.runID }) {
             throw XcircuiteParameterCandidateGenerationError.runMismatch(
                 expected: request.runID,
@@ -1019,7 +1024,7 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             path: rejectedPlansPath,
             records: records
         )
-        let previousCandidatesPath = try await optionalPath(
+        let previousCandidatesBinding = try await optionalBinding(
             explicitPath: request.previousParameterCandidatesPath,
             artifactID: request.previousParameterCandidatesArtifactID
                 ?? XcircuitePlanningArtifactStore.parameterCandidatesArtifactID,
@@ -1029,9 +1034,9 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             expectedFormat: .text
         )
         let previousCandidates: [XcircuiteParameterCandidate]
-        if let previousCandidatesPath {
+        if let previousCandidatesBinding {
             previousCandidates = try await readParameterCandidates(
-                path: previousCandidatesPath
+                binding: previousCandidatesBinding
             )
         } else {
             previousCandidates = []
@@ -1039,7 +1044,7 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
 
         return makeFeedbackLearningContext(
             summary: feedbackSummary,
-            previousParameterCandidatesPath: previousCandidatesPath,
+            previousParameterCandidatesPath: previousCandidatesBinding?.path,
             previousCandidates: previousCandidates
         )
     }
@@ -1050,7 +1055,7 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
         projectRoot: URL
     ) async throws -> CalibrationContext? {
         let useDefaultArtifacts = calibrationLearningEnabled(request.strategy)
-        let thresholdProfilePath = try await optionalPath(
+        let thresholdProfileBinding = try await optionalBinding(
             explicitPath: request.metricThresholdProfilePath,
             artifactID: request.metricThresholdProfileArtifactID
                 ?? (useDefaultArtifacts ? XcircuitePlanningArtifactStore.metricThresholdProfileArtifactID : nil),
@@ -1059,7 +1064,7 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             projectRoot: projectRoot,
             expectedFormat: .json
         )
-        let costCalibrationPath = try await optionalPath(
+        let costCalibrationBinding = try await optionalBinding(
             explicitPath: request.costCalibrationPath,
             artifactID: request.costCalibrationArtifactID
                 ?? (useDefaultArtifacts ? XcircuitePlanningArtifactStore.costCalibrationArtifactID : nil),
@@ -1068,7 +1073,7 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             projectRoot: projectRoot,
             expectedFormat: .json
         )
-        let paretoCandidatesPath = try await optionalPath(
+        let paretoCandidatesBinding = try await optionalBinding(
             explicitPath: request.paretoCandidatesPath,
             artifactID: request.paretoCandidatesArtifactID
                 ?? (useDefaultArtifacts ? XcircuitePlanningArtifactStore.paretoCandidatesArtifactID : nil),
@@ -1077,24 +1082,24 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             projectRoot: projectRoot,
             expectedFormat: .text
         )
-        guard thresholdProfilePath != nil || costCalibrationPath != nil || paretoCandidatesPath != nil else {
+        guard thresholdProfileBinding != nil || costCalibrationBinding != nil || paretoCandidatesBinding != nil else {
             return nil
         }
-        let thresholdProfile: XcircuiteMetricThresholdProfile? = if let thresholdProfilePath {
-            try await readThresholdProfile(path: thresholdProfilePath, runID: request.runID)
+        let thresholdProfile: XcircuiteMetricThresholdProfile? = if let thresholdProfileBinding {
+            try await readThresholdProfile(binding: thresholdProfileBinding, runID: request.runID)
         } else { nil }
-        let costCalibration: XcircuiteCostCalibrationReport? = if let costCalibrationPath {
-            try await readCostCalibration(path: costCalibrationPath, runID: request.runID)
+        let costCalibration: XcircuiteCostCalibrationReport? = if let costCalibrationBinding {
+            try await readCostCalibration(binding: costCalibrationBinding, runID: request.runID)
         } else { nil }
-        let paretoCandidates: [XcircuiteParetoCandidateSet.Candidate] = if let paretoCandidatesPath {
-            try await readParetoCandidates(path: paretoCandidatesPath, runID: request.runID)
+        let paretoCandidates: [XcircuiteParetoCandidateSet.Candidate] = if let paretoCandidatesBinding {
+            try await readParetoCandidates(binding: paretoCandidatesBinding, runID: request.runID)
         } else { [] }
         return CalibrationContext(
-            thresholdProfilePath: thresholdProfilePath,
+            thresholdProfilePath: thresholdProfileBinding?.path,
             thresholdProfile: thresholdProfile,
-            costCalibrationPath: costCalibrationPath,
+            costCalibrationPath: costCalibrationBinding?.path,
             costCalibration: costCalibration,
-            paretoCandidatesPath: paretoCandidatesPath,
+            paretoCandidatesPath: paretoCandidatesBinding?.path,
             paretoCandidates: paretoCandidates
         )
     }
@@ -1157,10 +1162,14 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
     }
 
     private func readThresholdProfile(
-        path: String,
+        binding: FlowArtifactBinding,
         runID: String
     ) async throws -> XcircuiteMetricThresholdProfile {
-        let profile = try await workspaceStore.readJSON(XcircuiteMetricThresholdProfile.self, from: path)
+        let data = try await workspaceStore.loadArtifactContent(for: binding)
+        let profile = try JSONDecoder().decode(
+            XcircuiteMetricThresholdProfile.self,
+            from: data
+        )
         guard profile.runID == runID else {
             throw XcircuiteParameterCandidateGenerationError.runMismatch(
                 expected: runID,
@@ -1171,10 +1180,14 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
     }
 
     private func readCostCalibration(
-        path: String,
+        binding: FlowArtifactBinding,
         runID: String
     ) async throws -> XcircuiteCostCalibrationReport {
-        let report = try await workspaceStore.readJSON(XcircuiteCostCalibrationReport.self, from: path)
+        let data = try await workspaceStore.loadArtifactContent(for: binding)
+        let report = try JSONDecoder().decode(
+            XcircuiteCostCalibrationReport.self,
+            from: data
+        )
         guard report.runID == runID else {
             throw XcircuiteParameterCandidateGenerationError.runMismatch(
                 expected: runID,
@@ -1185,10 +1198,11 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
     }
 
     private func readParetoCandidates(
-        path: String,
+        binding: FlowArtifactBinding,
         runID: String
     ) async throws -> [XcircuiteParetoCandidateSet.Candidate] {
-        let data = try await workspaceStore.read(from: path)
+        let path = binding.path
+        let data = try await workspaceStore.loadArtifactContent(for: binding)
         guard let text = String(data: data, encoding: .utf8) else {
             throw XcircuiteParameterCandidateGenerationError.invalidParetoCandidateJSONLine(path: path, line: 1)
         }
@@ -1219,8 +1233,9 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
         return candidates
     }
 
-    private func readParameterCandidates(path: String) async throws -> [XcircuiteParameterCandidate] {
-        let data = try await workspaceStore.read(from: path)
+    private func readParameterCandidates(binding: FlowArtifactBinding) async throws -> [XcircuiteParameterCandidate] {
+        let path = binding.path
+        let data = try await workspaceStore.loadArtifactContent(for: binding)
         guard let text = String(data: data, encoding: .utf8) else {
             throw XcircuiteParameterCandidateGenerationError.invalidPreviousParameterCandidateJSONLine(path: path, line: 1)
         }
@@ -1239,8 +1254,9 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
         return candidates
     }
 
-    private func readRejectedPlanRecords(path: String) async throws -> [XcircuiteRejectedPlanRecord] {
-        let data = try await workspaceStore.read(from: path)
+    private func readRejectedPlanRecords(binding: FlowArtifactBinding) async throws -> [XcircuiteRejectedPlanRecord] {
+        let path = binding.path
+        let data = try await workspaceStore.loadArtifactContent(for: binding)
         guard let text = String(data: data, encoding: .utf8) else {
             throw XcircuiteParameterCandidateGenerationError.invalidRejectedPlanJSONLine(path: path, line: 1)
         }

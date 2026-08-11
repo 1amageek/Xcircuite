@@ -1,5 +1,8 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationCrypto
+import CircuiteFoundationFileSystem
+import CircuiteFoundationFoundation
 import DesignFlowKernel
 
 struct StageArtifactReferenceBuilder: Sendable {
@@ -22,7 +25,7 @@ struct StageArtifactReferenceBuilder: Sendable {
         kind: ArtifactKind,
         format: ArtifactFormat,
         producer: ProducerIdentity? = nil
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         let relativePath = try pathBoundary.relativePath(for: url, projectRoot: projectRoot)
         let locator = ArtifactLocator(
             location: try ArtifactLocation(workspaceRelativePath: relativePath),
@@ -30,11 +33,28 @@ struct StageArtifactReferenceBuilder: Sendable {
             kind: kind,
             format: format
         )
-        return try LocalArtifactReferencer().reference(
+        let reference = try LocalArtifactReferencer().reference(
             locator,
-            relativeTo: projectRoot,
+            relativeTo: projectRoot
+        )
+        return try FlowArtifactBinding(
+            logicalID: try artifactID ?? defaultLogicalID(
+                for: reference,
+                relativePath: relativePath
+            ),
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: ArtifactRootID(rawValue: "xcircuite-project"),
+                relativePath: ArtifactRelativePath(
+                    segments: relativePath.split(
+                        separator: "/",
+                        omittingEmptySubsequences: false
+                    ).map(String.init)
+                )
+            ),
             producer: producer
-        ).withArtifactID(artifactID)
+        )
     }
 
     func optionalReference(
@@ -45,7 +65,7 @@ struct StageArtifactReferenceBuilder: Sendable {
         kind: ArtifactKind,
         format: ArtifactFormat,
         producer: ProducerIdentity? = nil
-    ) throws -> ArtifactReference? {
+    ) throws -> FlowArtifactBinding? {
         guard !path.isEmpty else {
             return nil
         }
@@ -64,19 +84,21 @@ struct StageArtifactReferenceBuilder: Sendable {
         )
     }
 
-}
-
-private extension ArtifactReference {
-    func withArtifactID(_ rawValue: String?) throws -> ArtifactReference {
-        guard let rawValue else {
-            return self
-        }
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: rawValue),
-            locator: locator,
-            digest: digest,
-            byteCount: byteCount,
-            producer: producer
+    private func defaultLogicalID(
+        for reference: ArtifactReference,
+        relativePath: String
+    ) throws -> String {
+        let identity = [
+            reference.id.description,
+            reference.descriptor.role.rawValue,
+            reference.descriptor.kind.rawValue,
+            reference.descriptor.format.rawValue,
+            relativePath,
+        ].joined(separator: "\u{001E}")
+        let digest = try SHA256ContentDigester().digest(
+            data: Data(identity.utf8)
         )
+        return "artifact-\(digest.hexadecimalValue)"
     }
+
 }

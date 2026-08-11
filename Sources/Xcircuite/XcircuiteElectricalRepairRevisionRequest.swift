@@ -4,17 +4,17 @@ import PhysicalDesignCore
 import DesignFlowKernel
 
 public struct XcircuiteElectricalRepairRevisionRequest: Sendable, Hashable, Codable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var runID: String
-    public var repairPlanArtifact: ArtifactReference
+    public var repairPlanArtifact: FlowArtifactBinding
     public var selectedCandidateID: String
     public var physicalDesignRequest: PhysicalDesignRequest
 
     public init(
         runID: String,
-        repairPlanArtifact: ArtifactReference,
+        repairPlanArtifact: FlowArtifactBinding,
         selectedCandidateID: String,
         physicalDesignRequest: PhysicalDesignRequest,
         schemaVersion: Int = Self.currentSchemaVersion

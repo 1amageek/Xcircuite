@@ -129,7 +129,7 @@ public struct XcircuiteGeneratedLayoutFailureLadderCollector: Sendable {
         bundle: FlowRunReviewBundle,
         stageNodes: [XcircuiteGeneratedLayoutFailureLadderReport.StageNode],
         suggestedActions: [XcircuiteGeneratedLayoutFailureLadderReport.SuggestedAction],
-        reportArtifact: ArtifactReference?
+        reportArtifact: FlowArtifactBinding?
     ) -> XcircuiteGeneratedLayoutFailureLadderReport {
         let firstFailure = stageNodes.first(where: \.isFirstFailure)
         let affectedDownstreamStageIDs = stageNodes
@@ -369,11 +369,11 @@ public struct XcircuiteGeneratedLayoutFailureLadderCollector: Sendable {
     ) -> XcircuiteGeneratedLayoutFailureLadderReport.ArtifactSnapshot {
         XcircuiteGeneratedLayoutFailureLadderReport.ArtifactSnapshot(
             role: artifact.purpose.rawValue,
-            artifactID: artifact.reference.id.rawValue,
+            artifactID: artifact.binding.logicalID,
             stageID: artifact.stageID,
-            path: artifact.reference.locator.location.value,
-            kind: artifact.reference.locator.kind.rawValue,
-            format: artifact.reference.locator.format.rawValue,
+            path: artifact.binding.availabilityDescription,
+            kind: artifact.binding.kind.rawValue,
+            format: artifact.binding.format.rawValue,
             sha256: artifact.reference.digest.hexadecimalValue,
             byteCount: Int64(exactly: artifact.reference.byteCount),
             integrityStatus: artifact.integrity?.status.rawValue,
@@ -388,8 +388,8 @@ public struct XcircuiteGeneratedLayoutFailureLadderCollector: Sendable {
             return nil
         }
         return XcircuiteGeneratedLayoutFailureLadderReport.ArtifactIssue(
-            artifactID: artifact.reference.id.rawValue,
-            path: artifact.reference.locator.location.value,
+            artifactID: artifact.binding.logicalID,
+            path: artifact.binding.availabilityDescription,
             status: integrity.status.rawValue,
             message: integrity.message
         )

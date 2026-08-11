@@ -15,8 +15,8 @@ public struct XcircuiteSymbolicPlannerSolverCorpusAssessment: Codable, Sendable,
     public var missingRequiredCoverageTags: [String]
     public var coverageTagCounts: [String: Int]
     public var failureCodes: [String]
-    public var suiteSpecArtifact: ArtifactReference?
-    public var corpusArtifact: ArtifactReference?
+    public var suiteSpecArtifact: FlowArtifactBinding?
+    public var corpusArtifact: FlowArtifactBinding?
 
     public init(
         schemaVersion: Int = 1,
@@ -32,8 +32,8 @@ public struct XcircuiteSymbolicPlannerSolverCorpusAssessment: Codable, Sendable,
         missingRequiredCoverageTags: [String] = [],
         coverageTagCounts: [String: Int] = [:],
         failureCodes: [String],
-        suiteSpecArtifact: ArtifactReference? = nil,
-        corpusArtifact: ArtifactReference? = nil
+        suiteSpecArtifact: FlowArtifactBinding? = nil,
+        corpusArtifact: FlowArtifactBinding? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.suiteID = suiteID

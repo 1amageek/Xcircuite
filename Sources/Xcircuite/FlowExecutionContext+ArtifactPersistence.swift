@@ -6,12 +6,12 @@ extension FlowExecutionContext {
     func persistArtifactEnvelope(
         _ envelope: FlowArtifactEnvelope,
         producer: ProducerIdentity? = nil
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try FlowArtifactEnvelopeValidator().validate(envelope)
-        let integrity = await infrastructure.verifyArtifact(envelope.reference)
+        let integrity = await infrastructure.verifyArtifact(envelope.binding)
         guard integrity.isVerified else {
             throw FlowArtifactEnvelopeValidationError.referenceIntegrityFailed(
-                path: envelope.reference.path,
+                path: envelope.binding.availabilityDescription,
                 message: integrity.issues.map { $0.code.rawValue }.joined(separator: ", ")
             )
         }
@@ -22,32 +22,17 @@ extension FlowExecutionContext {
         try FlowIdentifierValidator().validate(stageID, kind: .stageID)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let envelopeID = ArtifactID(
-            stableKey: "\(stageID):\(envelope.artifactID):envelope"
-        ).rawValue
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(
-                workspaceRelativePath: ".xcircuite/runs/\(runID)/evidence/\(stageID)/\(stageID)-\(envelope.artifactID)-envelope.json"
-            ),
-            role: .output,
-            kind: .report,
-            format: .json
+        let logicalID = "\(stageID)-\(envelope.artifactID)-envelope"
+        let relativePath = try artifactRelativePath(
+            ".xcircuite/runs/\(runID)/evidence/\(stageID)/\(stageID)-\(envelope.artifactID)-envelope.json"
         )
-        if let producer {
-            return try await infrastructure.persistArtifact(
-                content: encoder.encode(envelope),
-                id: try ArtifactID(rawValue: envelopeID),
-                locator: locator,
-                runID: runID,
-                producer: producer,
-                mode: .replaceable
-            )
-        }
         return try await infrastructure.persistArtifact(
             content: encoder.encode(envelope),
-            id: try ArtifactID(rawValue: envelopeID),
-            locator: locator,
+            logicalID: logicalID,
+            relativePath: relativePath,
+            descriptor: ArtifactDescriptor(role: .output, kind: .report, format: .json),
             runID: runID,
+            producer: producer,
             mode: .replaceable
         )
     }
@@ -62,7 +47,7 @@ extension FlowExecutionContext {
         kind: ArtifactKind = .report,
         producer: ProducerIdentity? = nil,
         mode: FlowArtifactPersistenceMode = .replaceable
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await persistArtifact(
@@ -90,31 +75,26 @@ extension FlowExecutionContext {
         format: ArtifactFormat,
         producer: ProducerIdentity? = nil,
         mode: FlowArtifactPersistenceMode = .replaceable
-    ) async throws -> ArtifactReference {
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(
-                workspaceRelativePath: ".xcircuite/runs/\(runID)/stages/\(stageID)/\(directory)/\(fileName)"
-            ),
-            role: role,
-            kind: kind,
-            format: format
-        )
-        if let producer {
-            return try await infrastructure.persistArtifact(
-                content: content,
-                id: ArtifactID(rawValue: artifactID),
-                locator: locator,
-                runID: runID,
-                producer: producer,
-                mode: mode
-            )
-        }
+    ) async throws -> FlowArtifactBinding {
         return try await infrastructure.persistArtifact(
             content: content,
-            id: ArtifactID(rawValue: artifactID),
-            locator: locator,
+            logicalID: artifactID,
+            relativePath: artifactRelativePath(
+                ".xcircuite/runs/\(runID)/stages/\(stageID)/\(directory)/\(fileName)"
+            ),
+            descriptor: ArtifactDescriptor(role: role, kind: kind, format: format),
             runID: runID,
+            producer: producer,
             mode: mode
+        )
+    }
+
+    private func artifactRelativePath(_ path: String) throws -> ArtifactRelativePath {
+        try ArtifactRelativePath(
+            segments: path.split(
+                separator: "/",
+                omittingEmptySubsequences: false
+            ).map(String.init)
         )
     }
 }

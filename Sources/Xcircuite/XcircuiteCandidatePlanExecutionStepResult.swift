@@ -3,7 +3,7 @@ import CircuiteFoundation
 import DesignFlowKernel
 
 public struct XcircuiteCandidatePlanExecutionStepResult: Codable, Sendable, Hashable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
     public var schemaVersion: Int
     public var stepID: String
@@ -12,7 +12,8 @@ public struct XcircuiteCandidatePlanExecutionStepResult: Codable, Sendable, Hash
     public var domainID: String
     public var operationID: String
     public var status: String
-    public var artifactReferences: [ArtifactReference]
+    public var artifactBindings: [FlowArtifactBinding]
+    public var artifactReferences: [ArtifactReference] { artifactBindings.map(\.reference) }
     public var diagnostics: [XcircuitePlanVerificationDiagnostic]
     public var nextActions: [String]
 
@@ -23,7 +24,7 @@ public struct XcircuiteCandidatePlanExecutionStepResult: Codable, Sendable, Hash
         domainID: String,
         operationID: String,
         status: String,
-        artifactReferences: [ArtifactReference] = [],
+        artifactBindings: [FlowArtifactBinding] = [],
         diagnostics: [XcircuitePlanVerificationDiagnostic] = [],
         nextActions: [String] = []
     ) {
@@ -34,7 +35,7 @@ public struct XcircuiteCandidatePlanExecutionStepResult: Codable, Sendable, Hash
         self.domainID = domainID
         self.operationID = operationID
         self.status = status
-        self.artifactReferences = artifactReferences
+        self.artifactBindings = artifactBindings
         self.diagnostics = diagnostics
         self.nextActions = nextActions
     }
@@ -47,7 +48,7 @@ public struct XcircuiteCandidatePlanExecutionStepResult: Codable, Sendable, Hash
         case domainID
         case operationID
         case status
-        case artifactReferences
+        case artifactBindings
         case diagnostics
         case nextActions
     }
@@ -69,9 +70,9 @@ public struct XcircuiteCandidatePlanExecutionStepResult: Codable, Sendable, Hash
         self.domainID = try container.decode(String.self, forKey: .domainID)
         self.operationID = try container.decode(String.self, forKey: .operationID)
         self.status = try container.decode(String.self, forKey: .status)
-        self.artifactReferences = try container.decode(
-            [ArtifactReference].self,
-            forKey: .artifactReferences
+        self.artifactBindings = try container.decode(
+            [FlowArtifactBinding].self,
+            forKey: .artifactBindings
         )
         self.diagnostics = try container.decode(
             [XcircuitePlanVerificationDiagnostic].self,
@@ -89,7 +90,7 @@ public struct XcircuiteCandidatePlanExecutionStepResult: Codable, Sendable, Hash
         try container.encode(domainID, forKey: .domainID)
         try container.encode(operationID, forKey: .operationID)
         try container.encode(status, forKey: .status)
-        try container.encode(artifactReferences, forKey: .artifactReferences)
+        try container.encode(artifactBindings, forKey: .artifactBindings)
         try container.encode(diagnostics, forKey: .diagnostics)
         try container.encode(nextActions, forKey: .nextActions)
     }

@@ -211,18 +211,17 @@ public struct OpAmpDesignArtifactStore: Sendable {
         let content = try encoder.encode(value)
         return try await workspaceStore.persistArtifact(
             content: content,
-            id: ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: "\(XcircuiteWorkspaceLayout.directoryName)/runs/\(runID)/\(relativePath)"
-                ),
-                role: .output,
-                kind: kind,
-                format: .json
+            logicalID: artifactID,
+            relativePath: try ArtifactRelativePath(
+                segments: "\(XcircuiteWorkspaceLayout.directoryName)/runs/\(runID)/\(relativePath)"
+                    .split(separator: "/")
+                    .map(String.init)
             ),
+            descriptor: ArtifactDescriptor(role: .output, kind: kind, format: .json),
             runID: runID,
+            producer: try producerIdentity(),
             mode: .replaceable
-        )
+        ).reference
     }
 
     private func writeTextArtifact(
@@ -235,17 +234,24 @@ public struct OpAmpDesignArtifactStore: Sendable {
     ) async throws -> ArtifactReference {
         return try await workspaceStore.persistArtifact(
             content: Data(text.utf8),
-            id: ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: "\(XcircuiteWorkspaceLayout.directoryName)/runs/\(runID)/\(relativePath)"
-                ),
-                role: .output,
-                kind: kind,
-                format: format
+            logicalID: artifactID,
+            relativePath: try ArtifactRelativePath(
+                segments: "\(XcircuiteWorkspaceLayout.directoryName)/runs/\(runID)/\(relativePath)"
+                    .split(separator: "/")
+                    .map(String.init)
             ),
+            descriptor: ArtifactDescriptor(role: .output, kind: kind, format: format),
             runID: runID,
+            producer: try producerIdentity(),
             mode: .replaceable
+        ).reference
+    }
+
+    private func producerIdentity() throws -> ProducerIdentity {
+        try ProducerIdentity(
+            kind: .library,
+            identifier: "XcircuiteOpAmpDesign",
+            version: "2"
         )
     }
 }

@@ -1,3 +1,4 @@
+import CircuiteFoundation
 import DesignFlowKernel
 import Foundation
 import PEXEngine
@@ -274,14 +275,14 @@ struct PEXFlowStageExecutorTests {
         )
         #expect(bundle.artifacts.first(where: {
             $0.stageID == "009-pex"
-                && $0.reference.artifactID == "pex-summary"
-                && $0.reference.path == pexSummary.path
+                && $0.binding.logicalID == "pex-summary"
+                && $0.binding.path == pexSummary.path
         }) != nil)
         #expect(bundle.artifacts.first(where: {
             $0.stageID == "010-post-layout-comparison"
-                && $0.reference.artifactID == "post-layout-comparison"
+                && $0.binding.logicalID == "post-layout-comparison"
                 && $0.purpose == .postLayoutComparison
-                && $0.reference.path == comparison.path
+                && $0.binding.path == comparison.path
         }) != nil)
         #expect(bundle.coverageRefs?.contains {
             $0.domain == "pex"
@@ -306,49 +307,30 @@ struct PEXFlowStageExecutorTests {
         let manifestURL = rawDirectory.appending(path: "manifest.json")
         let now = Date()
         let cornerID = PEXCornerID("tt")
-        let irRecord = PEXArtifactRecord(
-            payload: .available(
-                ArtifactReference(
-                    id: try ArtifactID(rawValue: "ir-tt"),
-                    locator: ArtifactLocator(
-                        location: try ArtifactLocation(workspaceRelativePath: "ir/tt.json"),
-                        role: .output,
-                        kind: try ArtifactKind(rawValue: PEXArtifactKind.parasiticIR.foundationRawValue),
-                        format: .json
-                    ),
-                    digest: try ContentDigest(
-                        algorithm: .sha256,
-                        hexadecimalValue: String(repeating: "b", count: 64)
-                    ),
-                    byteCount: 128
-                )
-            ),
+        let irRecord = try availablePEXArtifactRecord(
+            id: "ir-tt",
+            relativePath: "ir/tt.json",
+            kind: .parasiticIR,
+            format: .json,
+            sha256: String(repeating: "b", count: 64),
+            byteCount: 128,
             stage: .persistence,
             cornerID: cornerID,
             createdAt: now
         )
-        let rawRecord = PEXArtifactRecord(
-            payload: .available(
-                ArtifactReference(
-                    id: try ArtifactID(rawValue: "raw-tt"),
-                    locator: ArtifactLocator(
-                        location: try ArtifactLocation(workspaceRelativePath: "raw/tt.spef"),
-                        role: .output,
-                        kind: try ArtifactKind(rawValue: PEXArtifactKind.rawOutput.foundationRawValue),
-                        format: .spef
-                    ),
-                    digest: try ContentDigest(
-                        algorithm: .sha256,
-                        hexadecimalValue: String(repeating: "c", count: 64)
-                    ),
-                    byteCount: 64
-                )
-            ),
+        let rawRecord = try availablePEXArtifactRecord(
+            id: "raw-tt",
+            relativePath: "raw/tt.spef",
+            kind: .rawOutput,
+            format: .spef,
+            sha256: String(repeating: "c", count: 64),
+            byteCount: 64,
             stage: .backendExecution,
             cornerID: cornerID,
             createdAt: now
         )
-        let manifest = PEXArtifactManifest(
+        let provenance = try pexTestProvenance(startedAt: now, finishedAt: now)
+        let manifest = try PEXArtifactManifest(
             runID: PEXRunID(),
             requestHash: PEXRequestHash("manifest-mismatch"),
             backendID: "mock",
@@ -360,7 +342,11 @@ struct PEXFlowStageExecutorTests {
             ],
             artifacts: [irRecord, rawRecord],
             warnings: [],
-            provenance: try pexTestProvenance(startedAt: now, finishedAt: now)
+            provenance: provenance,
+            evidence: pexTestEvidence(
+                provenance: provenance,
+                artifacts: [irRecord, rawRecord]
+            )
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -370,21 +356,23 @@ struct PEXFlowStageExecutorTests {
         let gate = StageArtifactManifestCoverageGateBuilder().pexGate(
             manifestURL: manifestURL,
             artifacts: [
-                try fixtureArtifactReference(
+                try fixtureArtifactBinding(
                     artifactID: "ir-tt",
                     path: ".xcircuite/runs/run-pex/stages/009-pex/raw/ir/tt.json",
                     kind: .parasitics,
                     format: .json,
                     sha256: String(repeating: "b", count: 64),
-                    byteCount: 1
+                    byteCount: 1,
+                    role: .output
                 ),
-                try fixtureArtifactReference(
+                try fixtureArtifactBinding(
                     artifactID: "raw-tt",
                     path: ".xcircuite/runs/run-pex/stages/009-pex/raw/raw/tt.spef",
                     kind: .parasitics,
                     format: .spef,
                     sha256: String(repeating: "d", count: 64),
-                    byteCount: 64
+                    byteCount: 64,
+                    role: .output
                 ),
             ],
             projectRoot: root
@@ -885,7 +873,7 @@ struct PEXFlowStageExecutorTests {
     }
 
     private func decodeArtifactEnvelope(
-        _ reference: ArtifactReference,
+        _ reference: FlowArtifactBinding,
         root: URL
     ) throws -> FlowArtifactEnvelope {
         try JSONDecoder().decode(
@@ -929,44 +917,29 @@ struct PEXFlowStageExecutorTests {
             let cornerID = PEXCornerID("tt")
             let now = Date()
             let manifestURL = workingDirectory.appending(path: "manifest.json")
-            let rawRecord = PEXArtifactRecord(
-                payload: .available(
-                    ArtifactReference(
-                        id: try ArtifactID(rawValue: "raw-tt"),
-                        locator: ArtifactLocator(
-                            location: try ArtifactLocation(workspaceRelativePath: "raw/tt/tt.spef"),
-                            role: .output,
-                            kind: try ArtifactKind(rawValue: PEXArtifactKind.rawOutput.foundationRawValue),
-                            format: .spef
-                        ),
-                        digest: try ContentDigest(
-                            algorithm: .sha256,
-                            hexadecimalValue: String(repeating: "0", count: 64)
-                        ),
-                        byteCount: 1
-                    )
-                ),
+            let rawRecord = try availablePEXArtifactRecord(
+                id: "raw-tt",
+                relativePath: "raw/tt/tt.spef",
+                kind: .rawOutput,
+                format: .spef,
+                sha256: String(repeating: "0", count: 64),
+                byteCount: 1,
                 stage: .backendExecution,
                 cornerID: cornerID,
                 createdAt: now
             )
-            let omittedIRRecord = PEXArtifactRecord(
-                payload: .omitted(
-                    PEXArtifactDeclaration(
-                        id: try ArtifactID(rawValue: "ir-tt"),
-                        locator: ArtifactLocator(
-                            location: try ArtifactLocation(workspaceRelativePath: "ir/tt.json"),
-                            role: .output,
-                            kind: try ArtifactKind(rawValue: PEXArtifactKind.parasiticIR.foundationRawValue),
-                            format: .json
-                        )
-                    )
-                ),
+            let omittedIRRecord = try unavailablePEXArtifactRecord(
+                id: "ir-tt",
+                relativePath: "ir/tt.json",
+                kind: .parasiticIR,
+                format: .json,
+                payload: .omitted,
                 stage: .persistence,
                 cornerID: cornerID,
                 createdAt: now
             )
-            let manifest = PEXArtifactManifest(
+            let provenance = try pexTestProvenance(startedAt: now, finishedAt: now)
+            let manifest = try PEXArtifactManifest(
                 runID: runID,
                 requestHash: PEXRequestHash("incomplete-artifacts"),
                 backendID: "test-fixture",
@@ -982,7 +955,11 @@ struct PEXFlowStageExecutorTests {
                 ],
                 artifacts: [rawRecord, omittedIRRecord],
                 warnings: [],
-                provenance: try pexTestProvenance(startedAt: now, finishedAt: now)
+                provenance: provenance,
+                evidence: pexTestEvidence(
+                    provenance: provenance,
+                    artifacts: [rawRecord, omittedIRRecord]
+                )
             )
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1094,64 +1071,39 @@ struct PEXFlowStageExecutorTests {
             try rawData.write(to: rawURL, options: .atomic)
             try extraData.write(to: extraURL, options: .atomic)
 
-            let rawRecord = PEXArtifactRecord(
-                payload: .available(
-                    ArtifactReference(
-                        id: try ArtifactID(rawValue: "raw-tt"),
-                        locator: ArtifactLocator(
-                            location: try ArtifactLocation(workspaceRelativePath: "raw/tt/tt.spef"),
-                            role: .output,
-                            kind: try ArtifactKind(rawValue: PEXArtifactKind.rawOutput.foundationRawValue),
-                            format: .spef
-                        ),
-                        digest: try ContentDigest(
-                            algorithm: .sha256,
-                            hexadecimalValue: PEXArtifactResolver.sha256(data: rawData)
-                        ),
-                        byteCount: UInt64(rawData.count)
-                    )
-                ),
+            let rawRecord = try availablePEXArtifactRecord(
+                id: "raw-tt",
+                relativePath: "raw/tt/tt.spef",
+                kind: .rawOutput,
+                format: .spef,
+                sha256: PEXArtifactResolver.sha256(data: rawData),
+                byteCount: UInt64(rawData.count),
                 stage: .backendExecution,
                 cornerID: cornerID,
                 createdAt: now
             )
-            let omittedIRRecord = PEXArtifactRecord(
-                payload: .omitted(
-                    PEXArtifactDeclaration(
-                        id: try ArtifactID(rawValue: "ir-tt"),
-                        locator: ArtifactLocator(
-                            location: try ArtifactLocation(workspaceRelativePath: "ir/tt.json"),
-                            role: .output,
-                            kind: try ArtifactKind(rawValue: PEXArtifactKind.parasiticIR.foundationRawValue),
-                            format: .json
-                        )
-                    )
-                ),
+            let omittedIRRecord = try unavailablePEXArtifactRecord(
+                id: "ir-tt",
+                relativePath: "ir/tt.json",
+                kind: .parasiticIR,
+                format: .json,
+                payload: .omitted,
                 stage: .persistence,
                 cornerID: cornerID,
                 createdAt: now
             )
-            let extraRecord = PEXArtifactRecord(
-                payload: .available(
-                    ArtifactReference(
-                        id: try ArtifactID(rawValue: "extra-report"),
-                        locator: ArtifactLocator(
-                            location: try ArtifactLocation(workspaceRelativePath: "reports/extra.json"),
-                            role: .output,
-                            kind: try ArtifactKind(rawValue: PEXArtifactKind.report.foundationRawValue),
-                            format: .json
-                        ),
-                        digest: try ContentDigest(
-                            algorithm: .sha256,
-                            hexadecimalValue: PEXArtifactResolver.sha256(data: extraData)
-                        ),
-                        byteCount: UInt64(extraData.count)
-                    )
-                ),
+            let extraRecord = try availablePEXArtifactRecord(
+                id: "extra-report",
+                relativePath: "reports/extra.json",
+                kind: .report,
+                format: .json,
+                sha256: PEXArtifactResolver.sha256(data: extraData),
+                byteCount: UInt64(extraData.count),
                 stage: .reporting,
                 createdAt: now
             )
-            let returnedManifest = PEXArtifactManifest(
+            let provenance = try pexTestProvenance(startedAt: now, finishedAt: now)
+            let returnedManifest = try PEXArtifactManifest(
                 runID: runID,
                 requestHash: PEXRequestHash("divergent-manifest"),
                 backendID: "test-fixture",
@@ -1167,9 +1119,13 @@ struct PEXFlowStageExecutorTests {
                 ],
                 artifacts: [rawRecord, omittedIRRecord],
                 warnings: [],
-                provenance: try pexTestProvenance(startedAt: now, finishedAt: now)
+                provenance: provenance,
+                evidence: pexTestEvidence(
+                    provenance: provenance,
+                    artifacts: [rawRecord, omittedIRRecord]
+                )
             )
-            let persistedManifest = PEXArtifactManifest(
+            let persistedManifest = try PEXArtifactManifest(
                 runID: runID,
                 requestHash: PEXRequestHash("divergent-manifest"),
                 backendID: "test-fixture",
@@ -1179,7 +1135,11 @@ struct PEXFlowStageExecutorTests {
                 corners: returnedManifest.corners,
                 artifacts: [rawRecord, omittedIRRecord, extraRecord],
                 warnings: [],
-                provenance: try pexTestProvenance(startedAt: now, finishedAt: now)
+                provenance: provenance,
+                evidence: pexTestEvidence(
+                    provenance: provenance,
+                    artifacts: [rawRecord, omittedIRRecord, extraRecord]
+                )
             )
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1238,44 +1198,29 @@ struct PEXFlowStageExecutorTests {
                 withDestinationURL: externalArtifactURL
             )
             let rawData = try Data(contentsOf: externalArtifactURL)
-            let rawRecord = PEXArtifactRecord(
-                payload: .available(
-                    ArtifactReference(
-                        id: try ArtifactID(rawValue: "raw-tt"),
-                        locator: ArtifactLocator(
-                            location: try ArtifactLocation(workspaceRelativePath: "raw/tt/tt.spef"),
-                            role: .output,
-                            kind: try ArtifactKind(rawValue: PEXArtifactKind.rawOutput.foundationRawValue),
-                            format: .spef
-                        ),
-                        digest: try ContentDigest(
-                            algorithm: .sha256,
-                            hexadecimalValue: PEXArtifactResolver.sha256(data: rawData)
-                        ),
-                        byteCount: UInt64(rawData.count)
-                    )
-                ),
+            let rawRecord = try availablePEXArtifactRecord(
+                id: "raw-tt",
+                relativePath: "raw/tt/tt.spef",
+                kind: .rawOutput,
+                format: .spef,
+                sha256: PEXArtifactResolver.sha256(data: rawData),
+                byteCount: UInt64(rawData.count),
                 stage: .backendExecution,
                 cornerID: cornerID,
                 createdAt: now
             )
-            let omittedIRRecord = PEXArtifactRecord(
-                payload: .omitted(
-                    PEXArtifactDeclaration(
-                        id: try ArtifactID(rawValue: "ir-tt"),
-                        locator: ArtifactLocator(
-                            location: try ArtifactLocation(workspaceRelativePath: "ir/tt.json"),
-                            role: .output,
-                            kind: try ArtifactKind(rawValue: PEXArtifactKind.parasiticIR.foundationRawValue),
-                            format: .json
-                        )
-                    )
-                ),
+            let omittedIRRecord = try unavailablePEXArtifactRecord(
+                id: "ir-tt",
+                relativePath: "ir/tt.json",
+                kind: .parasiticIR,
+                format: .json,
+                payload: .omitted,
                 stage: .persistence,
                 cornerID: cornerID,
                 createdAt: now
             )
-            let manifest = PEXArtifactManifest(
+            let provenance = try pexTestProvenance(startedAt: now, finishedAt: now)
+            let manifest = try PEXArtifactManifest(
                 runID: runID,
                 requestHash: PEXRequestHash("escaping-artifact"),
                 backendID: "test-fixture",
@@ -1291,7 +1236,11 @@ struct PEXFlowStageExecutorTests {
                 ],
                 artifacts: [rawRecord, omittedIRRecord],
                 warnings: [],
-                provenance: try pexTestProvenance(startedAt: now, finishedAt: now)
+                provenance: provenance,
+                evidence: pexTestEvidence(
+                    provenance: provenance,
+                    artifacts: [rawRecord, omittedIRRecord]
+                )
             )
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1335,7 +1284,8 @@ struct PEXFlowStageExecutorTests {
         func run(_ request: PEXRunRequest) async throws -> PEXRunResult {
             let runID = PEXRunID()
             let now = Date()
-            let manifest = PEXArtifactManifest(
+            let provenance = try pexTestProvenance(startedAt: now, finishedAt: now)
+            let manifest = try PEXArtifactManifest(
                 runID: runID,
                 requestHash: PEXRequestHash("external-manifest"),
                 backendID: "test-fixture",
@@ -1345,7 +1295,8 @@ struct PEXFlowStageExecutorTests {
                 corners: [],
                 artifacts: [],
                 warnings: [],
-                provenance: try pexTestProvenance(startedAt: now, finishedAt: now)
+                provenance: provenance,
+                evidence: pexTestEvidence(provenance: provenance, artifacts: [])
             )
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1397,4 +1348,117 @@ private func pexTestProvenance(
         completedAt: finishedAt
     )
 }
-import CircuiteFoundation
+
+private func availablePEXArtifactRecord(
+    id: String,
+    relativePath: String,
+    kind: PEXArtifactKind,
+    format: ArtifactFormat,
+    sha256: String,
+    byteCount: UInt64,
+    stage: PEXStage,
+    cornerID: PEXCornerID? = nil,
+    createdAt: Date
+) throws -> PEXArtifactRecord {
+    let path = try pexArtifactRelativePath(relativePath)
+    let descriptor = ArtifactDescriptor(
+        role: .output,
+        kind: try ArtifactKind(rawValue: kind.foundationRawValue),
+        format: format
+    )
+    let reference = try ArtifactReference(
+        digest: ContentDigest(algorithm: .sha256, hexadecimalValue: sha256),
+        byteCount: byteCount,
+        descriptor: descriptor
+    )
+    return try PEXArtifactRecord(
+        declaration: PEXArtifactDeclaration(
+            id: try PEXArtifactRecordID(rawValue: id),
+            descriptor: descriptor,
+            relativePath: path
+        ),
+        payload: .available(try PEXAvailableArtifact(
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: try ArtifactRootID(rawValue: "pex-test-run"),
+                relativePath: path
+            )
+        )),
+        stage: stage,
+        cornerID: cornerID,
+        createdAt: createdAt
+    )
+}
+
+private func unavailablePEXArtifactRecord(
+    id: String,
+    relativePath: String,
+    kind: PEXArtifactKind,
+    format: ArtifactFormat,
+    payload: PEXArtifactAvailability,
+    stage: PEXStage,
+    cornerID: PEXCornerID? = nil,
+    createdAt: Date
+) throws -> PEXArtifactRecord {
+    let recordPayload: PEXArtifactPayload
+    switch payload {
+    case .missing:
+        recordPayload = .missing
+    case .omitted:
+        recordPayload = .omitted
+    case .available:
+        throw PEXError.invalidInput("Unavailable PEX fixture cannot use an available payload.")
+    }
+    let path = try pexArtifactRelativePath(relativePath)
+    let descriptor = ArtifactDescriptor(
+        role: .output,
+        kind: try ArtifactKind(rawValue: kind.foundationRawValue),
+        format: format
+    )
+    return try PEXArtifactRecord(
+        declaration: PEXArtifactDeclaration(
+            id: try PEXArtifactRecordID(rawValue: id),
+            descriptor: descriptor,
+            relativePath: path
+        ),
+        payload: recordPayload,
+        stage: stage,
+        cornerID: cornerID,
+        createdAt: createdAt
+    )
+}
+
+private func pexArtifactRelativePath(_ path: String) throws -> ArtifactRelativePath {
+    try ArtifactRelativePath(segments: path.split(separator: "/").map(String.init))
+}
+
+private func pexTestEvidence(
+    provenance: ExecutionProvenance,
+    artifacts: [PEXArtifactRecord]
+) -> EvidenceManifest {
+    let references = artifacts.compactMap(\.reference)
+    var high: UInt64 = 0xcbf29ce484222325
+    var low: UInt64 = 0x84222325cbf29ce4
+    let identityComponents = [
+        provenance.producer.identifier,
+        provenance.producer.version,
+        provenance.producer.build ?? "",
+    ] + references.flatMap {
+        [
+            $0.id.description,
+            $0.descriptor.role.rawValue,
+            $0.descriptor.kind.rawValue,
+            $0.descriptor.format.rawValue,
+        ]
+    }
+    for byte in identityComponents.joined(separator: "\u{0}").utf8 {
+        high = (high ^ UInt64(byte)) &* 0x100000001b3
+        low = (low ^ UInt64(byte)) &* 0x9e3779b185ebca87
+    }
+    return EvidenceManifest(
+        id: EvidenceManifestID(high: high, low: low),
+        provenance: provenance,
+        artifacts: references
+    )
+}

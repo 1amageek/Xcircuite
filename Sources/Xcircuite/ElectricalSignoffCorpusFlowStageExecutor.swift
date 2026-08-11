@@ -63,7 +63,7 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
                 specURL: specURL,
                 context: context
             )
-            let oracleReference: ArtifactReference?
+            let oracleReference: FlowArtifactBinding?
             if let oracleInput {
                 oracleReference = try await inputReference(
                     oracleInput,
@@ -107,7 +107,7 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
                 context: context
             )
 
-            let inputManifest = ElectricalSignoffInputArtifactManifest(
+            let inputManifest = try ElectricalSignoffInputArtifactManifest(
                 runID: context.runID,
                 stageID: stage.stageID,
                 inputArtifacts: [specInputReference] + (oracleReference.map { [$0] } ?? [])
@@ -146,7 +146,7 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
         } catch {
-            var oracleEvidence = [ArtifactReference]()
+            var oracleEvidence = [FlowArtifactBinding]()
             var oracleEvidenceError: String?
             do {
                 oracleEvidence = try await externalOracleEvidenceReferences(context: context)
@@ -190,56 +190,14 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
         _ input: XcircuiteFlowInputReference,
         artifactID: String,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
-        switch input {
-        case .artifact(let suppliedReference):
-            _ = try await input.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            )
-            return ArtifactReference(
-                id: try ArtifactID(rawValue: artifactID),
-                locator: ArtifactLocator(
-                    location: suppliedReference.locator.location,
-                    role: .input,
-                    kind: ArtifactKind.report,
-                    format: ArtifactFormat.json
-                ),
-                digest: suppliedReference.digest,
-                byteCount: suppliedReference.byteCount,
-                producer: suppliedReference.producer
-            )
-        case .path, .stageArtifact, .stageRawArtifact:
-            let url = try await input.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            )
-            let path = try projectRelativePath(for: url, projectRoot: try context.xcircuiteProjectRoot())
-            return try foundationReference(
-                forProjectRelativePath: path,
-                artifactID: artifactID,
-                kind: .report,
-                format: .json,
-                projectRoot: try context.xcircuiteProjectRoot()
-            )
-        }
-    }
-
-    private func foundationReference(
-        forProjectRelativePath path: String,
-        artifactID: String,
-        kind: ArtifactKind,
-        format: ArtifactFormat,
-        projectRoot: URL
-    ) throws -> ArtifactReference {
-        return try StageArtifactReferenceBuilder().reference(
-            for: projectRoot.appending(path: path),
-            projectRoot: projectRoot,
+    ) async throws -> FlowArtifactBinding {
+        try await input.resolveArtifactReference(
+            projectRoot: try context.xcircuiteProjectRoot(),
+            runDirectory: try context.xcircuiteRunDirectory(),
+            infrastructure: context.infrastructure,
             artifactID: artifactID,
-            kind: kind,
-            format: format
+            kind: .report,
+            format: .json
         )
     }
 
@@ -348,19 +306,6 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
         )
     }
 
-    private func projectRelativePath(for url: URL, projectRoot: URL) throws -> String {
-        let root = projectRoot.standardizedFileURL.path(percentEncoded: false)
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        guard path == root || path.hasPrefix("\(root)/") else {
-            throw ElectricalSignoffCorpusFlowError.oracleOutsideProject(path)
-        }
-        let relative = String(path.dropFirst(root.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard !relative.isEmpty else {
-            throw ElectricalSignoffCorpusFlowError.oracleOutsideProject(path)
-        }
-        return relative
-    }
-
     private func artifactURL(
         path: String,
         context: FlowExecutionContext
@@ -380,19 +325,16 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
         artifactID: String,
         kind: ArtifactKind,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await context.infrastructure.persistArtifact(
             content: encoder.encode(value),
-            id: ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: .output,
-                kind: kind,
-                format: .json
-            ),
+            logicalID: artifactID,
+            relativePath: try artifactRelativePath(path),
+            descriptor: ArtifactDescriptor(role: .output, kind: kind, format: .json),
             runID: context.runID,
+            producer: nil,
             mode: .replaceable
         )
     }
@@ -403,18 +345,24 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
         artifactID: String,
         format: ArtifactFormat,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await context.infrastructure.persistArtifact(
             content: data,
-            id: ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: .output,
-                kind: .report,
-                format: format
-            ),
+            logicalID: artifactID,
+            relativePath: try artifactRelativePath(path),
+            descriptor: ArtifactDescriptor(role: .output, kind: .report, format: format),
             runID: context.runID,
+            producer: nil,
             mode: .replaceable
+        )
+    }
+
+    private func artifactRelativePath(_ path: String) throws -> ArtifactRelativePath {
+        try ArtifactRelativePath(
+            segments: path.split(
+                separator: "/",
+                omittingEmptySubsequences: false
+            ).map(String.init)
         )
     }
 
@@ -424,7 +372,7 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
         return formatter.string(from: date)
     }
 
-    private func externalOracleEvidenceReferences(context: FlowExecutionContext) async throws -> [ArtifactReference] {
+    private func externalOracleEvidenceReferences(context: FlowExecutionContext) async throws -> [FlowArtifactBinding] {
         guard oracleProcessConfiguration != nil else { return [] }
         let artifactRoot = ".xcircuite/runs/\(context.runID)/electrical-signoff-corpus/oracle"
         let descriptors: [(String, String, ArtifactFormat)] = [
@@ -432,7 +380,7 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
             ("stderr.txt", "electrical-signoff-oracle-stderr", .text),
             ("execution.json", "electrical-signoff-oracle-execution", .json),
         ]
-        var references: [ArtifactReference] = []
+        var references: [FlowArtifactBinding] = []
         for (fileName, artifactID, format) in descriptors {
             let relativePath = "\(artifactRoot)/\(fileName)"
             let url = try artifactURL(path: relativePath, context: context)
@@ -454,7 +402,7 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
         stageID: String,
         code: String,
         message: String,
-        artifacts: [ArtifactReference] = []
+        artifacts: [FlowArtifactBinding] = []
     ) -> FlowStageResult {
         let diagnostic = FlowDiagnostic(severity: .error, code: code, message: message)
         return FlowStageResult(
@@ -468,8 +416,8 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
 
     private struct OraclePreparation: Sendable {
         let observationURL: URL
-        let observationReference: ArtifactReference
-        let executionArtifacts: [ArtifactReference]
+        let observationReference: FlowArtifactBinding
+        let executionArtifacts: [FlowArtifactBinding]
     }
 }
 

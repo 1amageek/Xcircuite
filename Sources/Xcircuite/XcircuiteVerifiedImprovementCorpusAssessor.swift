@@ -123,7 +123,7 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
             diagnostics: &diagnostics
         )
         if let numericLoopResolution {
-            artifactRefs.append(numericLoopResolution.reference)
+            artifactRefs.append(numericLoopResolution.reference.reference)
             numericLoop = decodeJSON(
                 XcircuiteNumericRepairLoopResult.self,
                 from: numericLoopResolution.data,
@@ -141,7 +141,7 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
             diagnostics: &diagnostics
         )
         if let improvementLoopResolution {
-            artifactRefs.append(improvementLoopResolution.reference)
+            artifactRefs.append(improvementLoopResolution.reference.reference)
             improvementLoop = decodeJSON(
                 XcircuiteImprovementLoopResult.self,
                 from: improvementLoopResolution.data,
@@ -239,8 +239,8 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
     private func makeReport(
         suiteSpec: XcircuiteVerifiedImprovementCorpusSuiteSpec,
         caseResults: [XcircuiteVerifiedImprovementCorpusReport.CaseResult],
-        suiteSpecArtifact: ArtifactReference?,
-        reportArtifact: ArtifactReference?
+        suiteSpecArtifact: FlowArtifactBinding?,
+        reportArtifact: FlowArtifactBinding?
     ) -> XcircuiteVerifiedImprovementCorpusReport {
         let coveredFamilies = Array(Set(caseResults.map(\.family))).sorted { $0.rawValue < $1.rawValue }
         let requiredFamilies = Array(Set(suiteSpec.requiredFamilies)).sorted { $0.rawValue < $1.rawValue }
@@ -332,7 +332,7 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
         runManifest: FlowRunManifest?,
         runID: String,
         diagnostics: inout [XcircuiteVerifiedImprovementCorpusReport.Diagnostic]
-    ) async -> (reference: ArtifactReference, data: Data)? {
+    ) async -> (reference: FlowArtifactBinding, data: Data)? {
         let matches = runManifest?.artifacts.filter { $0.artifactID == artifactID } ?? []
         if let explicitPath {
             guard !matches.isEmpty else {
@@ -436,7 +436,7 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
     }
 
     private func readPlanVerification(
-        _ reference: ArtifactReference,
+        _ reference: FlowArtifactBinding,
         runID: String,
         diagnostics: inout [XcircuiteVerifiedImprovementCorpusReport.Diagnostic]
     ) async -> XcircuitePlanVerification? {
@@ -459,19 +459,19 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
     }
 
     private func verifiedArtifactData(
-        _ reference: ArtifactReference,
+        _ reference: FlowArtifactBinding,
         expectedArtifactID: String,
         expectedFormat: ArtifactFormat,
         runID: String,
         field: String,
         diagnostics: inout [XcircuiteVerifiedImprovementCorpusReport.Diagnostic]
     ) async -> Data? {
-        guard reference.artifactID == expectedArtifactID else {
+        guard reference.logicalID == expectedArtifactID else {
             diagnostics.append(
                 diagnostic(
                     severity: "error",
                     code: "artifact-reference-invalid",
-                    message: "\(field) expected artifact \(expectedArtifactID) but found \(reference.artifactID)."
+                    message: "\(field) expected artifact \(expectedArtifactID) but found \(reference.logicalID)."
                 )
             )
             return nil
@@ -503,8 +503,9 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
     private func collectNumericArtifactRefs(
         _ loop: XcircuiteNumericRepairLoopResult
     ) -> [ArtifactReference] {
-        loop.iterations.flatMap { iteration in
-            [
+        var references: [ArtifactReference] = []
+        for iteration in loop.iterations {
+            let boundArtifacts = [
                 iteration.parameterCandidatesArtifact,
                 iteration.searchTraceArtifact,
                 iteration.selectionTraceArtifact,
@@ -513,26 +514,18 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
                 iteration.designDiffArtifact,
                 iteration.planVerificationArtifact,
                 iteration.rejectedPlansArtifact
-            ].compactMap { $0 }.map {
-                $0
-            }
-                + iteration.producedArtifacts.map {
-                    $0
-                }
-                + iteration.archivedArtifactRefs.map {
-                    $0
-                }
+            ].compactMap { $0 }.map(\.reference)
+            references.append(contentsOf: boundArtifacts)
+            references.append(contentsOf: iteration.producedArtifacts)
+            references.append(contentsOf: iteration.archivedArtifactRefs.map(\.reference))
         }
+        return references
     }
 
     private func collectPlanVerificationRefs(
         _ loop: XcircuiteNumericRepairLoopResult
-    ) -> [ArtifactReference] {
-        stableUniqueArtifactRefs(
-            loop.iterations.compactMap(\.planVerificationArtifact).map {
-                $0
-            }
-        )
+    ) -> [FlowArtifactBinding] {
+        stableUniqueBindings(loop.iterations.compactMap(\.planVerificationArtifact))
     }
 
     private func collectNumericDiagnostics(
@@ -612,8 +605,6 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
 
     private func isDesignDiffArtifact(_ reference: ArtifactReference) -> Bool {
         reference.kind == .designDiff
-            || reference.artifactID.contains("design-diff")
-            || reference.path.contains("design-diff")
     }
 
     private func isPassingStatus(_ status: String) -> Bool {
@@ -660,22 +651,33 @@ public struct XcircuiteVerifiedImprovementCorpusAssessor: Sendable {
     }
 
     private func stableUniqueArtifactRefs(_ refs: [ArtifactReference]) -> [ArtifactReference] {
-        var seen: Set<String> = []
+        var seen: Set<ArtifactID> = []
         var result: [ArtifactReference] = []
-        for ref in refs where !seen.contains(ref.path) {
-            seen.insert(ref.path)
+        for ref in refs where !seen.contains(ref.id) {
+            seen.insert(ref.id)
             result.append(ref)
         }
         return result
     }
 
+    private func stableUniqueBindings(
+        _ bindings: [FlowArtifactBinding]
+    ) -> [FlowArtifactBinding] {
+        var seen: Set<FlowArtifactBinding> = []
+        var result: [FlowArtifactBinding] = []
+        for binding in bindings where seen.insert(binding).inserted {
+            result.append(binding)
+        }
+        return result
+    }
+
     private func artifactRefSortOrder(_ lhs: ArtifactReference, _ rhs: ArtifactReference) -> Bool {
-        let lhsID = lhs.artifactID
-        let rhsID = rhs.artifactID
+        let lhsID = lhs.id.description
+        let rhsID = rhs.id.description
         if lhsID != rhsID {
             return lhsID < rhsID
         }
-        return lhs.path < rhs.path
+        return lhs.descriptor.kind.rawValue < rhs.descriptor.kind.rawValue
     }
 
     private func diagnosticSortOrder(

@@ -56,7 +56,9 @@ public struct DFTFlowStageExecutor: FlowStageExecutor {
                     message: "DFT stage \(stage.stageID) requires \(expectedOperation.rawValue), but the request declares \(request.operation.rawValue)."
                 )
             }
-            let inputArtifacts = uniqueArtifacts(request.executionInputArtifacts)
+            let inputArtifacts = try uniqueArtifacts(
+                request.inputBindings.map { try $0.flowArtifactBinding() }
+            )
             for artifact in inputArtifacts {
                 _ = try await context.infrastructure.loadArtifactContent(for: artifact)
             }
@@ -73,14 +75,17 @@ public struct DFTFlowStageExecutor: FlowStageExecutor {
             if let injectedEngine {
                 engine = injectedEngine
             } else {
+                let artifactReader = FlowDFTArtifactReader(
+                    infrastructure: context.infrastructure
+                )
                 engine = DefaultDFTEngine(
-                    artifactStore: FileSystemDFTArtifactStore(rootURL: try context.xcircuiteProjectRoot()),
-                    designLoader: FileSystemDFTDesignLoader(rootURL: try context.xcircuiteProjectRoot()),
-                    cellLibraryLoader: FileSystemDFTCellLibraryLoader(rootURL: try context.xcircuiteProjectRoot()),
-                    timingLibraryLoader: FileSystemDFTTimingLibraryLoader(rootURL: try context.xcircuiteProjectRoot()),
-                    constraintLoader: FileSystemDFTConstraintLoader(rootURL: try context.xcircuiteProjectRoot()),
+                    artifactStore: try FileSystemDFTArtifactStore(rootURL: context.xcircuiteProjectRoot()),
+                    designLoader: FileSystemDFTDesignLoader(artifactReader: artifactReader),
+                    cellLibraryLoader: FileSystemDFTCellLibraryLoader(artifactReader: artifactReader),
+                    timingLibraryLoader: FileSystemDFTTimingLibraryLoader(artifactReader: artifactReader),
+                    constraintLoader: FileSystemDFTConstraintLoader(artifactReader: artifactReader),
                     logicBISTCellMappingLoader: FileSystemDFTLogicBISTCellMappingLoader(
-                        rootURL: try context.xcircuiteProjectRoot()
+                        artifactReader: artifactReader
                     )
                 )
             }
@@ -109,8 +114,11 @@ public struct DFTFlowStageExecutor: FlowStageExecutor {
                 producer: result.provenance.producer,
                 mode: .replaceable
             )
+            let resultArtifacts = try result.artifactBindings.map {
+                try $0.flowArtifactBinding(producer: result.provenance.producer)
+            }
             let persistedArtifacts = uniqueArtifacts(
-                inputArtifacts + result.artifacts + [requestArtifact, resultArtifact]
+                inputArtifacts + resultArtifacts + [requestArtifact, resultArtifact]
             )
             let integrityGate = StageArtifactIntegrityGateBuilder().gate(
                 for: persistedArtifacts,
@@ -205,8 +213,18 @@ public struct DFTFlowStageExecutor: FlowStageExecutor {
         }
     }
 
-    private func uniqueArtifacts(_ artifacts: [ArtifactReference]) -> [ArtifactReference] {
-        Array(Set(artifacts)).sorted { $0.path < $1.path }
+    private func uniqueArtifacts(
+        _ artifacts: [FlowArtifactBinding]
+    ) -> [FlowArtifactBinding] {
+        var seen = Set<FlowArtifactBinding>()
+        return artifacts
+            .filter { seen.insert($0).inserted }
+            .sorted {
+                if $0.logicalID != $1.logicalID {
+                    return $0.logicalID < $1.logicalID
+                }
+                return $0.reference.id.description < $1.reference.id.description
+            }
     }
 
     private func blockedResult(
@@ -221,13 +239,5 @@ public struct DFTFlowStageExecutor: FlowStageExecutor {
             diagnostics: [diagnostic],
             gates: [FlowGateResult(gateID: "dft", status: .blocked, diagnostics: [diagnostic])]
         )
-    }
-}
-
-private struct FlowDFTArtifactReader: DFTArtifactReading {
-    let infrastructure: any FlowRunInfrastructure
-
-    func data(for reference: ArtifactReference) async throws -> Data {
-        try await infrastructure.loadArtifactContent(for: reference)
     }
 }

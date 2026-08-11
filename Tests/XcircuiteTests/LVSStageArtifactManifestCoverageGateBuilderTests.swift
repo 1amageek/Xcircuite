@@ -45,6 +45,38 @@ struct LVSStageArtifactManifestCoverageGateBuilderTests {
         })
     }
 
+    @Test func indexedArtifactDigestAndByteCountMustMatchManifest() async throws {
+        var fixture = try makeFixture()
+        defer { removeTemporaryRoot(fixture.root) }
+        let reportIndex = try #require(
+            fixture.artifacts.firstIndex { $0.path.hasSuffix("lvs-report.json") }
+        )
+        let report = fixture.artifacts[reportIndex]
+        fixture.artifacts[reportIndex] = try mismatchedBinding(
+            from: report,
+            digest: ContentDigest(
+                algorithm: .sha256,
+                hexadecimalValue: String(repeating: "f", count: 64)
+            ),
+            byteCount: report.byteCount + 1
+        )
+
+        let gate = StageArtifactManifestCoverageGateBuilder().lvsGate(
+            manifestURL: fixture.manifestURL,
+            artifacts: fixture.artifacts,
+            projectRoot: fixture.root,
+            expectedProducer: fixture.producer
+        )
+
+        #expect(gate.status == .failed)
+        #expect(gate.diagnostics.contains {
+            $0.code == "ARTIFACT_MANIFEST_BYTE_COUNT_MISMATCH"
+        })
+        #expect(gate.diagnostics.contains {
+            $0.code == "ARTIFACT_MANIFEST_SHA256_MISMATCH"
+        })
+    }
+
     @Test func missingCorrespondenceFailsClosed() async throws {
         let fixture = try makeFixture(includeCorrespondence: false)
         defer { removeTemporaryRoot(fixture.root) }
@@ -96,6 +128,7 @@ struct LVSStageArtifactManifestCoverageGateBuilderTests {
             artifactID: "lvs-transform-ledger",
             kind: .report,
             format: .json,
+            producer: fixture.producer
         ))
 
         let gate = StageArtifactManifestCoverageGateBuilder().lvsGate(
@@ -128,6 +161,7 @@ struct LVSStageArtifactManifestCoverageGateBuilderTests {
             artifactID: "lvs-transform-ledger",
             kind: .report,
             format: .json,
+            producer: fixture.producer
         ))
         let manifest = try JSONDecoder().decode(
             LVSArtifactManifest.self,
@@ -183,6 +217,7 @@ struct LVSStageArtifactManifestCoverageGateBuilderTests {
             projectRoot: fixture.root,
             kind: .netlist,
             format: .spice,
+            producer: fixture.producer
         ))
 
         let gate = StageArtifactManifestCoverageGateBuilder().lvsGate(
@@ -297,12 +332,14 @@ struct LVSStageArtifactManifestCoverageGateBuilderTests {
                 projectRoot: root,
                 kind: .report,
                 format: .json,
+                producer: manifest.producer
             ),
             try artifactBuilder.reference(
                 for: manifestURL,
                 projectRoot: root,
                 kind: .report,
                 format: .json,
+                producer: manifest.producer
             ),
             try artifactBuilder.reference(
                 for: summaryURL,
@@ -310,6 +347,7 @@ struct LVSStageArtifactManifestCoverageGateBuilderTests {
                 artifactID: "lvs-summary",
                 kind: .report,
                 format: .json,
+                producer: manifest.producer
             ),
         ]
         if includeCorrespondence {
@@ -319,6 +357,7 @@ struct LVSStageArtifactManifestCoverageGateBuilderTests {
                 artifactID: "lvs-correspondence",
                 kind: .report,
                 format: .json,
+                producer: manifest.producer
             ))
         }
         return Fixture(
@@ -351,6 +390,28 @@ struct LVSStageArtifactManifestCoverageGateBuilderTests {
         try encoder.encode(value).write(to: url, options: .atomic)
     }
 
+    private func mismatchedBinding(
+        from binding: FlowArtifactBinding,
+        digest: ContentDigest,
+        byteCount: UInt64
+    ) throws -> FlowArtifactBinding {
+        let reference = try ArtifactReference(
+            digest: digest,
+            byteCount: byteCount,
+            descriptor: binding.descriptor
+        )
+        return try FlowArtifactBinding(
+            logicalID: binding.logicalID,
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: binding.requireLocalRootID(),
+                relativePath: binding.requireLocalRelativePath()
+            ),
+            producer: binding.producer
+        )
+    }
+
     private func removeTemporaryRoot(_ root: URL) {
         do {
             try FileManager.default.removeItem(at: root)
@@ -364,6 +425,6 @@ struct LVSStageArtifactManifestCoverageGateBuilderTests {
         let runID: String
         let manifestURL: URL
         let producer: ProducerIdentity
-        var artifacts: [ArtifactReference]
+        var artifacts: [FlowArtifactBinding]
     }
 }

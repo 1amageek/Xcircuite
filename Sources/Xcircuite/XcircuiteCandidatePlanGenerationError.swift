@@ -18,6 +18,11 @@ public enum XcircuiteCandidatePlanGenerationError: Error, LocalizedError, Equata
     case unsupportedPlannerFamilySelectionPolicy(String)
     case noObjectives
     case noCandidateAction(objectiveID: String)
+    case unexecutableCandidateAction(
+        actionID: String,
+        domainID: String,
+        operationID: String
+    )
 
     public var errorDescription: String? {
         switch self {
@@ -53,6 +58,8 @@ public enum XcircuiteCandidatePlanGenerationError: Error, LocalizedError, Equata
             "Candidate plan generation requires at least one planning objective."
         case .noCandidateAction(let objectiveID):
             "No candidate action is available for objective \(objectiveID)."
+        case .unexecutableCandidateAction(let actionID, let domainID, let operationID):
+            "Candidate action \(actionID) references \(domainID)/\(operationID), but the retained action-domain snapshot does not contain an executable mutation registration."
         }
     }
 }

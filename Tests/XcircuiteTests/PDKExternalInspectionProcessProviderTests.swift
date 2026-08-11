@@ -1,3 +1,4 @@
+import CircuiteFoundation
 import Foundation
 import DesignFlowKernel
 import PDKKit
@@ -23,7 +24,7 @@ struct PDKExternalInspectionProcessProviderTests {
         let resolved = try LocalPDKAssetResolver().resolve(asset, relativeTo: manifestURL)
         let request = PDKStandardViewInspectionRequest(
             runID: "pdk-external-standard-view",
-            inputs: [resolved.reference.locator],
+            inputs: [resolved.locator],
             format: .lef,
             assetID: "cells",
             projectRootPath: root.path
@@ -60,8 +61,6 @@ struct PDKExternalInspectionProcessProviderTests {
         #expect(envelope.status == .completed, "\(envelope.diagnostics)")
         #expect(envelope.payload.isValid)
         #expect(envelope.artifacts.count >= 5)
-        #expect(envelope.artifacts.contains { $0.locator.location.value.hasSuffix("/execution.json") })
-        #expect(envelope.artifacts.contains { $0.locator.location.value.hasSuffix("/stderr.txt") })
         #expect(envelope.provenance.producer.identifier == executableURL.lastPathComponent)
         #expect(envelope.provenance.producer.version.hasPrefix("sha256-"))
         #expect(envelope.provenance.invocation?.executable == executableURL.path)
@@ -69,6 +68,28 @@ struct PDKExternalInspectionProcessProviderTests {
 
         let executionURL = root
             .appending(path: ".xcircuite/runs/pdk-external-standard-view/stages/pdk.external-standard-view/raw/external-pdk/execution.json")
+        let standardErrorURL = root
+            .appending(path: ".xcircuite/runs/pdk-external-standard-view/stages/pdk.external-standard-view/raw/external-pdk/stderr.txt")
+        let executionBinding = try makeArtifactBinding(
+            for: executionURL,
+            projectRoot: root,
+            artifactID: "external-standard-view-execution",
+            role: .output,
+            kind: .evidence,
+            format: .json
+        )
+        let standardErrorBinding = try makeArtifactBinding(
+            for: standardErrorURL,
+            projectRoot: root,
+            artifactID: "external-standard-view-stderr",
+            role: .output,
+            kind: .log,
+            format: .text
+        )
+        #expect(envelope.artifacts.contains(executionBinding.reference))
+        #expect(envelope.artifacts.contains(standardErrorBinding.reference))
+        #expect(isExactLocalBinding(executionBinding, pathSuffix: "/execution.json"))
+        #expect(isExactLocalBinding(standardErrorBinding, pathSuffix: "/stderr.txt"))
         let execution = try JSONDecoder().decode(
             PDKExternalInspectionExecutionRecord.self,
             from: Data(contentsOf: executionURL)
@@ -96,7 +117,7 @@ struct PDKExternalInspectionProcessProviderTests {
         let pdk = try PDKManifestReferenceBuilder().makeReference(for: manifestURL)
         let request = PDKRuleDeckInspectionRequest(
             runID: "pdk-external-rule-deck-failure",
-            inputs: [pdk.manifest.locator],
+            inputs: [pdk.manifestLocator],
             pdk: pdk,
             assetID: "rules",
             projectRootPath: root.path
@@ -131,9 +152,29 @@ struct PDKExternalInspectionProcessProviderTests {
 
         let stderrURL = root
             .appending(path: ".xcircuite/runs/pdk-external-rule-deck-failure/stages/pdk.external-rule-deck/raw/external-pdk/stderr.txt")
+        let standardErrorBinding = try makeArtifactBinding(
+            for: stderrURL,
+            projectRoot: root,
+            artifactID: "external-rule-deck-stderr",
+            role: .output,
+            kind: .log,
+            format: .text
+        )
+        #expect(envelope.artifacts.contains(standardErrorBinding.reference))
+        #expect(isExactLocalBinding(standardErrorBinding, pathSuffix: "/stderr.txt"))
         #expect(String(data: try Data(contentsOf: stderrURL), encoding: .utf8)?.contains("failure") == true)
         let executionURL = root
             .appending(path: ".xcircuite/runs/pdk-external-rule-deck-failure/stages/pdk.external-rule-deck/raw/external-pdk/execution.json")
+        let executionBinding = try makeArtifactBinding(
+            for: executionURL,
+            projectRoot: root,
+            artifactID: "external-rule-deck-execution",
+            role: .output,
+            kind: .evidence,
+            format: .json
+        )
+        #expect(envelope.artifacts.contains(executionBinding.reference))
+        #expect(isExactLocalBinding(executionBinding, pathSuffix: "/execution.json"))
         let execution = try JSONDecoder().decode(
             PDKExternalInspectionExecutionRecord.self,
             from: Data(contentsOf: executionURL)
@@ -155,7 +196,7 @@ struct PDKExternalInspectionProcessProviderTests {
         let runID = "pdk-external-stage"
         let rawRequest = PDKStandardViewInspectionRequest(
             runID: runID,
-            inputs: [resolved.reference.locator],
+            inputs: [resolved.locator],
             format: .lef,
             assetID: "cells",
             projectRootPath: root.path
@@ -201,16 +242,29 @@ struct PDKExternalInspectionProcessProviderTests {
             from: rawData
         )
         #expect(envelope.status == .completed)
-        #expect(envelope.artifacts.contains { $0.locator.location.value.hasSuffix("/execution.json") })
+        let externalExecutionURL = runDirectory
+            .appending(path: "stages")
+            .appending(path: stageID)
+            .appending(path: "raw/external-pdk/execution.json")
+        let externalExecutionBinding = try makeArtifactBinding(
+            for: externalExecutionURL,
+            projectRoot: root,
+            artifactID: "external-stage-execution",
+            role: .output,
+            kind: .evidence,
+            format: .json
+        )
+        #expect(envelope.artifacts.contains(externalExecutionBinding.reference))
+        #expect(isExactLocalBinding(externalExecutionBinding, pathSuffix: "/execution.json"))
         let resultArtifact = try #require(result.artifacts.first {
-            $0.locator.location.value.hasSuffix("/pdk-result.json")
+            isExactLocalBinding($0, pathSuffix: "/pdk-result.json")
         })
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let ledger = try await store.loadRunLedger(runID: runID)
+        let integrity = await context.infrastructure.verifyArtifact(resultArtifact)
+        #expect(integrity.isVerified, "Expected exact PDK result binding to verify: \(integrity.issues)")
         #expect(resultArtifact.producer == envelope.provenance.producer)
-        #expect(ledger.runManifest.artifacts.first {
-            $0.locator == resultArtifact.locator
-        } == resultArtifact)
+        #expect(ledger.runManifest.artifacts.contains(resultArtifact))
         #expect(FileManager.default.fileExists(atPath: runDirectory
             .appending(path: "stages")
             .appending(path: stageID)
@@ -317,5 +371,35 @@ struct PDKExternalInspectionProcessProviderTests {
             ofItemAtPath: url.path(percentEncoded: false)
         )
         return url
+    }
+
+    private func makeArtifactBinding(
+        for url: URL,
+        projectRoot: URL,
+        artifactID: String,
+        role: ArtifactRole,
+        kind: ArtifactKind,
+        format: ArtifactFormat
+    ) throws -> FlowArtifactBinding {
+        try StageArtifactReferenceBuilder().reference(
+            for: url,
+            projectRoot: projectRoot,
+            artifactID: artifactID,
+            role: role,
+            kind: kind,
+            format: format
+        )
+    }
+
+    private func isExactLocalBinding(
+        _ binding: FlowArtifactBinding,
+        pathSuffix: String
+    ) -> Bool {
+        guard case .local(let artifactID, let rootID, let relativePath) = binding.availability else {
+            return false
+        }
+        return artifactID == binding.reference.id
+            && rootID == XcircuiteWorkspaceStore.workspaceArtifactRootID
+            && relativePath.stringValue.hasSuffix(pathSuffix)
     }
 }

@@ -100,7 +100,7 @@ public struct XcircuiteGeneratedLayoutReadyOracleEvidenceAttacher: Sendable {
         report: XcircuiteGeneratedLayoutSignoffCorpusReport,
         retainedSignoffReport: XcircuiteRetainedSignoffReport,
         evidenceByDomain: [XcircuiteGeneratedLayoutSignoffStageFamily: DomainEvidence],
-        reportArtifact: ArtifactReference?
+        reportArtifact: FlowArtifactBinding?
     ) -> XcircuiteGeneratedLayoutReadyOracleEvidenceAttachmentResult {
         var updatedReadinessCount = 0
         var diagnostics: [XcircuiteGeneratedLayoutReadyOracleEvidenceAttachmentResult.Diagnostic] = []
@@ -208,8 +208,8 @@ public struct XcircuiteGeneratedLayoutReadyOracleEvidenceAttacher: Sendable {
             return nil
         }
         return XcircuiteGeneratedLayoutSignoffCorpusRequest.OracleEvidenceReference(
-            role: report.locator.role.rawValue,
-            path: report.path,
+            role: report.role.rawValue,
+            path: report.availabilityDescription,
             kind: report.kind.rawValue,
             format: report.format.rawValue,
             sha256: report.digest.hexadecimalValue,

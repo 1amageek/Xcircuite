@@ -10,7 +10,7 @@ import PEXEngine
 import RTLVerificationCore
 import Testing
 import ToolQualification
-import Xcircuite
+@testable import Xcircuite
 import XcircuiteFlowCLISupport
 
 extension XcircuiteFlowRuntimeTests {
@@ -955,13 +955,14 @@ extension XcircuiteFlowRuntimeTests {
                 stageID: "006-layout",
                 status: .succeeded,
                 artifacts: [
-                    try fixtureArtifactReference(
+                    try workspaceFixtureArtifactBinding(
                         artifactID: "drc-layout",
                         path: layoutPath,
                         kind: .layout,
                         format: .json,
                         sha256: String(repeating: "0", count: 64),
-                        byteCount: Int64(layoutData.count),
+                        byteCount: UInt64(layoutData.count),
+                        rootID: workspaceStore.artifactRootID
                     ),
                 ]
             ),
@@ -1015,13 +1016,13 @@ extension XcircuiteFlowRuntimeTests {
                 stageID: "006-layout",
                 status: .succeeded,
                 artifacts: [
-                    try fixtureArtifactReference(
+                    try StageArtifactReferenceBuilder().reference(
+                        for: root.appending(path: layoutPath),
+                        projectRoot: root,
                         artifactID: "drc-layout",
-                        path: layoutPath,
+                        role: .output,
                         kind: .layout,
-                        format: .json,
-                        sha256: try fixtureSHA256(data: layoutData),
-                        byteCount: Int64(layoutData.count)
+                        format: .json
                     ),
                 ]
             ),
@@ -1114,13 +1115,14 @@ extension XcircuiteFlowRuntimeTests {
                 stageID: "006-layout",
                 status: .succeeded,
                 artifacts: [
-                    try fixtureArtifactReference(
+                    try workspaceFixtureArtifactBinding(
                         artifactID: "drc-layout",
                         path: layoutPath,
                         kind: .layout,
                         format: .json,
                         sha256: try fixtureSHA256(data: layoutData),
                         byteCount: 1,
+                        rootID: workspaceStore.artifactRootID
                     ),
                 ]
             ),
@@ -1235,13 +1237,13 @@ extension XcircuiteFlowRuntimeTests {
                 stageID: "006-layout",
                 status: .succeeded,
                 artifacts: [
-                    try fixtureArtifactReference(
+                    try StageArtifactReferenceBuilder().reference(
+                        for: root.appending(path: layoutPath),
+                        projectRoot: root,
                         artifactID: "drc-layout",
-                        path: layoutPath,
+                        role: .output,
                         kind: .layout,
-                        format: .json,
-                        sha256: try fixtureSHA256(data: layoutData),
-                        byteCount: Int64(layoutData.count),
+                        format: .json
                     ),
                 ]
             ),
@@ -1305,13 +1307,13 @@ extension XcircuiteFlowRuntimeTests {
                 stageID: "006-layout",
                 status: .succeeded,
                 artifacts: [
-                    try fixtureArtifactReference(
+                    try StageArtifactReferenceBuilder().reference(
+                        for: root.appending(path: layoutPath),
+                        projectRoot: root,
                         artifactID: "not-drc-layout",
-                        path: layoutPath,
+                        role: .output,
                         kind: .layout,
-                        format: .json,
-                        sha256: try fixtureSHA256(data: layoutData),
-                        byteCount: Int64(layoutData.count),
+                        format: .json
                     ),
                 ]
             ),
@@ -1576,17 +1578,44 @@ extension XcircuiteFlowRuntimeTests {
         kind: ArtifactKind = .report,
         format: ArtifactFormat = .json
     ) throws -> XcircuiteFlowInputReference {
-        .artifact(ArtifactReference(
-            id: try ArtifactID(rawValue: "input-\(path.replacingOccurrences(of: "/", with: "-"))"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: .input,
-                kind: kind,
-                format: format
-            ),
-            digest: try ContentDigest(algorithm: .sha256, hexadecimalValue: String(repeating: "a", count: 64)),
-            byteCount: 0
+        .artifact(try fixtureArtifactBinding(
+            artifactID: "input-\(path.replacingOccurrences(of: "/", with: "-"))",
+            path: path,
+            kind: kind,
+            format: format,
+            sha256: String(repeating: "a", count: 64),
+            byteCount: 0,
+            role: .input
         ))
+    }
+
+    private func workspaceFixtureArtifactBinding(
+        artifactID: String,
+        path: String,
+        kind: ArtifactKind,
+        format: ArtifactFormat,
+        sha256: String,
+        byteCount: UInt64,
+        rootID: ArtifactRootID
+    ) throws -> FlowArtifactBinding {
+        let fixture = try fixtureArtifactBinding(
+            artifactID: artifactID,
+            path: path,
+            kind: kind,
+            format: format,
+            sha256: sha256,
+            byteCount: byteCount,
+            role: .output
+        )
+        return try FlowArtifactBinding(
+            logicalID: fixture.logicalID,
+            reference: fixture.reference,
+            availability: .local(
+                artifactID: fixture.reference.id,
+                rootID: rootID,
+                relativePath: fixture.requireLocalRelativePath()
+            )
+        )
     }
 
 }

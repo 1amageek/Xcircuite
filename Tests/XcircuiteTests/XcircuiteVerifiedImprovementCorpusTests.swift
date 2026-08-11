@@ -93,8 +93,13 @@ struct XcircuiteVerifiedImprovementCorpusTests {
         #expect(report.summary.verificationArtifactCount == 4)
         #expect(report.summary.improvementArtifactCount == 4)
         #expect(report.suiteSpecArtifact?.artifactID == "verified-improvement-corpus-suite")
-        #expect(report.reportArtifact?.artifactID == "verified-improvement-corpus-report")
-        #expect(report.reportArtifact?.path == ".xcircuite/assessments/verified-improvement/verified-improvement-suite/corpus-report.json")
+        let reportArtifact = try #require(report.reportArtifact)
+        #expect(reportArtifact.artifactID == "verified-improvement-corpus-report")
+        #expect(try reportArtifact.requireLocalRootID() == workspaceStore.artifactRootID)
+        #expect(
+            try reportArtifact.requireLocalRelativePath().stringValue
+                == ".xcircuite/assessments/verified-improvement/verified-improvement-suite/corpus-report.json"
+        )
 
         let lvsCase = try #require(report.caseResults.first { $0.caseID == "case-run-lvs" })
         #expect(lvsCase.status == .passed)
@@ -211,12 +216,12 @@ struct XcircuiteVerifiedImprovementCorpusTests {
         )
         let manifestURL = runLedgerURL(root: root, runID: caseSpec.runID)
         let manifest = try await workspaceStore.loadRunLedger(runID: caseSpec.runID).runManifest
-        let numericLoopReference = try #require(
+        let numericLoopBinding = try #require(
             manifest.artifacts.first {
                 $0.artifactID == XcircuitePlanningArtifactStore.numericRepairLoopArtifactID
             }
         )
-        try XcircuiteRunLedgerTamper.append([numericLoopReference], to: manifestURL)
+        try appendArtifactBindings([numericLoopBinding], to: manifestURL)
 
         let suiteSpec = XcircuiteVerifiedImprovementCorpusSuiteSpec(
             suiteID: "verified-improvement-duplicate-artifact-suite",
@@ -252,16 +257,18 @@ struct XcircuiteVerifiedImprovementCorpusTests {
             gateID: "native-drc"
         )
         let manifest = try await workspaceStore.loadRunLedger(runID: caseSpec.runID).runManifest
-        let numericLoopReference = try #require(
+        let numericLoopBinding = try #require(
             manifest.artifacts.first {
                 $0.artifactID == XcircuitePlanningArtifactStore.numericRepairLoopArtifactID
             }
         )
-        let improvementLoopReference = try #require(
+        let improvementLoopBinding = try #require(
             manifest.artifacts.first {
                 $0.artifactID == XcircuitePlanningArtifactStore.improvementLoopArtifactID
             }
         )
+        let numericLoopPath = try numericLoopBinding.requireLocalRelativePath().stringValue
+        let improvementLoopPath = try improvementLoopBinding.requireLocalRelativePath().stringValue
         let explicitCaseSpec = XcircuiteVerifiedImprovementCorpusSuiteSpec.CaseSpec(
             caseID: caseSpec.caseID,
             runID: caseSpec.runID,
@@ -271,8 +278,8 @@ struct XcircuiteVerifiedImprovementCorpusTests {
             requiredDiagnosticCodes: caseSpec.requiredDiagnosticCodes,
             requiredFailedGateIDs: caseSpec.requiredFailedGateIDs,
             requiredArtifactIDs: caseSpec.requiredArtifactIDs,
-            numericRepairLoopPath: numericLoopReference.path,
-            improvementLoopPath: improvementLoopReference.path
+            numericRepairLoopPath: numericLoopPath,
+            improvementLoopPath: improvementLoopPath
         )
         let suiteSpec = XcircuiteVerifiedImprovementCorpusSuiteSpec(
             suiteID: "verified-improvement-explicit-manifest-paths-suite",
@@ -288,12 +295,10 @@ struct XcircuiteVerifiedImprovementCorpusTests {
         let result = try #require(report.caseResults.first)
         #expect(result.status == .passed)
         #expect(result.artifactRefs.contains {
-            $0.artifactID == XcircuitePlanningArtifactStore.numericRepairLoopArtifactID
-                && $0.path == numericLoopReference.path
+            $0 == numericLoopBinding.reference
         })
         #expect(result.artifactRefs.contains {
-            $0.artifactID == XcircuitePlanningArtifactStore.improvementLoopArtifactID
-                && $0.path == improvementLoopReference.path
+            $0 == improvementLoopBinding.reference
         })
     }
 
@@ -314,13 +319,13 @@ struct XcircuiteVerifiedImprovementCorpusTests {
             gateID: "native-drc"
         )
         let manifest = try await workspaceStore.loadRunLedger(runID: caseSpec.runID).runManifest
-        let numericLoopReference = try #require(
+        let numericLoopBinding = try #require(
             manifest.artifacts.first {
                 $0.artifactID == XcircuitePlanningArtifactStore.numericRepairLoopArtifactID
             }
         )
         let copiedNumericLoopPath = ".xcircuite/runs/\(caseSpec.runID)/planning/numeric-repair-loop-copy.json"
-        let numericLoopData = try await workspaceStore.read(from: numericLoopReference.path)
+        let numericLoopData = try await workspaceStore.loadArtifactContent(for: numericLoopBinding)
         try await workspaceStore.write(numericLoopData, to: copiedNumericLoopPath)
 
         let explicitCaseSpec = XcircuiteVerifiedImprovementCorpusSuiteSpec.CaseSpec(
@@ -350,8 +355,8 @@ struct XcircuiteVerifiedImprovementCorpusTests {
         #expect(result.diagnostics.contains { $0.code == "artifact-reference-mismatch" })
         #expect(!result.artifactRefs.contains {
             $0.artifactID == XcircuitePlanningArtifactStore.numericRepairLoopArtifactID
-                && $0.path == copiedNumericLoopPath
         })
+        #expect(try numericLoopBinding.requireLocalRelativePath().stringValue != copiedNumericLoopPath)
     }
 
     @Test func assessVerifiedImprovementCorpusRejectsTamperedPlanVerificationArtifact() async throws {
@@ -371,13 +376,15 @@ struct XcircuiteVerifiedImprovementCorpusTests {
             gateID: "post-layout-pex"
         )
         let manifest = try await workspaceStore.loadRunLedger(runID: caseSpec.runID).runManifest
-        let planVerificationReference = try #require(
+        let planVerificationBinding = try #require(
             manifest.artifacts.first {
                 $0.artifactID == XcircuitePlanningArtifactStore.planVerificationArtifactID
             }
         )
         try Data(#"{"tampered":true}"#.utf8).write(
-            to: root.appending(path: planVerificationReference.path),
+            to: root.appending(
+                path: try planVerificationBinding.requireLocalRelativePath().stringValue
+            ),
             options: [.atomic]
         )
 
@@ -408,8 +415,7 @@ struct XcircuiteVerifiedImprovementCorpusTests {
     ) async throws -> XcircuiteVerifiedImprovementCorpusSuiteSpec.CaseSpec {
         try await prepareTestRun(runID: runID, store: workspaceStore)
         let planningStore = XcircuitePlanningArtifactStore(workspaceStore: workspaceStore)
-        let candidatePlanRef = try await writePlanningArtifact(
-            root: root,
+        let candidatePlanBinding = try await writePlanningArtifact(
             workspaceStore: workspaceStore,
             runID: runID,
             fileName: "candidate-plan.json",
@@ -418,10 +424,9 @@ struct XcircuiteVerifiedImprovementCorpusTests {
             value: FixtureArtifact(kind: "candidate-plan", runID: runID)
         )
 
-        let designDiffRef: ArtifactReference?
+        let designDiffBinding: FlowArtifactBinding?
         if includeDesignDiff {
-            designDiffRef = try await writePlanningArtifact(
-                root: root,
+            designDiffBinding = try await writePlanningArtifact(
                 workspaceStore: workspaceStore,
                 runID: runID,
                 fileName: "design-diff.json",
@@ -430,7 +435,7 @@ struct XcircuiteVerifiedImprovementCorpusTests {
                 value: FixtureArtifact(kind: "design-diff", runID: runID)
             )
         } else {
-            designDiffRef = nil
+            designDiffBinding = nil
         }
 
         let verificationDiagnostic = XcircuitePlanVerificationDiagnostic(
@@ -445,7 +450,7 @@ struct XcircuiteVerifiedImprovementCorpusTests {
             planID: "plan-\(runID)",
             runID: runID,
             verificationMode: "post-execution",
-            candidatePlanRef: candidatePlanRef,
+            candidatePlanRef: candidatePlanBinding.reference,
             stepResults: [
                 XcircuitePlanVerificationStepResult(
                     stepID: "step-\(runID)",
@@ -456,7 +461,7 @@ struct XcircuiteVerifiedImprovementCorpusTests {
                     status: accepted ? "accepted" : "rejected",
                     gateIDs: [gateID],
                     diagnostics: [verificationDiagnostic],
-                    producedArtifactRefs: [designDiffRef].compactMap { $0 }
+                    producedArtifactRefs: [designDiffBinding].compactMap { $0?.reference }
                 ),
             ],
             gateResults: [
@@ -468,12 +473,12 @@ struct XcircuiteVerifiedImprovementCorpusTests {
                     diagnostics: accepted ? [] : [verificationDiagnostic]
                 ),
             ],
-            artifactRefs: [designDiffRef].compactMap { $0 },
+            artifactBindings: [candidatePlanBinding] + [designDiffBinding].compactMap { $0 },
             diagnostics: [verificationDiagnostic],
             accepted: accepted,
             nextActions: accepted ? [] : ["repair-\(gateID)"]
         )
-        let verificationRef = try await planningStore.persistPlanVerification(
+        let verificationBinding = try await planningStore.persistPlanVerification(
             verification,
             runID: runID,
             projectRoot: root
@@ -504,10 +509,10 @@ struct XcircuiteVerifiedImprovementCorpusTests {
                     executionStatus: accepted ? "succeeded" : "completed",
                     verificationStatus: accepted ? "accepted" : "rejected",
                     accepted: accepted,
-                    candidatePlanArtifact: candidatePlanRef,
-                    designDiffArtifact: designDiffRef,
-                    producedArtifacts: [designDiffRef].compactMap { $0 },
-                    planVerificationArtifact: verificationRef,
+                    candidatePlanArtifact: candidatePlanBinding,
+                    designDiffArtifact: designDiffBinding,
+                    producedArtifacts: [designDiffBinding].compactMap { $0?.reference },
+                    planVerificationArtifact: verificationBinding,
                     diagnostics: [
                         XcircuiteNumericRepairLoopDiagnostic(
                             severity: accepted ? "info" : "warning",
@@ -574,29 +579,66 @@ struct XcircuiteVerifiedImprovementCorpusTests {
     }
 
     private func writePlanningArtifact<T: Encodable>(
-        root: URL,
         workspaceStore: XcircuiteWorkspaceStore,
         runID: String,
         fileName: String,
         artifactID: String,
         kind: ArtifactKind,
         value: T
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let relativePath = ".xcircuite/runs/\(runID)/planning/\(fileName)"
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await workspaceStore.persistArtifact(
             content: encoder.encode(value),
-            id: ArtifactID(rawValue: artifactID),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: relativePath),
+            logicalID: artifactID,
+            relativePath: ArtifactRelativePath(
+                segments: relativePath.split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: kind,
                 format: .json
             ),
             runID: runID,
+            producer: nil,
             mode: .replaceable
         )
+    }
+
+    private func appendArtifactBindings(
+        _ bindings: [FlowArtifactBinding],
+        to ledgerURL: URL
+    ) throws {
+        let ledgerData = try Data(contentsOf: ledgerURL)
+        guard var ledger = try JSONSerialization.jsonObject(with: ledgerData) as? [String: Any] else {
+            throw XcircuiteRunLedgerTamperError.invalidLedgerObject
+        }
+        guard var runManifest = ledger["runManifest"] as? [String: Any] else {
+            throw XcircuiteRunLedgerTamperError.invalidRunManifestObject
+        }
+        let encodedBindings = try bindings.map { binding -> [String: Any] in
+            let data = try JSONEncoder().encode(binding)
+            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw XcircuiteRunLedgerTamperError.invalidArtifactObject
+            }
+            return object
+        }
+
+        var ledgerArtifacts = ledger["artifacts"] as? [[String: Any]] ?? []
+        ledgerArtifacts.append(contentsOf: encodedBindings)
+        ledger["artifacts"] = ledgerArtifacts
+
+        var manifestArtifacts = runManifest["artifacts"] as? [[String: Any]] ?? []
+        manifestArtifacts.append(contentsOf: encodedBindings)
+        runManifest["artifacts"] = manifestArtifacts
+        ledger["runManifest"] = runManifest
+
+        let updatedData = try JSONSerialization.data(
+            withJSONObject: ledger,
+            options: [.prettyPrinted, .sortedKeys]
+        )
+        try updatedData.write(to: ledgerURL, options: .atomic)
     }
 
     private func makeTemporaryRoot(_ name: String) throws -> URL {

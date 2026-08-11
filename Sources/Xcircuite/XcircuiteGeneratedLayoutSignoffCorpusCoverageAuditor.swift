@@ -98,8 +98,8 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCoverageAuditor: Sendable {
     private func makeAudit(
         report: XcircuiteGeneratedLayoutSignoffCorpusReport,
         policy: XcircuiteGeneratedLayoutSignoffCorpusCoverageAuditPolicy,
-        policyArtifact: ArtifactReference?,
-        auditArtifact: ArtifactReference?
+        policyArtifact: FlowArtifactBinding?,
+        auditArtifact: FlowArtifactBinding?
     ) -> XcircuiteGeneratedLayoutSignoffCorpusCoverageAudit {
         let coveredTags = unique(report.caseResults.flatMap(\.coverageTags)).sorted()
         let sourceFormats = unique(

@@ -11,7 +11,7 @@ import Darwin
 
 extension XcircuiteSymbolicPlannerSolverRunnerTests {
 @Test func planCostEvaluatorUsesWeightedPDDLActionCosts() async throws {
-    let candidatePlan = XcircuiteCandidatePlan(
+    let candidatePlan = XcircuitePlanningCandidateDraft(
         planID: "weighted-plan",
         problemID: "weighted-problem",
         runID: "weighted-run",
@@ -111,7 +111,7 @@ extension XcircuiteSymbolicPlannerSolverRunnerTests {
 }
 
 @Test func planReplayValidatorFailsWhenPreconditionsAndGoalsAreUnsatisfied() async throws {
-    let candidatePlan = XcircuiteCandidatePlan(
+    let candidatePlan = XcircuitePlanningCandidateDraft(
         planID: "invalid-replay-plan",
         problemID: "invalid-replay-problem",
         runID: "invalid-replay-run",
@@ -765,7 +765,12 @@ private func prepareCoreRun(
                         effects: ["drc-width-fixed"],
                         producedArtifacts: ["drc-summary"],
                         verificationGates: ["native-drc"],
-                        reversible: true
+                        reversible: true,
+                        readinessState: .behaviorallyVerified,
+                        registrationKind: .mutation,
+                        handlerVersion: "drc-repair-v1",
+                        handlerIdentity: "xcircuite.drc.repair-width",
+                        candidateMutationExecutable: true
                     ),
                 ]
             ),
@@ -775,16 +780,17 @@ private func prepareCoreRun(
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     _ = try await store.persistArtifact(
         content: encoder.encode(snapshot),
-        id: ArtifactID(rawValue: XcircuitePlanningArtifactStore.actionDomainArtifactID),
-        locator: ArtifactLocator(
-            location: try ArtifactLocation(
-                workspaceRelativePath: ".xcircuite/runs/\(runID)/planning/action-domain-snapshot.json"
-            ),
+        logicalID: XcircuitePlanningArtifactStore.actionDomainArtifactID,
+        relativePath: try ArtifactRelativePath(segments: [
+            ".xcircuite", "runs", runID, "planning", "action-domain-snapshot.json",
+        ]),
+        descriptor: ArtifactDescriptor(
             role: .output,
             kind: .other,
             format: .json
         ),
         runID: runID,
+        producer: nil,
         mode: .replaceable
     )
 }

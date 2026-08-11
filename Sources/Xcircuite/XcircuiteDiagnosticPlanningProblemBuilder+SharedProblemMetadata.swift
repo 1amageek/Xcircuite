@@ -39,6 +39,74 @@ extension XcircuiteDiagnosticPlanningProblemBuilder {
         ]
     }
 
+    func drcDiagnosticRiskClassifications(
+        objectives: [XcircuitePlanningObjective]
+    ) -> [XcircuitePlanningRiskClassification] {
+        [
+            XcircuitePlanningRiskClassification(
+                riskID: "drc-repair-regression-risk",
+                category: "layout-regression",
+                severity: "medium",
+                scope: "planning-problem",
+                description: "A DRC repair can change geometry and must preserve LVS equivalence and artifact integrity.",
+                affectedObjectiveIDs: objectives.map(\.objectiveID),
+                mitigationActions: ["native-drc", "native-lvs", "artifact-integrity"],
+                evidence: [
+                    "sourceOperation": .text("xcircuite.translate-drc-diagnostic"),
+                ]
+            ),
+        ]
+    }
+
+    func lvsDiagnosticRiskClassifications(
+        objectives: [XcircuitePlanningObjective]
+    ) -> [XcircuitePlanningRiskClassification] {
+        [
+            XcircuitePlanningRiskClassification(
+                riskID: "lvs-repair-semantics-risk",
+                category: "equivalence-regression",
+                severity: "high",
+                scope: "planning-problem",
+                description: "An LVS repair can change physical connectivity or equivalence policy and requires exact verification before promotion.",
+                affectedObjectiveIDs: objectives.map(\.objectiveID),
+                mitigationActions: ["native-lvs", "native-drc", "artifact-integrity"],
+                evidence: [
+                    "sourceOperation": .text("xcircuite.translate-lvs-diagnostic"),
+                ]
+            ),
+        ]
+    }
+
+    func pexDiagnosticRiskClassifications(
+        objectives: [XcircuitePlanningObjective],
+        hasMetricReport: Bool
+    ) -> [XcircuitePlanningRiskClassification] {
+        var mitigationActions = [
+            "pex-summary-gate",
+            "native-drc",
+            "native-lvs",
+            "artifact-integrity",
+        ]
+        if hasMetricReport {
+            mitigationActions.append("simulation-metric-gate")
+        }
+        return [
+            XcircuitePlanningRiskClassification(
+                riskID: "pex-recovery-tradeoff-risk",
+                category: "post-layout-metric-regression",
+                severity: "medium",
+                scope: "planning-problem",
+                description: "PEX recovery can trade parasitic reduction against post-layout metrics and signoff cleanliness.",
+                affectedObjectiveIDs: objectives.map(\.objectiveID),
+                mitigationActions: mitigationActions,
+                evidence: [
+                    "sourceOperation": .text("xcircuite.translate-pex-diagnostic"),
+                    "hasMetricReport": .boolean(hasMetricReport),
+                ]
+            ),
+        ]
+    }
+
     func drcRiskClassifications(
         objectives: [XcircuitePlanningObjective],
         candidateActions: [XcircuitePlanningCandidateAction]
@@ -276,6 +344,26 @@ extension XcircuiteDiagnosticPlanningProblemBuilder {
             )
         }
         return gates
+    }
+
+    func lvsDiagnosticVerificationGates() -> [XcircuitePlanningVerificationGate] {
+        [
+            XcircuitePlanningVerificationGate(
+                gateID: "native-lvs",
+                required: true,
+                description: "The repaired candidate must pass LVS with no active mismatch diagnostics."
+            ),
+            XcircuitePlanningVerificationGate(
+                gateID: "native-drc",
+                required: true,
+                description: "Layout-side LVS repairs must not introduce DRC violations."
+            ),
+            XcircuitePlanningVerificationGate(
+                gateID: "artifact-integrity",
+                required: true,
+                description: "All produced artifacts must verify by identity, availability, and content."
+            ),
+        ]
     }
 
     func pexConstraints(

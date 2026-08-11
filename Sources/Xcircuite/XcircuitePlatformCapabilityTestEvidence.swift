@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import DesignFlowKernel
 
 public struct XcircuitePlatformCapabilityTestEvidence: Codable, Sendable, Hashable {
     public var evidenceID: String
@@ -8,8 +9,8 @@ public struct XcircuitePlatformCapabilityTestEvidence: Codable, Sendable, Hashab
     public var coveredMilestoneIDs: [String]
     public var coveredRequirementKinds: [String]
     public var coveredArtifactKinds: [String]
-    public var resultArtifact: ArtifactReference?
-    public var retainedArtifacts: [ArtifactReference]
+    public var resultArtifact: FlowArtifactBinding?
+    public var retainedArtifacts: [FlowArtifactBinding]
     public var provenance: ExecutionProvenance?
     public var exitStatus: Int32?
 
@@ -21,8 +22,8 @@ public struct XcircuitePlatformCapabilityTestEvidence: Codable, Sendable, Hashab
         coveredMilestoneIDs: [String],
         coveredRequirementKinds: [String],
         coveredArtifactKinds: [String],
-        resultArtifact: ArtifactReference? = nil,
-        retainedArtifacts: [ArtifactReference] = [],
+        resultArtifact: FlowArtifactBinding? = nil,
+        retainedArtifacts: [FlowArtifactBinding] = [],
         provenance: ExecutionProvenance? = nil,
         exitStatus: Int32? = nil
     ) {

@@ -5,16 +5,13 @@ import DesignFlowKernel
 public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
     private let workspaceStore: XcircuiteWorkspaceStore
     private let artifactStore: XcircuitePlanningArtifactStore
-    private let artifactVerifier: LocalArtifactVerifier
 
     public init(
         workspaceStore: XcircuiteWorkspaceStore,
-        artifactStore: XcircuitePlanningArtifactStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
+        artifactStore: XcircuitePlanningArtifactStore
     ) {
         self.workspaceStore = workspaceStore
         self.artifactStore = artifactStore
-        self.artifactVerifier = artifactVerifier
     }
 
     public func importSolverPlan(
@@ -23,7 +20,7 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
     ) async throws -> XcircuiteSymbolicPlannerPlanImportResult {
         try FlowIdentifierValidator().validate(request.runID, kind: .runID)
         let manifest = try await loadRunManifest(runID: request.runID)
-        let problemPath = try await requiredProblemPath(
+        let problemArtifact = try await requiredProblemArtifact(
             explicitPath: request.problemPath,
             artifactID: request.problemArtifactID ?? XcircuitePlanningArtifactStore.problemArtifactID,
             manifest: manifest,
@@ -32,7 +29,7 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
         )
         let problem = try await workspaceStore.readJSON(
             XcircuiteCircuitPlanningProblem.self,
-            from: problemPath
+            from: problemArtifact
         )
         guard problem.runID == request.runID else {
             throw XcircuiteSymbolicPlannerPlanImportError.runMismatch(
@@ -50,7 +47,7 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
         )
         let pddlExport = try await workspaceStore.readJSON(
             XcircuiteSymbolicPlannerPDDLExport.self,
-            from: pddlExportRef.path
+            from: pddlExportRef
         )
         guard pddlExport.runID == request.runID else {
             throw XcircuiteSymbolicPlannerPlanImportError.runMismatch(
@@ -77,7 +74,7 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
             )
         let draft = makeCandidatePlan(
             problem: problem,
-            problemPath: problemPath,
+            problemPath: problemArtifact.path,
             pddlExport: pddlExport,
             solverPlanText: solverPlanText
         )
@@ -205,7 +202,7 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
             : "ready"
         let reviewProjection = XcircuiteCandidatePlanReviewProjection()
 
-        let plan = XcircuiteCandidatePlan(
+        let plan = XcircuitePlanningCandidateDraft(
             planID: planID,
             problemID: problem.problemID,
             runID: problem.runID,
@@ -334,7 +331,7 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
                 artifactID: artifactID
             )
         }
-        let verifiedReference = try verifiedArtifactReference(
+        let verifiedReference = try await verifiedArtifactReference(
             reference,
             field: "solver-plan",
             projectRoot: projectRoot
@@ -349,7 +346,7 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         if let explicitPath {
             return try await verifiedManifestProjectFileReference(
                 path: explicitPath,
@@ -370,20 +367,20 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
                 artifactID: artifactID
             )
         }
-        return try verifiedArtifactReference(
+        return try await verifiedArtifactReference(
             reference,
             field: "pddl-export",
             projectRoot: projectRoot
         )
     }
 
-    private func requiredProblemPath(
+    private func requiredProblemArtifact(
         explicitPath: String?,
         artifactID: String?,
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> String {
+    ) async throws -> FlowArtifactBinding {
         if let explicitPath {
             return try await verifiedManifestProjectFileReference(
                 path: explicitPath,
@@ -393,7 +390,7 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
                 manifest: manifest,
                 runID: runID,
                 projectRoot: projectRoot
-            ).path
+            )
         }
         guard let artifactID else {
             throw XcircuiteSymbolicPlannerPlanImportError.missingProblemReference
@@ -404,11 +401,11 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
                 artifactID: artifactID
             )
         }
-        return try verifiedArtifactReference(
+        return try await verifiedArtifactReference(
             reference,
             field: "planning-problem",
             projectRoot: projectRoot
-        ).path
+        )
     }
 
     private func verifiedProjectFileReference(
@@ -418,14 +415,14 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
         format: ArtifactFormat,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
-        let reference = try await workspaceStore.makeArtifactReference(
+    ) async throws -> FlowArtifactBinding {
+        let reference = try await workspaceStore.makeArtifactBinding(
             forProjectRelativePath: path,
-            artifactID: artifactID,
+            logicalID: artifactID,
             kind: .other,
             format: format
         )
-        return try verifiedArtifactReference(
+        return try await verifiedArtifactReference(
             reference,
             field: field,
             projectRoot: projectRoot
@@ -440,10 +437,10 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
-        let explicitReference = try await workspaceStore.makeArtifactReference(
+    ) async throws -> FlowArtifactBinding {
+        let explicitReference = try await workspaceStore.makeArtifactBinding(
             forProjectRelativePath: path,
-            artifactID: artifactID,
+            logicalID: artifactID,
             kind: .other,
             format: format
         )
@@ -462,12 +459,12 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
             artifactID: artifactID,
             runID: runID
         )
-        return try verifiedArtifactReference(manifestArtifact, field: field, projectRoot: projectRoot)
+        return try await verifiedArtifactReference(manifestArtifact, field: field, projectRoot: projectRoot)
     }
 
     private func validateExplicitReference(
-        _ explicitReference: ArtifactReference,
-        matches manifestReference: ArtifactReference,
+        _ explicitReference: FlowArtifactBinding,
+        matches manifestReference: FlowArtifactBinding,
         field: String,
         artifactID: String,
         runID: String
@@ -518,58 +515,21 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
     }
 
     private func verifiedArtifactReference(
-        _ reference: ArtifactReference,
+        _ reference: FlowArtifactBinding,
         field: String,
         projectRoot: URL
-    ) throws -> ArtifactReference {
-        let integrity = artifactVerifier.verify(reference, relativeTo: projectRoot)
+    ) async throws -> FlowArtifactBinding {
+        let integrity = await workspaceStore.verifyArtifact(reference)
         guard integrity.isVerified else {
-            let issue = integrity.issues.first
             throw XcircuiteSymbolicPlannerPlanImportError.artifactIntegrityFailed(
                 field: field,
                 artifactID: reference.artifactID,
                 path: reference.path,
-                status: verificationStatus(for: issue),
-                message: integrityMessage(for: issue)
+                status: integrity.flowVerificationStatus,
+                message: integrity.diagnosticMessage
             )
         }
         return reference
-    }
-
-    private func verificationStatus(
-        for issue: ArtifactIntegrityIssue?
-    ) -> FlowArtifactVerificationStatus {
-        switch issue?.code {
-        case .missingFile:
-            return .missingArtifact
-        case .byteCountMismatch:
-            return .byteCountMismatch
-        case .digestMismatch:
-            return .sha256Mismatch
-        case .invalidLocation:
-            return .invalidPath
-        case .unsupportedDigestAlgorithm:
-            return .invalidDigest
-        case .notRegularFile, .unreadableFile, .none:
-            return .unreadableArtifact
-        }
-    }
-
-    private func integrityMessage(
-        for issue: ArtifactIntegrityIssue?
-    ) -> String {
-        switch issue?.code {
-        case .byteCountMismatch:
-            return "Artifact byte count does not match the file reference."
-        case .digestMismatch:
-            return "Artifact SHA-256 digest does not match the file reference."
-        case .missingFile:
-            return "Artifact file is missing."
-        case .invalidLocation:
-            return issue?.detail ?? "Artifact path must stay inside the project root."
-        case .unsupportedDigestAlgorithm, .notRegularFile, .unreadableFile, .none:
-            return issue?.detail ?? "Artifact file could not be read for integrity verification."
-        }
     }
 
     private func initialSymbolicState(for problem: XcircuiteCircuitPlanningProblem) -> [String] {
@@ -653,11 +613,11 @@ public struct XcircuiteSymbolicPlannerPlanImporter: Sendable {
     }
 
     public struct CandidatePlanDraft: Sendable, Hashable {
-        public var plan: XcircuiteCandidatePlan
+        public var plan: XcircuitePlanningCandidateDraft
         public var diagnostics: [XcircuiteSymbolicPlannerPlanImportDiagnostic]
 
         public init(
-            plan: XcircuiteCandidatePlan,
+            plan: XcircuitePlanningCandidateDraft,
             diagnostics: [XcircuiteSymbolicPlannerPlanImportDiagnostic]
         ) {
             self.plan = plan

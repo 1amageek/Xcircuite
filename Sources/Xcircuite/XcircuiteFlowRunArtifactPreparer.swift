@@ -23,9 +23,9 @@ public struct XcircuiteFlowRunArtifactPreparer: FlowRunArtifactPreparing, Sendab
     public func prepareArtifacts(
         runID: String,
         workspaceID: FlowWorkspaceID
-    ) async throws -> [ArtifactReference] {
+    ) async throws -> [FlowArtifactBinding] {
         _ = workspaceID
-        var references: [ArtifactReference] = []
+        var references: [FlowArtifactBinding] = []
         if let toolchainProfile {
             references.append(try await toolchainProfileArtifactStore.persistProfile(
                 toolchainProfile,

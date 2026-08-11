@@ -4,14 +4,9 @@ import DesignFlowKernel
 
 struct XcircuiteSymbolicPlannerArtifactReferenceResolver: Sendable {
     private let workspaceStore: XcircuiteWorkspaceStore
-    private let artifactVerifier: LocalArtifactVerifier
 
-    init(
-        workspaceStore: XcircuiteWorkspaceStore,
-        artifactVerifier: LocalArtifactVerifier = LocalArtifactVerifier()
-    ) {
+    init(workspaceStore: XcircuiteWorkspaceStore) {
         self.workspaceStore = workspaceStore
-        self.artifactVerifier = artifactVerifier
     }
 
     func runManifest(runID: String) async throws -> FlowRunManifest {
@@ -25,7 +20,7 @@ struct XcircuiteSymbolicPlannerArtifactReferenceResolver: Sendable {
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let matches = manifest.artifacts.filter { $0.artifactID == artifactID }
         guard !matches.isEmpty else {
             throw XcircuiteSymbolicPlannerSolverError.artifactNotFound(
@@ -40,15 +35,15 @@ struct XcircuiteSymbolicPlannerArtifactReferenceResolver: Sendable {
                 count: matches.count
             )
         }
-        let reference = matches[0]
+        let binding = matches[0]
         try validateArtifactReferenceShape(
-            reference,
+            binding,
             field: field,
             expectedFormat: expectedFormat,
             runID: runID
         )
-        try validateArtifactIntegrity(reference, field: field, projectRoot: projectRoot)
-        return reference
+        try await validateArtifactIntegrity(binding, field: field)
+        return binding
     }
 
     func projectFileReference(
@@ -58,21 +53,21 @@ struct XcircuiteSymbolicPlannerArtifactReferenceResolver: Sendable {
         expectedFormat: ArtifactFormat,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
-        let reference = try await workspaceStore.makeArtifactReference(
+    ) async throws -> FlowArtifactBinding {
+        let binding = try await workspaceStore.makeArtifactBinding(
             forProjectRelativePath: path,
-            artifactID: artifactID,
+            logicalID: artifactID,
             kind: .other,
             format: expectedFormat
         )
         try validateArtifactReferenceShape(
-            reference,
+            binding,
             field: field,
             expectedFormat: expectedFormat,
             runID: runID
         )
-        try validateArtifactIntegrity(reference, field: field, projectRoot: projectRoot)
-        return reference
+        try await validateArtifactIntegrity(binding, field: field)
+        return binding
     }
 
     func projectArtifactReference(
@@ -82,7 +77,7 @@ struct XcircuiteSymbolicPlannerArtifactReferenceResolver: Sendable {
         expectedFormat: ArtifactFormat,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await projectFileReference(
             path: path,
             artifactID: artifactID,
@@ -100,7 +95,7 @@ struct XcircuiteSymbolicPlannerArtifactReferenceResolver: Sendable {
         manifest: FlowRunManifest,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await uniqueManifestArtifact(
             artifactID: artifactID,
             field: field,
@@ -117,77 +112,85 @@ struct XcircuiteSymbolicPlannerArtifactReferenceResolver: Sendable {
         expectedFormat: ArtifactFormat,
         runID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
+        let manifest = try await runManifest(runID: runID)
+        let matches = manifest.artifacts.filter { $0.reference.id == reference.id }
+        guard matches.count == 1, let binding = matches.first else {
+            throw XcircuiteSymbolicPlannerSolverError.artifactIntegrityFailed(
+                field: field,
+                artifactID: reference.id.description,
+                path: reference.id.description,
+                status: .missingArtifact,
+                message: "Embedded content identity must resolve to exactly one run-manifest binding; resolved \(matches.count)."
+            )
+        }
         try validateArtifactReferenceShape(
-            reference,
+            binding,
             field: field,
             expectedFormat: expectedFormat,
             runID: runID
         )
-        let artifactID = reference.artifactID
-        let manifest = try await runManifest(runID: runID)
-        let manifestReference = try await uniqueManifestArtifact(
-            artifactID: artifactID,
-            field: field,
-            expectedFormat: expectedFormat,
-            manifest: manifest,
-            runID: runID,
-            projectRoot: projectRoot
-        )
-        guard manifestReference.path == reference.path else {
-            throw XcircuiteSymbolicPlannerSolverError.artifactReferenceMismatch(
-                field: field,
-                artifactID: artifactID,
-                path: reference.path,
-                manifestPath: manifestReference.path
-            )
-        }
-        guard manifestReference.digest == reference.digest,
-              manifestReference.byteCount == reference.byteCount else {
+        guard binding.reference == reference else {
             throw XcircuiteSymbolicPlannerSolverError.artifactIntegrityFailed(
                 field: field,
-                artifactID: artifactID,
-                path: reference.path,
+                artifactID: binding.logicalID,
+                path: binding.availabilityDescription,
                 status: .sha256Mismatch,
-                message: "Embedded artifact reference digest or byte count does not match the run manifest."
+                message: "Embedded artifact reference does not match the run-manifest content identity."
             )
         }
-        return manifestReference
+        try await validateArtifactIntegrity(binding, field: field)
+        return binding
+    }
+
+    func verifiedBinding(
+        _ binding: FlowArtifactBinding,
+        field: String,
+        expectedFormat: ArtifactFormat,
+        runID: String
+    ) async throws -> FlowArtifactBinding {
+        try validateArtifactReferenceShape(
+            binding,
+            field: field,
+            expectedFormat: expectedFormat,
+            runID: runID
+        )
+        try await validateArtifactIntegrity(binding, field: field)
+        return binding
     }
 
     private func validateArtifactReferenceShape(
-        _ reference: ArtifactReference,
+        _ binding: FlowArtifactBinding,
         field: String,
         expectedFormat: ArtifactFormat,
         runID: String
     ) throws {
-        guard reference.format == expectedFormat else {
+        guard binding.format == expectedFormat else {
             throw XcircuiteSymbolicPlannerSolverError.invalidArtifactReference(
                 field: field,
-                path: reference.path,
-                reason: "expected format \(expectedFormat.rawValue), got \(reference.format.rawValue)"
+                path: binding.availabilityDescription,
+                reason: "expected format \(expectedFormat.rawValue), got \(binding.format.rawValue)"
             )
         }
-        guard reference.kind == .other else {
+        guard binding.kind == .other else {
             throw XcircuiteSymbolicPlannerSolverError.invalidArtifactReference(
                 field: field,
-                path: reference.path,
-                reason: "expected file kind \(ArtifactKind.other.rawValue), got \(reference.kind.rawValue)"
+                path: binding.availabilityDescription,
+                reason: "expected file kind \(ArtifactKind.other.rawValue), got \(binding.kind.rawValue)"
             )
         }
     }
 
     private func validateArtifactIntegrity(
-        _ reference: ArtifactReference,
-        field: String,
-        projectRoot: URL
-    ) throws {
-        let integrity = artifactVerifier.verify(reference, relativeTo: projectRoot)
+        _ binding: FlowArtifactBinding,
+        field: String
+    ) async throws {
+        let integrity = await workspaceStore.verifyArtifact(binding)
         guard integrity.isVerified else {
             throw XcircuiteSymbolicPlannerSolverError.artifactIntegrityFailed(
                 field: field,
-                artifactID: reference.artifactID,
-                path: reference.path,
+                artifactID: binding.logicalID,
+                path: binding.availabilityDescription,
                 status: integrity.flowVerificationStatus,
                 message: integrity.diagnosticMessage
             )

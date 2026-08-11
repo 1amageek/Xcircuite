@@ -72,7 +72,7 @@ public struct ExternalPDKStandardViewProcessProvider: PDKExternalStandardViewRes
         provenance: ExecutionProvenance,
         finding: PDKValidationFinding
     ) throws -> Data {
-        let result = PDKStandardViewInspectionResult(
+        let result = try PDKStandardViewInspectionResult(
             schemaVersion: PDKStandardViewInspectionRequest.currentSchemaVersion,
             runID: request.runID,
             status: .failed,

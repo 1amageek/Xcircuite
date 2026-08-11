@@ -8,14 +8,14 @@ public struct XcircuiteSymbolicPlannerSolverResult: Codable, Sendable, Hashable 
     public var exitCode: Int32?
     public var didTimeout: Bool
     public var didCancel: Bool
-    public var domainArtifact: ArtifactReference
-    public var problemArtifact: ArtifactReference
-    public var pddlExportArtifact: ArtifactReference?
-    public var runArtifact: ArtifactReference
-    public var standardOutputArtifact: ArtifactReference
-    public var standardErrorArtifact: ArtifactReference
-    public var solverPlanArtifact: ArtifactReference?
-    public var planReplayValidationArtifact: ArtifactReference?
+    public var domainArtifact: FlowArtifactBinding
+    public var problemArtifact: FlowArtifactBinding
+    public var pddlExportArtifact: FlowArtifactBinding?
+    public var runArtifact: FlowArtifactBinding
+    public var standardOutputArtifact: FlowArtifactBinding
+    public var standardErrorArtifact: FlowArtifactBinding
+    public var solverPlanArtifact: FlowArtifactBinding?
+    public var planReplayValidationArtifact: FlowArtifactBinding?
     public var solverMetadata: XcircuiteSymbolicPlannerSolverMetadata?
     public var importResult: XcircuiteSymbolicPlannerPlanImportResult?
     public var planReplayValidation: XcircuiteSymbolicPlannerPlanReplayValidation?
@@ -28,14 +28,14 @@ public struct XcircuiteSymbolicPlannerSolverResult: Codable, Sendable, Hashable 
         exitCode: Int32?,
         didTimeout: Bool,
         didCancel: Bool,
-        domainArtifact: ArtifactReference,
-        problemArtifact: ArtifactReference,
-        pddlExportArtifact: ArtifactReference?,
-        runArtifact: ArtifactReference,
-        standardOutputArtifact: ArtifactReference,
-        standardErrorArtifact: ArtifactReference,
-        solverPlanArtifact: ArtifactReference?,
-        planReplayValidationArtifact: ArtifactReference? = nil,
+        domainArtifact: FlowArtifactBinding,
+        problemArtifact: FlowArtifactBinding,
+        pddlExportArtifact: FlowArtifactBinding?,
+        runArtifact: FlowArtifactBinding,
+        standardOutputArtifact: FlowArtifactBinding,
+        standardErrorArtifact: FlowArtifactBinding,
+        solverPlanArtifact: FlowArtifactBinding?,
+        planReplayValidationArtifact: FlowArtifactBinding? = nil,
         solverMetadata: XcircuiteSymbolicPlannerSolverMetadata? = nil,
         importResult: XcircuiteSymbolicPlannerPlanImportResult?,
         planReplayValidation: XcircuiteSymbolicPlannerPlanReplayValidation? = nil,

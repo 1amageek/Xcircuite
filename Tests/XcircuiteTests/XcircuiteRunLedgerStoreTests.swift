@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import DesignFlowKernel
 import CircuiteFoundation
 import Testing
@@ -52,34 +53,41 @@ struct XcircuiteRunLedgerPersistenceTests {
         let root = try makeTemporaryRoot()
         defer { remove(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        let references = try ["z-report.json", "a-report.json"].map {
-            try makeArtifactReference(path: $0, root: root)
+        let bindings = try ["z-report.json", "a-report.json"].map {
+            try makeRetainedArtifactBinding(path: $0, store: store)
         }
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         var ledger = try makeLedger(runID: "run-evidence-order")
-        ledger.artifacts = references
+        ledger.artifacts = bindings
         ledger.runManifest = try FlowRunManifest(
             runID: ledger.runID,
             status: .created,
             actor: ledger.runManifest.actor,
             createdAt: now,
             updatedAt: now,
-            artifacts: references
+            artifacts: bindings
         )
         let provenance = try ExecutionProvenance(
             producer: ProducerIdentity(kind: .engine, identifier: "test-engine", version: "1"),
-            inputs: references,
+            inputs: bindings.map(\.reference),
             startedAt: now,
             completedAt: now
         )
-        ledger.evidence = EvidenceManifest(provenance: provenance, artifacts: references)
+        ledger.evidence = EvidenceManifest(
+            id: EvidenceManifestID(high: 1, low: 1),
+            provenance: provenance,
+            artifacts: bindings.map(\.reference)
+        )
 
         try await store.saveRunLedger(ledger)
         let persisted = try await store.loadRunLedger(runID: ledger.runID)
 
-        #expect(persisted.artifacts.map(\.path) == references.map(\.path).sorted())
-        #expect(persisted.evidence?.artifacts == persisted.artifacts)
-        #expect(persisted.evidence?.provenance.inputs == persisted.artifacts)
+        #expect(persisted.artifacts.map(\.path) == bindings.map(\.path).sorted())
+        #expect(persisted.evidence?.artifacts == persisted.artifacts.map(\.reference))
+        #expect(
+            persisted.evidence?.provenance.inputs
+                == bindings.map(\.reference).sorted(by: artifactReferenceOrder)
+        )
     }
 
     @Test
@@ -87,29 +95,30 @@ struct XcircuiteRunLedgerPersistenceTests {
         let root = try makeTemporaryRoot()
         defer { remove(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        let references = try ["first.json", "unattested.json"].map {
-            try makeArtifactReference(path: $0, root: root)
+        let bindings = try ["first.json", "unattested.json"].map {
+            try makeRetainedArtifactBinding(path: $0, store: store)
         }
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         var ledger = try makeLedger(runID: "run-evidence-mismatch")
-        ledger.artifacts = references
+        ledger.artifacts = bindings
         ledger.runManifest = try FlowRunManifest(
             runID: ledger.runID,
             status: .created,
             actor: ledger.runManifest.actor,
             createdAt: now,
             updatedAt: now,
-            artifacts: references
+            artifacts: bindings
         )
         let provenance = try ExecutionProvenance(
             producer: ProducerIdentity(kind: .engine, identifier: "test-engine", version: "1"),
-            inputs: [references[0]],
+            inputs: [bindings[0].reference],
             startedAt: now,
             completedAt: now
         )
         ledger.evidence = EvidenceManifest(
+            id: EvidenceManifestID(high: 1, low: 2),
             provenance: provenance,
-            artifacts: [references[0]]
+            artifacts: [bindings[0].reference]
         )
 
         await #expect(throws: FlowRunLedgerPersistenceError.invalidEvidenceProjection(
@@ -170,17 +179,19 @@ struct XcircuiteRunLedgerPersistenceTests {
         defer { remove(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let runID = "run-artifact-lineage"
-        let unbound = try makeArtifactReference(path: "retained-result.json", root: root)
+        let unbound = try makeRetainedArtifactBinding(
+            path: "retained-result.json",
+            store: store
+        )
         let originalProducer = try ProducerIdentity(
             kind: .engine,
             identifier: "timing-sta",
             version: "1.0.0"
         )
-        let retained = ArtifactReference(
-            id: unbound.id,
-            locator: unbound.locator,
-            digest: unbound.digest,
-            byteCount: unbound.byteCount,
+        let retained = try FlowArtifactBinding(
+            logicalID: unbound.logicalID,
+            reference: unbound.reference,
+            availability: unbound.availability,
             producer: originalProducer
         )
         var initial = try makeLedger(runID: runID)
@@ -188,11 +199,10 @@ struct XcircuiteRunLedgerPersistenceTests {
         initial.runManifest = try manifest(from: initial.runManifest, artifacts: [retained])
         _ = try await store.saveRunLedger(initial)
 
-        let replacement = ArtifactReference(
-            id: retained.id,
-            locator: retained.locator,
-            digest: retained.digest,
-            byteCount: retained.byteCount,
+        let replacement = try FlowArtifactBinding(
+            logicalID: retained.logicalID,
+            reference: retained.reference,
+            availability: retained.availability,
             producer: try ProducerIdentity(
                 kind: .engine,
                 identifier: "different-engine",
@@ -333,24 +343,29 @@ struct XcircuiteRunLedgerPersistenceTests {
         let workspace = try XcircuiteWorkspaceStore(projectRoot: root)
         let path = ".xcircuite/runs/run-1/report.json"
         try await workspace.writeImmutable(Data("qualified".utf8), to: path)
-        let locator = ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: .output,
-            kind: .report,
-            format: .json
-        )
-        let reference = try LocalArtifactReferencer().reference(
-            locator,
-            relativeTo: workspace.projectRoot
+        let binding = try makeArtifactBinding(
+            logicalID: "retained-report",
+            path: path,
+            content: Data("qualified".utf8),
+            rootID: workspace.artifactRootID,
+            descriptor: ArtifactDescriptor(
+                role: .output,
+                kind: .report,
+                format: .json
+            )
         )
         var ledger = try makeLedger(runID: "run-1")
-        ledger.artifacts = [reference]
+        ledger.artifacts = [binding]
+        ledger.runManifest = try manifest(
+            from: ledger.runManifest,
+            artifacts: [binding]
+        )
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         try await store.saveRunLedger(ledger)
 
         try await workspace.write(Data("tampered".utf8), to: path)
         let reviewLedger = try await store.loadRunLedgerForReview(runID: "run-1")
-        #expect(reviewLedger.artifacts == [reference])
+        #expect(reviewLedger.artifacts == [binding])
         do {
             _ = try await store.loadAttestedRunLedger(runID: "run-1")
             Issue.record("Expected retained artifact integrity failure.")
@@ -453,17 +468,19 @@ struct XcircuiteRunLedgerPersistenceTests {
         let artifactPath = ".xcircuite/runs/run-artifacts/report.json"
         let artifactData = Data("retained".utf8)
         try artifactData.write(to: root.appending(path: artifactPath), options: .atomic)
-        let reference = try LocalArtifactReferencer().reference(
-            ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: artifactPath),
+        let binding = try makeArtifactBinding(
+            logicalID: "retained-report",
+            path: artifactPath,
+            content: artifactData,
+            rootID: store.artifactRootID,
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .report,
                 format: .json
-            ),
-            relativeTo: root
+            )
         )
         var corrupted = try await store.loadRunLedger(runID: "run-artifacts")
-        corrupted.artifacts = [reference]
+        corrupted.artifacts = [binding]
         try writeRawLedger(corrupted, root: root)
 
         do {
@@ -485,28 +502,36 @@ struct XcircuiteRunLedgerPersistenceTests {
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         try await store.saveRunLedger(try makeLedger(runID: "run-action"))
         let content = Data("retained review".utf8)
-        let reference = try makeActionArtifactReference(
+        let binding = try makeActionArtifactBinding(
             runID: "run-action",
             name: "review/retained.json",
-            content: content
+            content: content,
+            rootID: store.artifactRootID
         )
         let action = makeAction(
             actionID: "retain-review",
             runID: "run-action",
-            output: reference
+            output: binding.reference
         )
 
-        let updated = try await store.appendActionArtifact(
+        let updated = try await appendActionArtifact(
             content: content,
-            reference: reference,
-            action: action
+            binding: binding,
+            action: action,
+            using: store
         )
 
         #expect(updated.actions == [action])
-        #expect(updated.artifacts.isEmpty)
-        #expect(updated.runManifest.artifacts.isEmpty)
+        #expect(updated.artifacts == [binding])
+        #expect(updated.runManifest.artifacts == [binding])
+        #expect(try binding.requireLocalRootID() == store.artifactRootID)
+        #expect(
+            try binding.requireLocalRelativePath().stringValue
+                == ".xcircuite/runs/run-action/review/retained.json"
+        )
+        #expect(updated.evidence == nil)
         #expect(updated.runManifest.revision == 1)
-        #expect(try await store.loadArtifactContent(for: reference) == content)
+        #expect(try await store.loadArtifactContent(for: binding) == content)
         #expect(
             try await store.read(from: ".xcircuite/runs/run-action/actions.jsonl")
                 == sortedEncoder().encode(action) + Data([0x0A])
@@ -531,15 +556,17 @@ struct XcircuiteRunLedgerPersistenceTests {
 
         let beforeContent = Data("before".utf8)
         let afterContent = Data("after".utf8)
-        let beforeReference = try makeActionArtifactReference(
+        let beforeBinding = try makeActionArtifactBinding(
             runID: runID,
             name: "review/edit/before.json",
-            content: beforeContent
+            content: beforeContent,
+            rootID: store.artifactRootID
         )
-        let afterReference = try makeActionArtifactReference(
+        let afterBinding = try makeActionArtifactBinding(
             runID: runID,
             name: "review/edit/after.json",
-            content: afterContent
+            content: afterContent,
+            rootID: store.artifactRootID
         )
         let action = FlowRunActionRecord(
             actionID: "apply-edit",
@@ -547,18 +574,18 @@ struct XcircuiteRunLedgerPersistenceTests {
             actor: FlowRunActor(kind: .human, identifier: "reviewer"),
             actionKind: "review.applyEdit",
             status: .succeeded,
-            outputs: [beforeReference, afterReference],
+            outputs: [beforeBinding.reference, afterBinding.reference],
             createdAt: Date(timeIntervalSince1970: 1_700_000_001)
         )
 
         let updated = try await store.appendActionArtifacts(
             [
                 XcircuitePreparedArtifact(
-                    reference: beforeReference,
+                    binding: beforeBinding,
                     content: beforeContent
                 ),
                 XcircuitePreparedArtifact(
-                    reference: afterReference,
+                    binding: afterBinding,
                     content: afterContent
                 ),
             ],
@@ -569,10 +596,104 @@ struct XcircuiteRunLedgerPersistenceTests {
         )
 
         #expect(updated.actions == [action])
-        #expect(updated.artifacts.isEmpty)
+        #expect(Set(updated.artifacts) == Set([beforeBinding, afterBinding]))
+        #expect(Set(updated.runManifest.artifacts) == Set([beforeBinding, afterBinding]))
         #expect(try Data(contentsOf: root.appending(path: designPath)) == updatedDesign)
-        #expect(try await store.loadArtifactContent(for: beforeReference) == beforeContent)
-        #expect(try await store.loadArtifactContent(for: afterReference) == afterContent)
+        #expect(try await store.loadArtifactContent(for: beforeBinding) == beforeContent)
+        #expect(try await store.loadArtifactContent(for: afterBinding) == afterContent)
+    }
+
+    @Test
+    func capturedInputRetentionRejectsArtifactMissingFromActionInputs() async throws {
+        let root = try makeTemporaryRoot()
+        defer { remove(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let runID = "run-captured-input-membership"
+        try await store.saveRunLedger(try makeLedger(runID: runID))
+        let content = Data("external lineage input".utf8)
+        let path = ".xcircuite/runs/\(runID)/lineage/inputs/source.artifact"
+        let binding = try makeArtifactBinding(
+            logicalID: "external-lineage-input",
+            path: path,
+            content: content,
+            rootID: store.artifactRootID,
+            descriptor: ArtifactDescriptor(
+                role: .input,
+                kind: .report,
+                format: .json
+            )
+        )
+        let action = FlowRunActionRecord(
+            actionID: "capture-external-input",
+            runID: runID,
+            actor: FlowRunActor(kind: .system, identifier: "test"),
+            actionKind: "agentLoop.captureExternalInputs",
+            status: .succeeded,
+            outputs: [binding.reference],
+            createdAt: Date(timeIntervalSince1970: 1_700_000_001)
+        )
+
+        await #expect(throws: FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
+            runID: runID,
+            path: path
+        )) {
+            _ = try await store.appendActionArtifacts(
+                [XcircuitePreparedArtifact(binding: binding, content: content)],
+                action: action,
+                retentionRole: .capturedInputs
+            )
+        }
+
+        let unchanged = try await store.loadRunLedger(runID: runID)
+        #expect(unchanged.actions.isEmpty)
+        #expect(unchanged.artifacts.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: path).path()))
+    }
+
+    @Test
+    func producedOutputRetentionRejectsInputRoleArtifact() async throws {
+        let root = try makeTemporaryRoot()
+        defer { remove(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let runID = "run-produced-output-role"
+        try await store.saveRunLedger(try makeLedger(runID: runID))
+        let content = Data("must remain an input".utf8)
+        let path = ".xcircuite/runs/\(runID)/actions/input.json"
+        let binding = try makeArtifactBinding(
+            logicalID: "input-role-artifact",
+            path: path,
+            content: content,
+            rootID: store.artifactRootID,
+            descriptor: ArtifactDescriptor(
+                role: .input,
+                kind: .report,
+                format: .json
+            )
+        )
+        let action = FlowRunActionRecord(
+            actionID: "produce-input-role-artifact",
+            runID: runID,
+            actor: FlowRunActor(kind: .system, identifier: "test"),
+            actionKind: "test.produce",
+            status: .succeeded,
+            outputs: [binding.reference],
+            createdAt: Date(timeIntervalSince1970: 1_700_000_001)
+        )
+
+        await #expect(throws: FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
+            runID: runID,
+            path: path
+        )) {
+            _ = try await store.appendActionArtifacts(
+                [XcircuitePreparedArtifact(binding: binding, content: content)],
+                action: action
+            )
+        }
+
+        let unchanged = try await store.loadRunLedger(runID: runID)
+        #expect(unchanged.actions.isEmpty)
+        #expect(unchanged.artifacts.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: path).path()))
     }
 
     @Test
@@ -582,51 +703,56 @@ struct XcircuiteRunLedgerPersistenceTests {
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         try await store.saveRunLedger(try makeLedger(runID: "run-duplicate"))
         let content = Data("first".utf8)
-        let reference = try makeActionArtifactReference(
+        let binding = try makeActionArtifactBinding(
             runID: "run-duplicate",
             name: "review/decision.json",
-            content: content
+            content: content,
+            rootID: store.artifactRootID
         )
         let action = makeAction(
             actionID: "decision-1",
             runID: "run-duplicate",
-            output: reference
+            output: binding.reference
         )
-        let first = try await store.appendActionArtifact(
+        let first = try await appendActionArtifact(
             content: content,
-            reference: reference,
-            action: action
+            binding: binding,
+            action: action,
+            using: store
         )
-        let repeated = try await store.appendActionArtifact(
+        let repeated = try await appendActionArtifact(
             content: content,
-            reference: reference,
-            action: action
+            binding: binding,
+            action: action,
+            using: store
         )
         #expect(repeated == first)
 
         let conflictingContent = Data("second".utf8)
-        let conflictingReference = try makeActionArtifactReference(
+        let conflictingBinding = try makeActionArtifactBinding(
             runID: "run-duplicate",
             name: "review/second-decision.json",
-            content: conflictingContent
+            content: conflictingContent,
+            rootID: store.artifactRootID
         )
         let conflictingAction = makeAction(
             actionID: action.actionID,
             runID: "run-duplicate",
-            output: conflictingReference
+            output: conflictingBinding.reference
         )
         await #expect(throws: FlowRunLedgerPersistenceError.duplicateActionID(
             runID: "run-duplicate",
             actionID: action.actionID
         )) {
-            _ = try await store.appendActionArtifact(
+            _ = try await appendActionArtifact(
                 content: conflictingContent,
-                reference: conflictingReference,
-                action: conflictingAction
+                binding: conflictingBinding,
+                action: conflictingAction,
+                using: store
             )
         }
         #expect(!FileManager.default.fileExists(
-            atPath: root.appending(path: conflictingReference.path).path(percentEncoded: false)
+            atPath: root.appending(path: conflictingBinding.path).path(percentEncoded: false)
         ))
     }
 
@@ -637,19 +763,21 @@ struct XcircuiteRunLedgerPersistenceTests {
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         try await store.saveRunLedger(try makeLedger(runID: "run-action-ledger-mutation"))
         let content = Data("trusted action".utf8)
-        let reference = try makeActionArtifactReference(
+        let binding = try makeActionArtifactBinding(
             runID: "run-action-ledger-mutation",
             name: "review/action.json",
-            content: content
-        )
-        _ = try await store.appendActionArtifact(
             content: content,
-            reference: reference,
+            rootID: store.artifactRootID
+        )
+        _ = try await appendActionArtifact(
+            content: content,
+            binding: binding,
             action: makeAction(
                 actionID: "trusted-action",
                 runID: "run-action-ledger-mutation",
-                output: reference
-            )
+                output: binding.reference
+            ),
+            using: store
         )
 
         var proposed = try await store.loadRunLedger(runID: "run-action-ledger-mutation")
@@ -660,7 +788,7 @@ struct XcircuiteRunLedgerPersistenceTests {
                 actor: FlowRunActor(kind: .system, identifier: "test"),
                 actionKind: "review.mutated",
                 status: .succeeded,
-                outputs: [reference],
+                outputs: [binding.reference],
                 createdAt: Date(timeIntervalSince1970: 1_700_000_001)
             ),
         ]
@@ -693,27 +821,24 @@ struct XcircuiteRunLedgerPersistenceTests {
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let runID = "run-unretained-action-output"
         let missingContent = Data("missing".utf8)
-        let missingReference = try makeActionArtifactReference(
+        let missingBinding = try makeActionArtifactBinding(
             runID: runID,
             name: "review/missing.json",
-            content: missingContent
+            content: missingContent,
+            rootID: store.artifactRootID
         )
         var poisoned = try makeLedger(runID: runID)
         poisoned.actions = [makeAction(
             actionID: "bind-missing-output",
             runID: runID,
-            output: missingReference
+            output: missingBinding.reference
         )]
 
-        do {
+        await #expect(throws: FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
+            runID: runID,
+            path: missingBinding.reference.id.description
+        )) {
             _ = try await store.saveRunLedger(poisoned)
-            Issue.record("Expected an unretained action output to fail before ledger persistence.")
-        } catch let error as FlowRunLedgerPersistenceError {
-            guard case .artifactIntegrityFailure(let path, _) = error else {
-                Issue.record("Expected artifactIntegrityFailure, got \(error).")
-                return
-            }
-            #expect(path == missingReference.path)
         }
 
         await #expect(throws: FlowRunLedgerPersistenceError.resumeTargetNotFound(runID: runID)) {
@@ -727,7 +852,7 @@ struct XcircuiteRunLedgerPersistenceTests {
         defer { remove(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let inputs = try ["plan.json", "verification.json"].map {
-            try makeArtifactReference(path: $0, root: root)
+            try makeRetainedArtifactBinding(path: $0, store: store)
         }
         var initial = try makeLedger(runID: "run-approval")
         initial.artifacts = inputs
@@ -745,9 +870,10 @@ struct XcircuiteRunLedgerPersistenceTests {
             evidence: FlowApprovalEvidenceBinding(plan: inputs[0], stageResult: inputs[1])
         )
         let invalidContent = Data("not the encoded approval".utf8)
-        let reference = try makeApprovalArtifactReference(
+        let approvalBinding = try makeApprovalArtifactBinding(
             approval: approval,
-            content: invalidContent
+            content: invalidContent,
+            rootID: store.artifactRootID
         )
         let action = FlowRunActionRecord(
             actionID: "approve-risk",
@@ -756,20 +882,21 @@ struct XcircuiteRunLedgerPersistenceTests {
             actor: FlowRunActor(kind: .human, identifier: "reviewer"),
             actionKind: "review.approve",
             status: .succeeded,
-            inputs: inputs,
-            outputs: [reference],
+            inputs: inputs.map(\.reference),
+            outputs: [approvalBinding.reference],
             createdAt: approval.createdAt
         )
 
         await #expect(throws: FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
             runID: approval.runID,
-            path: reference.path
+            path: approvalBinding.path
         )) {
-            _ = try await store.appendApprovalArtifact(
+            _ = try await appendApprovalArtifact(
                 content: invalidContent,
-                reference: reference,
+                binding: approvalBinding,
                 approval: approval,
-                action: action
+                action: action,
+                using: store
             )
         }
 
@@ -778,8 +905,123 @@ struct XcircuiteRunLedgerPersistenceTests {
         #expect(unchanged.actions.isEmpty)
         #expect(unchanged.approvals.isEmpty)
         #expect(!FileManager.default.fileExists(
-            atPath: root.appending(path: reference.path).path(percentEncoded: false)
+            atPath: root.appending(path: approvalBinding.path).path(percentEncoded: false)
         ))
+    }
+
+    @Test
+    func terminalApprovalAppendRefreshesEvidenceWithoutReopeningLifecycle() async throws {
+        let root = try makeTemporaryRoot()
+        defer { remove(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let runID = "run-terminal-approval"
+        let retainedInputs = try ["plan.json", "verification.json"].map {
+            try makeRetainedArtifactBinding(path: $0, store: store)
+        }
+        let completedAt = Date(timeIntervalSince1970: 1_700_000_010)
+        let terminal = try await finalizeSuccessfulRun(
+            runID: runID,
+            retainedArtifacts: retainedInputs,
+            completedAt: completedAt,
+            store: store
+        )
+        let approval = FlowApprovalRecord(
+            runID: runID,
+            stageID: "candidate-promotion-review",
+            verdict: .approved,
+            reviewer: "reviewer",
+            createdAt: completedAt.addingTimeInterval(1),
+            evidence: FlowApprovalEvidenceBinding(
+                plan: retainedInputs[0],
+                stageResult: retainedInputs[1]
+            )
+        )
+        let encoder = sortedEncoder()
+        let content = try encoder.encode(approval)
+        let binding = try makeApprovalArtifactBinding(
+            approval: approval,
+            content: content,
+            rootID: store.artifactRootID
+        )
+        let action = FlowRunActionRecord(
+            actionID: "approve-terminal-candidate",
+            runID: runID,
+            stageID: approval.stageID,
+            actor: FlowRunActor(kind: .human, identifier: approval.reviewer),
+            actionKind: FlowRunReviewDecisionKind.approval.rawValue,
+            status: .succeeded,
+            inputs: retainedInputs.map(\.reference),
+            outputs: [binding.reference],
+            createdAt: approval.createdAt
+        )
+
+        let updated = try await appendApprovalArtifact(
+            content: content,
+            binding: binding,
+            approval: approval,
+            action: action,
+            using: store
+        )
+
+        #expect(updated.runManifest.status == .succeeded)
+        #expect(updated.runManifest.revision == terminal.runManifest.revision + 1)
+        #expect(updated.runManifest.startedAt == terminal.runManifest.startedAt)
+        #expect(updated.runManifest.finishedAt == terminal.runManifest.finishedAt)
+        #expect(updated.approvals == [approval])
+        #expect(updated.actions == [action])
+        #expect(Set(updated.artifacts) == Set(retainedInputs + [binding]))
+        #expect(updated.evidence?.artifacts == updated.artifacts.map(\.reference))
+        #expect(updated.evidence?.id != terminal.evidence?.id)
+        #expect(try await store.loadAttestedRunLedger(runID: runID) == updated)
+    }
+
+    @Test
+    func terminalBatchActionAppendRefreshesEvidenceWithoutReopeningLifecycle() async throws {
+        let root = try makeTemporaryRoot()
+        defer { remove(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let runID = "run-terminal-action-batch"
+        let retainedInputs = try ["terminal-input.json"].map {
+            try makeRetainedArtifactBinding(path: $0, store: store)
+        }
+        let terminal = try await finalizeSuccessfulRun(
+            runID: runID,
+            retainedArtifacts: retainedInputs,
+            completedAt: Date(timeIntervalSince1970: 1_700_000_010),
+            store: store
+        )
+        let content = Data("terminal review summary".utf8)
+        let binding = try makeActionArtifactBinding(
+            runID: runID,
+            name: "review/terminal-summary.json",
+            content: content,
+            rootID: store.artifactRootID
+        )
+        let action = FlowRunActionRecord(
+            actionID: "retain-terminal-review-summary",
+            runID: runID,
+            actor: FlowRunActor(kind: .human, identifier: "reviewer"),
+            actionKind: "review.retainSummary",
+            status: .succeeded,
+            inputs: retainedInputs.map(\.reference),
+            outputs: [binding.reference],
+            createdAt: Date(timeIntervalSince1970: 1_700_000_011)
+        )
+
+        let updated = try await store.appendActionArtifacts(
+            [XcircuitePreparedArtifact(binding: binding, content: content)],
+            action: action
+        )
+
+        #expect(updated.runManifest.status == .succeeded)
+        #expect(updated.runManifest.revision == terminal.runManifest.revision + 1)
+        #expect(updated.runManifest.startedAt == terminal.runManifest.startedAt)
+        #expect(updated.runManifest.finishedAt == terminal.runManifest.finishedAt)
+        #expect(updated.actions == [action])
+        #expect(Set(updated.artifacts) == Set(retainedInputs + [binding]))
+        #expect(updated.evidence?.artifacts == updated.artifacts.map(\.reference))
+        #expect(updated.evidence?.id != terminal.evidence?.id)
+        #expect(try await store.loadAttestedRunLedger(runID: runID) == updated)
     }
 
     @Test
@@ -793,29 +1035,32 @@ struct XcircuiteRunLedgerPersistenceTests {
             transactionFault: .afterOperation(0)
         )
         let content = Data("recoverable action".utf8)
-        let reference = try makeActionArtifactReference(
+        let binding = try makeActionArtifactBinding(
             runID: "run-recover-action",
             name: "review/recoverable.json",
-            content: content
+            content: content,
+            rootID: store.artifactRootID
         )
         let action = makeAction(
             actionID: "recover-action",
             runID: "run-recover-action",
-            output: reference
+            output: binding.reference
         )
 
         await #expect(throws: XcircuiteWorkspaceTransactionError.injectedFailure(.afterOperation(0))) {
-            _ = try await interruptedStore.appendActionArtifact(
+            _ = try await appendActionArtifact(
                 content: content,
-                reference: reference,
-                action: action
+                binding: binding,
+                action: action,
+                using: interruptedStore
             )
         }
 
         let recovered = try await store.loadRunLedger(runID: "run-recover-action")
         #expect(recovered.actions == [action])
         #expect(recovered.runManifest.revision == 1)
-        #expect(try await store.loadArtifactContent(for: reference) == content)
+        #expect(recovered.artifacts == [binding])
+        #expect(try await store.loadArtifactContent(for: binding) == content)
         #expect(try await store.read(from: ".xcircuite/runs/run-recover-action/actions.jsonl").isEmpty == false)
     }
 
@@ -826,40 +1071,44 @@ struct XcircuiteRunLedgerPersistenceTests {
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         try await store.saveRunLedger(try makeLedger(runID: "run-action-tamper"))
         let firstContent = Data("trusted".utf8)
-        let firstReference = try makeActionArtifactReference(
+        let firstBinding = try makeActionArtifactBinding(
             runID: "run-action-tamper",
             name: "review/first.json",
-            content: firstContent
-        )
-        _ = try await store.appendActionArtifact(
             content: firstContent,
-            reference: firstReference,
+            rootID: store.artifactRootID
+        )
+        _ = try await appendActionArtifact(
+            content: firstContent,
+            binding: firstBinding,
             action: makeAction(
                 actionID: "first-action",
                 runID: "run-action-tamper",
-                output: firstReference
-            )
+                output: firstBinding.reference
+            ),
+            using: store
         )
         try Data("tampered".utf8).write(
-            to: root.appending(path: firstReference.path),
+            to: root.appending(path: firstBinding.path),
             options: .atomic
         )
         let secondContent = Data("must not commit".utf8)
-        let secondReference = try makeActionArtifactReference(
+        let secondBinding = try makeActionArtifactBinding(
             runID: "run-action-tamper",
             name: "review/second.json",
-            content: secondContent
+            content: secondContent,
+            rootID: store.artifactRootID
         )
 
         do {
-            _ = try await store.appendActionArtifact(
+            _ = try await appendActionArtifact(
                 content: secondContent,
-                reference: secondReference,
+                binding: secondBinding,
                 action: makeAction(
                     actionID: "second-action",
                     runID: "run-action-tamper",
-                    output: secondReference
-                )
+                    output: secondBinding.reference
+                ),
+                using: store
             )
             Issue.record("Expected retained action artifact integrity failure.")
         } catch let error as FlowRunLedgerPersistenceError {
@@ -867,10 +1116,10 @@ struct XcircuiteRunLedgerPersistenceTests {
                 Issue.record("Unexpected persistence error: \(error.localizedDescription)")
                 return
             }
-            #expect(path == firstReference.path)
+            #expect(path == firstBinding.path)
         }
         #expect(!FileManager.default.fileExists(
-            atPath: root.appending(path: secondReference.path).path(percentEncoded: false)
+            atPath: root.appending(path: secondBinding.path).path(percentEncoded: false)
         ))
     }
 
@@ -1041,55 +1290,132 @@ struct XcircuiteRunLedgerPersistenceTests {
         )
     }
 
-    private func makeArtifactReference(path: String, root: URL) throws -> ArtifactReference {
+    private func makeRetainedArtifactBinding(
+        path: String,
+        store: XcircuiteWorkspaceStore
+    ) throws -> FlowArtifactBinding {
         let data = Data(path.utf8)
-        try data.write(to: root.appending(path: path), options: .atomic)
-        return try LocalArtifactReferencer().reference(
-            ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
+        let destination = store.projectRoot.appending(path: path)
+        try FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try data.write(to: destination, options: .atomic)
+        return try makeArtifactBinding(
+            logicalID: path.replacingOccurrences(of: "/", with: "-"),
+            path: path,
+            content: data,
+            rootID: store.artifactRootID,
+            descriptor: ArtifactDescriptor(
                 role: .input,
                 kind: .report,
                 format: .json
-            ),
-            relativeTo: root
+            )
         )
     }
 
-    private func makeActionArtifactReference(
+    private func makeActionArtifactBinding(
         runID: String,
         name: String,
-        content: Data
-    ) throws -> ArtifactReference {
+        content: Data,
+        rootID: ArtifactRootID
+    ) throws -> FlowArtifactBinding {
         let path = ".xcircuite/runs/\(runID)/\(name)"
-        return ArtifactReference(
-            id: try ArtifactID(rawValue: name.replacingOccurrences(of: "/", with: "-")),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
+        return try makeArtifactBinding(
+            logicalID: name.replacingOccurrences(of: "/", with: "-"),
+            path: path,
+            content: content,
+            rootID: rootID,
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .report,
                 format: .json
-            ),
-            digest: try SHA256ContentDigester().digest(data: content, using: .sha256),
-            byteCount: UInt64(content.count)
+            )
         )
     }
 
-    private func makeApprovalArtifactReference(
+    private func makeApprovalArtifactBinding(
         approval: FlowApprovalRecord,
-        content: Data
-    ) throws -> ArtifactReference {
-        ArtifactReference(
-            id: try ArtifactID(rawValue: "approval-\(approval.stageID)"),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: ".xcircuite/runs/\(approval.runID)/approvals/\(approval.stageID).json"
-                ),
+        content: Data,
+        rootID: ArtifactRootID
+    ) throws -> FlowArtifactBinding {
+        try makeArtifactBinding(
+            logicalID: "approval-\(approval.stageID)",
+            path: ".xcircuite/runs/\(approval.runID)/approvals/\(approval.stageID).json",
+            content: content,
+            rootID: rootID,
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .report,
                 format: .json
+            )
+        )
+    }
+
+    private func makeArtifactBinding(
+        logicalID: String,
+        path: String,
+        content: Data,
+        rootID: ArtifactRootID,
+        descriptor: ArtifactDescriptor,
+        producer: ProducerIdentity? = nil
+    ) throws -> FlowArtifactBinding {
+        let digestHex = SHA256.hash(data: content)
+            .map { String(format: "%02x", $0) }
+            .joined()
+        let reference = try ArtifactReference(
+            digest: ContentDigest(
+                algorithm: .sha256,
+                hexadecimalValue: digestHex
             ),
-            digest: try SHA256ContentDigester().digest(data: content, using: .sha256),
-            byteCount: UInt64(content.count)
+            byteCount: UInt64(content.count),
+            descriptor: descriptor
+        )
+        return try FlowArtifactBinding(
+            logicalID: logicalID,
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: rootID,
+                relativePath: ArtifactRelativePath(
+                    segments: path.split(separator: "/").map(String.init)
+                )
+            ),
+            producer: producer
+        )
+    }
+
+    private func appendActionArtifact(
+        content: Data,
+        binding: FlowArtifactBinding,
+        action: FlowRunActionRecord,
+        using store: XcircuiteWorkspaceStore
+    ) async throws -> FlowRunLedger {
+        try await store.appendActionArtifact(
+            content: content,
+            logicalID: binding.logicalID,
+            relativePath: binding.requireLocalRelativePath(),
+            descriptor: binding.descriptor,
+            producer: binding.producer,
+            action: action
+        )
+    }
+
+    private func appendApprovalArtifact(
+        content: Data,
+        binding: FlowArtifactBinding,
+        approval: FlowApprovalRecord,
+        action: FlowRunActionRecord,
+        using store: XcircuiteWorkspaceStore
+    ) async throws -> FlowRunLedger {
+        try await store.appendApprovalArtifact(
+            content: content,
+            logicalID: binding.logicalID,
+            relativePath: binding.requireLocalRelativePath(),
+            descriptor: binding.descriptor,
+            producer: binding.producer,
+            approval: approval,
+            action: action
         )
     }
 
@@ -1109,9 +1435,65 @@ struct XcircuiteRunLedgerPersistenceTests {
         )
     }
 
+    private func finalizeSuccessfulRun(
+        runID: String,
+        retainedArtifacts: [FlowArtifactBinding],
+        completedAt: Date,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> FlowRunLedger {
+        var initial = try makeLedger(runID: runID)
+        initial.artifacts = retainedArtifacts
+        initial.runManifest = try manifest(
+            from: initial.runManifest,
+            artifacts: retainedArtifacts
+        )
+        try await store.saveRunLedger(initial)
+        let coordinator = FlowRunLedgerCoordinator(persistence: store)
+        _ = try await coordinator.transition(
+            runID: runID,
+            to: .running,
+            at: completedAt.addingTimeInterval(-2)
+        )
+        return try await coordinator.finalize(
+            runID: runID,
+            status: .succeeded,
+            stages: [
+                FlowStageResult(
+                    stageID: "verification",
+                    status: .succeeded
+                ),
+            ],
+            toolchain: FlowToolchainManifest(
+                runID: runID,
+                stages: [
+                    FlowToolchainStageRecord(
+                        stageID: "verification",
+                        executorToolID: "test-verifier"
+                    ),
+                ]
+            ),
+            evidence: EvidenceManifest(
+                id: EvidenceManifestID(high: 1, low: 3),
+                provenance: try ExecutionProvenance(
+                    producer: ProducerIdentity(
+                        kind: .engine,
+                        identifier: "test-verifier",
+                        version: "1"
+                    ),
+                    inputs: retainedArtifacts.map(\.reference),
+                    startedAt: completedAt.addingTimeInterval(-1),
+                    completedAt: completedAt
+                ),
+                artifacts: retainedArtifacts.map(\.reference)
+            ),
+            artifacts: retainedArtifacts,
+            at: completedAt
+        )
+    }
+
     private func manifest(
         from manifest: FlowRunManifest,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         revision: Int? = nil
     ) throws -> FlowRunManifest {
         try FlowRunManifest(
@@ -1137,6 +1519,22 @@ struct XcircuiteRunLedgerPersistenceTests {
             runStatus: .running,
             message: "writer-\(sequence)"
         )
+    }
+
+    private func artifactReferenceOrder(
+        _ lhs: ArtifactReference,
+        _ rhs: ArtifactReference
+    ) -> Bool {
+        if lhs.id.description != rhs.id.description {
+            return lhs.id.description < rhs.id.description
+        }
+        if lhs.descriptor.role.rawValue != rhs.descriptor.role.rawValue {
+            return lhs.descriptor.role.rawValue < rhs.descriptor.role.rawValue
+        }
+        if lhs.descriptor.kind.rawValue != rhs.descriptor.kind.rawValue {
+            return lhs.descriptor.kind.rawValue < rhs.descriptor.kind.rawValue
+        }
+        return lhs.descriptor.format.rawValue < rhs.descriptor.format.rawValue
     }
 
     private func writeRawLedger(_ ledger: FlowRunLedger, root: URL) throws {

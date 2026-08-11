@@ -6,9 +6,9 @@ public struct XcircuiteSymbolicPlannerSolverFamilyBatchCandidateResult: Codable,
     public var candidateID: String
     public var toolID: String
     public var validationStatus: String
-    public var validationArtifact: ArtifactReference
-    public var solverPlanArtifact: ArtifactReference?
-    public var nativeCertificateArtifact: ArtifactReference?
+    public var validationArtifact: FlowArtifactBinding
+    public var solverPlanArtifact: FlowArtifactBinding?
+    public var nativeCertificateArtifact: FlowArtifactBinding?
     public var diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
 
     public init(
@@ -16,9 +16,9 @@ public struct XcircuiteSymbolicPlannerSolverFamilyBatchCandidateResult: Codable,
         candidateID: String,
         toolID: String,
         validationStatus: String,
-        validationArtifact: ArtifactReference,
-        solverPlanArtifact: ArtifactReference?,
-        nativeCertificateArtifact: ArtifactReference? = nil,
+        validationArtifact: FlowArtifactBinding,
+        solverPlanArtifact: FlowArtifactBinding?,
+        nativeCertificateArtifact: FlowArtifactBinding? = nil,
         diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic] = []
     ) {
         self.candidateIndex = candidateIndex

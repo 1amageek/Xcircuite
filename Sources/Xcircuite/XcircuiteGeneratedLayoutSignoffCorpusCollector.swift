@@ -392,8 +392,8 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCollector: Sendable {
     private func makeReport(
         request: XcircuiteGeneratedLayoutSignoffCorpusRequest,
         caseResults: [XcircuiteGeneratedLayoutSignoffCorpusReport.CaseResult],
-        suiteSpecArtifact: ArtifactReference?,
-        reportArtifact: ArtifactReference?
+        suiteSpecArtifact: FlowArtifactBinding?,
+        reportArtifact: FlowArtifactBinding?
     ) -> XcircuiteGeneratedLayoutSignoffCorpusReport {
         let coveredTags = Array(Set(caseResults.flatMap(\.coverageTags))).sorted()
         let missingTags = request.requiredCoverageTags
@@ -436,7 +436,7 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCollector: Sendable {
 
     private func generatedLayoutSourceArtifacts(
         from ledger: FlowRunLedger
-    ) -> [ArtifactReference] {
+    ) -> [FlowArtifactBinding] {
         ledger.artifacts
             .filter { artifact in
                 artifact.artifactID == "layout-command-result"
@@ -451,7 +451,7 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCollector: Sendable {
 
     private func generatedLayoutSignoffArtifacts(
         from ledger: FlowRunLedger
-    ) -> [ArtifactReference] {
+    ) -> [FlowArtifactBinding] {
         ledger.artifacts
             .filter { artifact in
                 artifact.artifactID == "drc-summary"
@@ -509,11 +509,11 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCollector: Sendable {
     ) throws -> XcircuiteGeneratedLayoutSignoffCorpusReport.ArtifactSnapshot {
         try XcircuiteGeneratedLayoutSignoffCorpusReport.ArtifactSnapshot(
             role: artifact.purpose.rawValue,
-            artifactID: artifact.reference.id.rawValue,
+            artifactID: artifact.binding.logicalID,
             stageID: artifact.stageID,
-            path: artifact.reference.locator.location.value,
-            kind: artifact.reference.locator.kind.rawValue,
-            format: artifact.reference.locator.format.rawValue,
+            path: artifact.binding.availabilityDescription,
+            kind: artifact.binding.kind.rawValue,
+            format: artifact.binding.format.rawValue,
             sha256: artifact.reference.digest.hexadecimalValue,
             byteCount: Int64(exactly: artifact.reference.byteCount),
             integrityStatus: artifact.integrity?.status.rawValue,

@@ -314,7 +314,7 @@ extension XcircuiteFlowCLICommand {
         }
 
         let reference = try decodeJSONFile(
-            ArtifactReference.self,
+            FlowArtifactBinding.self,
             from: referenceURL,
             option: "--record-reference"
         )
@@ -334,7 +334,7 @@ extension XcircuiteFlowCLICommand {
             return try encode(
                 XcircuiteQualificationRecordAttachmentOutput(
                     stageID: stageID,
-                    recordArtifactID: reference.id.rawValue,
+                    recordArtifactID: reference.reference.id.description,
                     outputPath: outputURL.path(percentEncoded: false)
                 ),
                 pretty: pretty

@@ -50,7 +50,12 @@ public struct LogicElaborationFlowStageExecutor: FlowStageExecutor {
             )
             let request = LogicElaborationRequest(
                 runID: context.runID,
-                inputs: [sourceReference.locator],
+                inputs: [try LogicArtifactInput(
+                    path: sourceReference.path,
+                    kind: sourceReference.kind,
+                    format: sourceReference.format,
+                    reference: sourceReference.reference
+                )],
                 topDesignName: topDesignName,
                 sources: [SystemVerilogSourceUnit(
                     path: sourceReference.path,
@@ -90,7 +95,7 @@ public struct LogicElaborationFlowStageExecutor: FlowStageExecutor {
                     designDigest = try LogicDesignSnapshotCodec.digest(snapshot)
                 }
                 payload.design = LogicDesignReference(
-                    artifact: snapshotReference,
+                    artifact: snapshotReference.reference,
                     topDesignName: snapshot.rtl.topModuleName,
                     designDigest: designDigest,
                     provenance: LogicDesignProvenance(
@@ -101,7 +106,7 @@ public struct LogicElaborationFlowStageExecutor: FlowStageExecutor {
                         runID: context.runID
                     )
                 )
-                persistedResult = LogicElaborationResult(
+                persistedResult = try LogicElaborationResult(
                     schemaVersion: persistedResult.schemaVersion,
                     runID: persistedResult.runID,
                     status: persistedResult.status,

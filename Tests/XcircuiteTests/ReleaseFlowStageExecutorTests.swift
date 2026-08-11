@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import DesignDatabaseCore
 import DesignFlowKernel
 import Foundation
 import PDKCore
@@ -20,16 +21,13 @@ struct ReleaseFlowStageExecutorTests {
         let runID = "release-signoff-stage"
         let request = SignoffRequest(
             runID: runID,
-            inputs: [],
+            inputBindings: [],
             profileID: "digital",
             designDigest: String(repeating: "1", count: 64),
             pdkDigest: String(repeating: "2", count: 64),
-            evidence: [],
-            bundleOutput: ArtifactLocator(
-                location: try ArtifactLocation(
-                    workspaceRelativePath: ".xcircuite/runs/\(runID)/release/signoff-bundle.json"
-                ),
-                role: .output,
+            evidenceBindings: [],
+            bundleOutput: try destination(
+                path: ".xcircuite/runs/\(runID)/release/signoff-bundle.json",
                 kind: .evidence,
                 format: .json
             )
@@ -53,7 +51,7 @@ struct ReleaseFlowStageExecutorTests {
         #expect(result.status == .blocked)
         #expect(result.gates.contains { $0.status == .blocked })
         #expect(result.artifacts.contains {
-            $0.artifactID == "release-signoff-request" && $0.locator.role == .input
+            $0.artifactID == "release-signoff-request" && $0.role == .input
         })
         #expect(result.artifacts.first {
             $0.artifactID == "release-signoff-result"
@@ -71,7 +69,7 @@ struct ReleaseFlowStageExecutorTests {
             SignoffResult.self,
             from: signoffResultData
         )
-        #expect(persistedSignoff.provenance.inputs.contains(signoffRequestArtifact))
+        #expect(persistedSignoff.provenance.inputs.contains(signoffRequestArtifact.reference))
         #expect(FileManager.default.fileExists(atPath: try context.xcircuiteRunDirectory()
             .appending(path: "stages/release.signoff/raw/result.json").path))
     }
@@ -105,7 +103,7 @@ struct ReleaseFlowStageExecutorTests {
             status: .blocked
         )])
         #expect(result.artifacts.contains {
-            $0.artifactID == "release-authorization-request" && $0.locator.role == .input
+            $0.artifactID == "release-authorization-request" && $0.role == .input
         })
         #expect(result.artifacts.first {
             $0.artifactID == "release-authorization-result"
@@ -124,7 +122,7 @@ struct ReleaseFlowStageExecutorTests {
             from: authorizationResultData
         )
         #expect(persistedAuthorization.evidence.provenance.inputs.contains(
-            authorizationRequestArtifact
+            authorizationRequestArtifact.reference
         ))
         #expect(FileManager.default.fileExists(atPath: try context.xcircuiteRunDirectory()
             .appending(path: "stages/release.authorization/raw/result.json").path))
@@ -188,7 +186,7 @@ struct ReleaseFlowStageExecutorTests {
         #expect(result.gates.contains { $0.status == .blocked })
         #expect(result.artifacts.contains { $0.artifactID == "release-tapeout-result" })
         #expect(result.artifacts.contains {
-            $0.artifactID == "release-tapeout-request" && $0.locator.role == .input
+            $0.artifactID == "release-tapeout-request" && $0.role == .input
         })
         #expect(result.artifacts.first {
             $0.artifactID == "release-tapeout-result"
@@ -206,8 +204,10 @@ struct ReleaseFlowStageExecutorTests {
             TapeoutResult.self,
             from: tapeoutResultData
         )
-        #expect(persistedTapeout.provenance.inputs.contains(tapeoutRequestArtifact))
-        #expect(result.artifacts.contains(request.signoffBundle.artifact))
+        #expect(persistedTapeout.provenance.inputs.contains(tapeoutRequestArtifact.reference))
+        #expect(result.artifacts.contains {
+            $0.reference == request.signoffBundle.artifact.reference
+        })
         #expect(FileManager.default.fileExists(atPath: try context.xcircuiteRunDirectory()
             .appending(path: "stages/release.tapeout/raw/result.json").path))
     }
@@ -236,13 +236,15 @@ struct ReleaseFlowStageExecutorTests {
 
         #expect(result.status == .blocked)
         #expect(result.diagnostics.contains { $0.code == "LAYOUT_XOR_QUALIFICATION_REQUIRED" })
-        #expect(result.artifacts.contains { $0.locator == request.handoffOutput } == false)
+        #expect(!result.artifacts.contains {
+            matches($0, destination: request.handoffOutput)
+        })
         let streamOut = try #require(result.artifacts.first {
-            $0.locator == request.streamOut.output
+            matches($0, destination: request.streamOut.output)
         })
         #expect(streamOut.producer?.identifier == request.streamOut.generatorID)
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        let retainedStream = try await store.load(streamOut, relativeTo: root)
+        let retainedStream = try await store.loadArtifactContent(for: streamOut)
         let sourceStream = try Data(
             contentsOf: root.appending(path: request.physicalDesign.layoutArtifact.path)
         )
@@ -263,11 +265,8 @@ struct ReleaseFlowStageExecutorTests {
                         kind: .evidence,
                         format: .json
                     )),
-                    reportOutput: ArtifactLocator(
-                        location: try ArtifactLocation(
-                            workspaceRelativePath: ".xcircuite/runs/release/xor/report.json"
-                        ),
-                        role: .output,
+                    reportOutput: try destination(
+                        path: ".xcircuite/runs/release/xor/report.json",
                         kind: .report,
                         format: .json
                     ),
@@ -319,17 +318,31 @@ struct ReleaseFlowStageExecutorTests {
             digestHexadecimalValue: String(repeating: "a", count: 64),
             producer: producer
         )
+        let qualificationArtifact = try makeArtifact(
+            artifactID: "release-qualification",
+            path: "release/qualification.json",
+            kind: .evidence,
+            format: .json,
+            digestHexadecimalValue: String(repeating: "c", count: 64),
+            producer: producer
+        )
         let signoffBundle = SignoffBundleReference(
-            artifact: bundleArtifact,
+            artifact: try bundleArtifact.releaseBinding(),
             designDigest: String(repeating: "1", count: 64),
             pdkDigest: String(repeating: "2", count: 64),
             finalLayoutDigest: String(repeating: "3", count: 64)
         )
         let evaluatedAt = Date()
+        let exactReleaseBundle = try makeExactReleaseBundle(
+            retained: [bundleArtifact, planArtifact, qualificationArtifact],
+            approvals: [planArtifact],
+            qualifications: [qualificationArtifact]
+        )
         return ReleaseAuthorizationRequest(
             runID: runID,
             stageID: "release.authorization",
             signoffBundle: signoffBundle,
+            exactReleaseBundle: exactReleaseBundle,
             approval: FlowApprovalRecord(
                 runID: runID,
                 stageID: "release.authorization",
@@ -341,6 +354,13 @@ struct ReleaseFlowStageExecutorTests {
                     stageResult: bundleArtifact
                 )
             ),
+            approvalArtifacts: [planArtifact],
+            qualificationRecordArtifacts: [qualificationArtifact],
+            artifactBindings: try [
+                bundleArtifact,
+                planArtifact,
+                qualificationArtifact,
+            ].map { try $0.releaseBinding() },
             toolTrustDecisions: [],
             toolQualificationRequests: [],
             requiredToolIDs: [],
@@ -350,17 +370,68 @@ struct ReleaseFlowStageExecutorTests {
 
     private func makeTapeoutRequest(runID: String) throws -> TapeoutRequest {
         let producer = try releaseFixtureProducer()
-        let artifact = try makeArtifact(
+        let signoffBundleArtifact = try makeArtifact(
+            artifactID: "signoff-bundle",
             path: "release/signoff.json",
             kind: .release,
             format: .json,
             digestHexadecimalValue: String(repeating: "b", count: 64),
             producer: producer
         )
+        let authorizationArtifact = try makeArtifact(
+            artifactID: "release-authorization",
+            path: "release/authorization.json",
+            kind: .report,
+            format: .json,
+            digestHexadecimalValue: String(repeating: "c", count: 64),
+            producer: producer
+        )
+        let layoutArtifact = try makeArtifact(
+            artifactID: "physical-layout",
+            path: "release/layout.json",
+            kind: .layout,
+            format: .json,
+            digestHexadecimalValue: String(repeating: "d", count: 64),
+            producer: producer
+        )
+        let pdkArtifact = try makeArtifact(
+            artifactID: "pdk-manifest",
+            path: "release/pdk.json",
+            kind: .technology,
+            format: .json,
+            digestHexadecimalValue: String(repeating: "e", count: 64),
+            producer: producer
+        )
+        let evidenceArtifact = try makeArtifact(
+            artifactID: "release-evidence",
+            path: "release/evidence.json",
+            kind: .report,
+            format: .json,
+            digestHexadecimalValue: String(repeating: "f", count: 64),
+            producer: producer
+        )
+        let approvalArtifact = try makeArtifact(
+            artifactID: "release-approval",
+            path: "release/approval.json",
+            kind: .evidence,
+            format: .json,
+            digestHexadecimalValue: String(repeating: "9", count: 64),
+            producer: producer
+        )
+        let qualificationArtifact = try makeArtifact(
+            artifactID: "release-qualification",
+            path: "release/qualification.json",
+            kind: .evidence,
+            format: .json,
+            digestHexadecimalValue: String(repeating: "8", count: 64),
+            producer: producer
+        )
         let physical = PhysicalDesignReference(
-            layoutArtifact: artifact,
+            layoutArtifact: try PhysicalDesignArtifactBinding(
+                flowBinding: layoutArtifact
+            ),
             topCell: "TOP",
-            layoutDigest: artifact.digest.hexadecimalValue
+            layoutDigest: layoutArtifact.digest.hexadecimalValue
         )
         let requirements = TapeoutReleaseRequirements(
             expectedTopCell: physical.topCell,
@@ -369,27 +440,47 @@ struct ReleaseFlowStageExecutorTests {
             requiredPadCells: ["PAD"],
             requiredSeal: "seal"
         )
+        let retained = [
+            signoffBundleArtifact,
+            pdkArtifact,
+            layoutArtifact,
+            evidenceArtifact,
+            approvalArtifact,
+            qualificationArtifact,
+        ]
         return TapeoutRequest(
             runID: runID,
-            inputs: [],
+            inputBindings: try [
+                authorizationArtifact,
+                signoffBundleArtifact,
+                pdkArtifact,
+                layoutArtifact,
+                evidenceArtifact,
+            ].map { try $0.releaseBinding() },
             signoffBundle: SignoffBundleReference(
-                artifact: artifact,
+                artifact: try signoffBundleArtifact.releaseBinding(),
                 designDigest: String(repeating: "1", count: 64),
-                pdkDigest: String(repeating: "2", count: 64),
+                pdkDigest: pdkArtifact.digest.hexadecimalValue,
                 finalLayoutDigest: physical.layoutDigest
             ),
-            authorization: artifact,
+            exactReleaseBundle: try makeExactReleaseBundle(
+                retained: retained,
+                approvals: [approvalArtifact],
+                qualifications: [qualificationArtifact]
+            ),
+            authorizationBinding: try authorizationArtifact.releaseBinding(),
             physicalDesign: physical,
             pdk: PDKReference(
-                manifest: artifact,
+                manifest: pdkArtifact.reference,
+                manifestLocator: try pdkArtifact.localLocator(),
                 processID: "sky130",
                 version: "1",
-                digest: String(repeating: "2", count: 64)
+                digest: pdkArtifact.digest.hexadecimalValue
             ),
+            pdkManifestBinding: try pdkArtifact.releaseBinding(),
             streamOut: StreamOutGenerationRequest(
-                output: ArtifactLocator(
-                    location: try ArtifactLocation(workspaceRelativePath: "release/top.gds"),
-                    role: .output,
+                output: try destination(
+                    path: "release/top.gds",
                     kind: .layout,
                     format: .gdsii
                 ),
@@ -404,12 +495,12 @@ struct ReleaseFlowStageExecutorTests {
                 requirements: requirements
             ),
             foundryID: "foundry",
-            handoffOutput: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: "release/handoff.json"),
-                role: .output,
+            handoffOutput: try destination(
+                path: "release/handoff.json",
                 kind: .release,
                 format: .json
-            )
+            ),
+            evidenceBindings: [try evidenceArtifact.releaseBinding()]
         )
     }
 
@@ -450,6 +541,18 @@ struct ReleaseFlowStageExecutorTests {
                 version: "1.0.0"
             )
         )
+        let qualificationArtifact = try writeArtifact(
+            Data("qualification".utf8),
+            path: "reports/qualification.json",
+            kind: .evidence,
+            format: .json,
+            root: root,
+            producer: try ProducerIdentity(
+                kind: .engine,
+                identifier: "tool-qualification",
+                version: "1.0.0"
+            )
+        )
         let designDigest = String(repeating: "1", count: 64)
         let issuedAt = Date(timeIntervalSince1970: 2_000)
         let bundle = SignoffBundle(
@@ -467,7 +570,7 @@ struct ReleaseFlowStageExecutorTests {
                 )
             },
             waivers: [],
-            evidenceArtifacts: [evidence],
+            evidenceArtifacts: [evidence.reference],
             toolQualificationScopes: [ToolQualificationScope(
                 implementationID: "fixture-signoff-tool",
                 toolVersion: "1.0.0",
@@ -530,19 +633,36 @@ struct ReleaseFlowStageExecutorTests {
             version: "2.0.0",
             build: String(repeating: "b", count: 64)
         )
-        let authorizationResult = ReleaseAuthorizationResult(
+        let exactReleaseBundle = try makeExactReleaseBundle(
+            retained: [
+                bundleArtifact,
+                pdkManifest,
+                layout,
+                evidence,
+                planArtifact,
+                qualificationArtifact,
+            ],
+            approvals: [planArtifact],
+            qualifications: [qualificationArtifact]
+        )
+        let authorizationResult = try ReleaseAuthorizationResult(
             status: .authorized,
             signoffBundle: SignoffBundleReference(
-                artifact: bundleArtifact,
+                artifact: try bundleArtifact.releaseBinding(),
                 designDigest: designDigest,
                 pdkDigest: pdkManifest.digest.hexadecimalValue,
                 finalLayoutDigest: layout.digest.hexadecimalValue
             ),
+            exactReleaseBundle: exactReleaseBundle,
             approval: approval,
             diagnostics: [],
             provenance: try ExecutionProvenance(
                 producer: authorizationProducer,
-                inputs: [bundleArtifact, planArtifact, evidence],
+                inputs: [
+                    bundleArtifact.reference,
+                    planArtifact.reference,
+                    evidence.reference,
+                ],
                 startedAt: issuedAt.addingTimeInterval(0.25),
                 completedAt: issuedAt.addingTimeInterval(0.5)
             )
@@ -556,7 +676,7 @@ struct ReleaseFlowStageExecutorTests {
             producer: authorizationProducer
         )
         let physicalDesign = PhysicalDesignReference(
-            layoutArtifact: layout,
+            layoutArtifact: try PhysicalDesignArtifactBinding(flowBinding: layout),
             topCell: "TOP",
             layoutDigest: layout.digest.hexadecimalValue
         )
@@ -569,25 +689,33 @@ struct ReleaseFlowStageExecutorTests {
         )
         return TapeoutRequest(
             runID: runID,
-            inputs: [authorizationArtifact, bundleArtifact, pdkManifest, layout, evidence],
+            inputBindings: try [
+                authorizationArtifact,
+                bundleArtifact,
+                pdkManifest,
+                layout,
+                evidence,
+            ].map { try $0.releaseBinding() },
             signoffBundle: SignoffBundleReference(
-                artifact: bundleArtifact,
+                artifact: try bundleArtifact.releaseBinding(),
                 designDigest: designDigest,
                 pdkDigest: pdkManifest.digest.hexadecimalValue,
                 finalLayoutDigest: layout.digest.hexadecimalValue
             ),
-            authorization: authorizationArtifact,
+            exactReleaseBundle: exactReleaseBundle,
+            authorizationBinding: try authorizationArtifact.releaseBinding(),
             physicalDesign: physicalDesign,
             pdk: PDKReference(
-                manifest: pdkManifest,
+                manifest: pdkManifest.reference,
+                manifestLocator: try pdkManifest.localLocator(),
                 processID: "fixture-process",
                 version: "1",
                 digest: pdkManifest.digest.hexadecimalValue
             ),
+            pdkManifestBinding: try pdkManifest.releaseBinding(),
             streamOut: StreamOutGenerationRequest(
-                output: ArtifactLocator(
-                    location: try ArtifactLocation(workspaceRelativePath: "release/top.gds"),
-                    role: .output,
+                output: try destination(
+                    path: "release/top.gds",
                     kind: .layout,
                     format: .gdsii
                 ),
@@ -602,13 +730,12 @@ struct ReleaseFlowStageExecutorTests {
                 requirements: requirements
             ),
             foundryID: "fixture-foundry",
-            handoffOutput: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: "release/handoff.json"),
-                role: .output,
+            handoffOutput: try destination(
+                path: "release/handoff.json",
                 kind: .release,
                 format: .json
             ),
-            evidence: [evidence]
+            evidenceBindings: [try evidence.releaseBinding()]
         )
     }
 
@@ -619,21 +746,20 @@ struct ReleaseFlowStageExecutorTests {
         format: ArtifactFormat,
         root: URL,
         producer: ProducerIdentity? = nil
-    ) throws -> ArtifactReference {
+    ) throws -> FlowArtifactBinding {
         let url = root.appending(path: path)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
         try data.write(to: url, options: .atomic)
-        return try LocalArtifactReferencer().reference(
-            ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: .output,
-                kind: kind,
-                format: format
-            ),
-            relativeTo: root,
+        return try StageArtifactReferenceBuilder().reference(
+            for: url,
+            projectRoot: root,
+            artifactID: url.deletingPathExtension().lastPathComponent,
+            role: .output,
+            kind: kind,
+            format: format,
             producer: producer
         )
     }
@@ -691,21 +817,116 @@ struct ReleaseFlowStageExecutorTests {
         digestHexadecimalValue: String,
         byteCount: UInt64 = 1,
         producer: ProducerIdentity
-    ) throws -> ArtifactReference {
-        ArtifactReference(
-            id: try artifactID.map { try ArtifactID(rawValue: $0) },
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
-                role: .input,
-                kind: kind,
-                format: format
-            ),
-            digest: try ContentDigest(
+    ) throws -> FlowArtifactBinding {
+        let reference = try ArtifactReference(
+            digest: ContentDigest(
                 algorithm: .sha256,
                 hexadecimalValue: digestHexadecimalValue
             ),
             byteCount: byteCount,
+            descriptor: ArtifactDescriptor(
+                role: .input,
+                kind: kind,
+                format: format
+            )
+        )
+        return try FlowArtifactBinding(
+            logicalID: artifactID
+                ?? URL(filePath: path).deletingPathExtension().lastPathComponent,
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID,
+                relativePath: ArtifactRelativePath(
+                    segments: path.split(separator: "/").map(String.init)
+                )
+            ),
             producer: producer
+        )
+    }
+
+    private func destination(
+        path: String,
+        role: ArtifactRole = .output,
+        kind: ArtifactKind,
+        format: ArtifactFormat
+    ) throws -> ReleaseArtifactDestination {
+        ReleaseArtifactDestination(
+            rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID,
+            relativePath: try ArtifactRelativePath(
+                segments: path.split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(
+                role: role,
+                kind: kind,
+                format: format
+            )
+        )
+    }
+
+    private func matches(
+        _ binding: FlowArtifactBinding,
+        destination: ReleaseArtifactDestination
+    ) -> Bool {
+        binding.descriptor == destination.descriptor
+            && binding.availability == .local(
+                artifactID: binding.reference.id,
+                rootID: destination.rootID,
+                relativePath: destination.relativePath
+            )
+    }
+
+    private func makeExactReleaseBundle(
+        retained: [FlowArtifactBinding],
+        approvals: [FlowArtifactBinding],
+        qualifications: [FlowArtifactBinding]
+    ) throws -> ReleaseExactBundle {
+        let databaseID = try DesignDatabaseID(high: 700, low: 1)
+        let revision = DesignRevisionReference(
+            databaseID: databaseID,
+            revisionID: DesignRevisionID(high: 700, low: 2)
+        )
+        let operation = DesignDatabaseOperationReference(
+            databaseID: databaseID,
+            authorizationSubjectScopeID: try DesignAuthorizationSubjectScopeID(
+                high: 700,
+                low: 3
+            ),
+            operationID: try DesignDatabaseOperationID(
+                rawValue: "release-flow-retention"
+            )
+        )
+        var identities: [ArtifactID] = []
+        for identity in retained.map(\.reference.id)
+            where !identities.contains(identity) {
+            identities.append(identity)
+        }
+        return ReleaseExactBundle(
+            databaseRevisions: [ReleaseDatabaseRevisionBinding(
+                databaseRole: "design",
+                revision: revision
+            )],
+            semanticDependencyGraphDigest: try ContentDigest(
+                algorithm: .sha256,
+                hexadecimalValue: String(repeating: "7", count: 64)
+            ),
+            contentIdentities: identities,
+            approvalContentIdentities: approvals.map(\.reference.id),
+            qualificationContentIdentities: qualifications.map(\.reference.id),
+            retentionReceipts: [DesignRevisionRetentionReceipt(
+                operation: operation,
+                claimID: try DesignRevisionRetentionID(
+                    rawValue: "release-flow-retention"
+                ),
+                revision: revision,
+                generation: 1,
+                reachabilityGeneration: 1,
+                state: .active,
+                outcomeDigest: try ContentDigest(
+                    algorithm: .sha256,
+                    hexadecimalValue: String(repeating: "6", count: 64)
+                )
+            )]
         )
     }
 
@@ -723,9 +944,10 @@ private struct StubReleaseAuthorizer: ReleaseAuthorizing {
 
     func execute(_ request: ReleaseAuthorizationRequest) async throws -> ReleaseAuthorizationResult {
         let now = Date()
-        return ReleaseAuthorizationResult(
+        return try ReleaseAuthorizationResult(
             status: status,
             signoffBundle: status == .authorized ? request.signoffBundle : nil,
+            exactReleaseBundle: status == .authorized ? request.exactReleaseBundle : nil,
             approval: request.approval,
             diagnostics: [],
             provenance: try ExecutionProvenance(
@@ -748,9 +970,10 @@ private struct StubReleaseAuthorizer: ReleaseAuthorizing {
 private struct InconsistentAuthorizedReleaseAuthorizer: ReleaseAuthorizing {
     func execute(_ request: ReleaseAuthorizationRequest) async throws -> ReleaseAuthorizationResult {
         let now = Date()
-        return ReleaseAuthorizationResult(
+        return try ReleaseAuthorizationResult(
             status: .authorized,
             signoffBundle: nil,
+            exactReleaseBundle: nil,
             approval: request.approval,
             diagnostics: [],
             provenance: try ExecutionProvenance(

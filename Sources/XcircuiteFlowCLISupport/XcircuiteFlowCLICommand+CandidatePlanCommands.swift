@@ -1,4 +1,5 @@
 import Foundation
+import CircuiteFoundation
 import Xcircuite
 import DesignFlowKernel
 
@@ -372,24 +373,22 @@ extension XcircuiteFlowCLICommand {
     static func verifyCandidatePlan(arguments: [String]) async throws -> String {
         var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
         var projectRoot: URL?
-        var runID: String?
-        var candidatePlanArtifactID: String?
-        var candidatePlanPath: String?
-        var verificationMode = "preflight"
+        var dispatchRequestURL: URL?
+        var runtimeConfigURL: URL?
         var pretty = false
 
         while let argument = parser.next() {
             switch argument {
             case "--project-root":
                 projectRoot = URL(filePath: try parser.requiredValue(after: argument))
-            case "--run-id":
-                runID = try parser.requiredValue(after: argument)
-            case "--candidate-plan-artifact-id":
-                candidatePlanArtifactID = try parser.requiredValue(after: argument)
-            case "--candidate-plan-path":
-                candidatePlanPath = try parser.requiredValue(after: argument)
-            case "--mode":
-                verificationMode = try parser.requiredValue(after: argument)
+            case "--dispatch-request":
+                dispatchRequestURL = URL(
+                    filePath: try parser.requiredValue(after: argument)
+                )
+            case "--runtime-config":
+                runtimeConfigURL = URL(
+                    filePath: try parser.requiredValue(after: argument)
+                )
             case "--pretty":
                 pretty = true
             case "--help", "-h":
@@ -402,24 +401,59 @@ extension XcircuiteFlowCLICommand {
         guard let projectRoot else {
             throw XcircuiteFlowCLIError.missingOption("--project-root")
         }
-        guard let runID else {
-            throw XcircuiteFlowCLIError.missingOption("--run-id")
+        guard let dispatchRequestURL else {
+            throw XcircuiteFlowCLIError.missingOption("--dispatch-request")
+        }
+        guard let runtimeConfigURL else {
+            throw XcircuiteFlowCLIError.missingOption("--runtime-config")
         }
 
-        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
-        let result = try await XcircuiteCandidatePlanVerifier(
-            workspaceStore: workspaceStore,
-            artifactStore: XcircuitePlanningArtifactStore(workspaceStore: workspaceStore)
-        ).verifyCandidatePlan(
-            request: XcircuiteCandidatePlanVerificationRequest(
-                runID: runID,
-                candidatePlanArtifactID: candidatePlanArtifactID,
-                candidatePlanPath: candidatePlanPath,
-                verificationMode: verificationMode
-            ),
-            projectRoot: projectRoot
+        let dispatchRequest = try decodeJSONFile(
+            XcircuiteVerificationDispatchRequest.self,
+            from: dispatchRequestURL,
+            option: "--dispatch-request"
         )
-        return try encode(result, pretty: pretty)
+        let runtimeSpec = try loadValidatedJSONFile(
+            from: runtimeConfigURL,
+            option: "--runtime-config",
+            loader: XcircuiteFlowRuntimeSpec.load(from:)
+        )
+        do {
+            try runtimeSpec.validate(projectRoot: projectRoot)
+            let workspaceStore = try XcircuiteWorkspaceStore(
+                projectRoot: projectRoot
+            )
+            let runtime = try await runtimeSpec.makeRuntime(
+                projectRoot: projectRoot
+            )
+            let dispatcher = try XcircuiteVerificationDispatcher(
+                runner: runtime,
+                artifactReader: workspaceStore
+            )
+            let dispatchResult = try await dispatcher.dispatch(
+                dispatchRequest
+            )
+            let evidenceArtifact = try await XcircuiteVerificationEvidenceStore(
+                workspaceStore: workspaceStore
+            ).persist(
+                dispatchResult.evidenceBinding,
+                commitExecutionArtifact: dispatchRequest
+                    .commitExecutionArtifact
+            )
+            return try encode(
+                XcircuiteFlowCLICandidateVerificationOutput(
+                    dispatchResult: dispatchResult,
+                    evidenceArtifact: evidenceArtifact
+                ),
+                pretty: pretty
+            )
+        } catch let error as XcircuiteFlowCLIError {
+            throw error
+        } catch {
+            throw XcircuiteFlowCLIError.candidateVerificationFailed(
+                String(describing: error)
+            )
+        }
     }
 
     static func approveCandidatePlanRisk(arguments: [String]) async throws -> String {
@@ -496,12 +530,17 @@ extension XcircuiteFlowCLICommand {
         return try encode(result, pretty: pretty)
     }
 
-    static func executeCandidatePlan(arguments: [String]) async throws -> String {
+    static func executeCandidatePlan(
+        arguments: [String],
+        context: XcircuiteFlowCLIExecutionContext
+    ) async throws -> String {
         var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
         var projectRoot: URL?
         var runID: String?
+        var importSourceRunID: String?
         var candidatePlanArtifactID: String?
         var candidatePlanPath: String?
+        var runtimeConfig: URL?
         var actor = "xcircuite-flow"
         var pretty = false
 
@@ -511,10 +550,14 @@ extension XcircuiteFlowCLICommand {
                 projectRoot = URL(filePath: try parser.requiredValue(after: argument))
             case "--run-id":
                 runID = try parser.requiredValue(after: argument)
+            case "--import-source-run-id":
+                importSourceRunID = try parser.requiredValue(after: argument)
             case "--candidate-plan-artifact-id":
                 candidatePlanArtifactID = try parser.requiredValue(after: argument)
             case "--candidate-plan-path":
                 candidatePlanPath = try parser.requiredValue(after: argument)
+            case "--runtime-config":
+                runtimeConfig = URL(filePath: try parser.requiredValue(after: argument))
             case "--actor":
                 actor = try parser.requiredValue(after: argument)
             case "--pretty":
@@ -532,37 +575,200 @@ extension XcircuiteFlowCLICommand {
         guard let runID else {
             throw XcircuiteFlowCLIError.missingOption("--run-id")
         }
-
-        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
-        let result = try await XcircuiteCandidatePlanExecutor(
-            workspaceStore: workspaceStore,
-            artifactStore: XcircuitePlanningArtifactStore(workspaceStore: workspaceStore)
-        ).executeCandidatePlan(
-            request: XcircuiteCandidatePlanExecutionRequest(
+        guard let databaseHost = context.databaseHost else {
+            throw XcircuiteFlowCLIError.databaseBoundCandidateExecutionUnavailable
+        }
+        guard let runtimeConfig else {
+            throw XcircuiteFlowCLIError.missingOption("--runtime-config")
+        }
+        guard candidatePlanArtifactID != nil || candidatePlanPath != nil else {
+            throw XcircuiteFlowCLIError.missingOption(
+                "--candidate-plan-artifact-id or --candidate-plan-path"
+            )
+        }
+        guard !actor.isEmpty else {
+            throw XcircuiteFlowCLIError.invalidValue(
+                option: "--actor",
+                value: actor
+            )
+        }
+        do {
+            let workspaceStore = try XcircuiteWorkspaceStore(
+                projectRoot: projectRoot
+            )
+            guard let candidatePlanBinding = try await candidatePlanBinding(
+                artifactID: candidatePlanArtifactID,
+                path: candidatePlanPath,
                 runID: runID,
-                candidatePlanArtifactID: candidatePlanArtifactID,
-                candidatePlanPath: candidatePlanPath,
-                actor: actor
-            ),
-            projectRoot: projectRoot
-        )
-        return try encode(result, pretty: pretty)
+                store: workspaceStore
+            ) else {
+                throw XcircuiteFlowCLIError.invalidValue(
+                    option: "--candidate-plan-artifact-id/--candidate-plan-path",
+                    value: "no exact candidate plan binding"
+                )
+            }
+            let candidatePlan = try await workspaceStore.readJSON(
+                XcircuiteCandidatePlan.self,
+                from: candidatePlanBinding
+            )
+            guard candidatePlan.runID == runID else {
+                throw XcircuiteFlowCLIError.invalidValue(
+                    option: "--run-id",
+                    value: runID
+                )
+            }
+            let runtimeSpec = try XcircuiteFlowRuntimeSpec.load(
+                from: runtimeConfig
+            )
+            try runtimeSpec.validate(projectRoot: projectRoot)
+            let operationRegistry = try runtimeSpec.makeOperationRegistry(
+                mutationInputReader: workspaceStore
+            )
+            let manifest = try await workspaceStore.loadManifest()
+            let session = try await databaseHost.openWorkspace(
+                projectRoot: projectRoot,
+                manifest: manifest
+            )
+            do {
+                let database = try await session.handle(
+                    for: candidatePlan.editScope.targetMountID
+                )
+                let executor = XcircuiteCandidatePlanExecutor(
+                    operationRegistry: operationRegistry
+                )
+                let execution: XcircuiteCandidateMutationExecution
+                switch operationRegistry.registration(
+                    for: candidatePlan.operationKey
+                )?.kind {
+                case .stageThenImport:
+                    guard let importSourceRunID else {
+                        throw XcircuiteFlowCLIError.missingOption(
+                            "--import-source-run-id"
+                        )
+                    }
+                    let retainedStageResult = try await
+                        XcircuiteRetainedImportStageResultResolver(
+                            workspaceStore: workspaceStore
+                        ).resolve(
+                            runID: importSourceRunID,
+                            stageID: candidatePlan.operationKey.operationID,
+                            maximumReferencedArtifactByteCount: candidatePlan
+                                .editScope.budget.maximumPayloadByteCount
+                        )
+                    execution = try await executor.execute(
+                        candidatePlan,
+                        importing: retainedStageResult,
+                        using: database
+                    )
+                case .mutation, .stage, .policy, .none:
+                    execution = try await executor.execute(
+                        candidatePlan,
+                        using: database
+                    )
+                }
+                let executionActor = FlowRunActor(
+                    kind: .cli,
+                    identifier: actor
+                )
+                let artifacts = try await XcircuiteCandidateMutationExecutionStore(
+                    workspaceStore: workspaceStore
+                ).persist(
+                    execution,
+                    candidatePlanArtifact: candidatePlanBinding,
+                    actor: executionActor
+                )
+                try await requireCleanShutdown(session)
+                return try encode(
+                    XcircuiteFlowCLICandidateExecutionOutput(
+                        actor: executionActor,
+                        execution: execution,
+                        artifacts: artifacts
+                    ),
+                    pretty: pretty
+                )
+            } catch {
+                let termination = await session.shutdown()
+                if case .cleanupFailed(let providerProfileIDs) = termination {
+                    throw XcircuiteFlowCLIError.databaseExecutionAndCleanupFailed(
+                        execution: String(describing: error),
+                        providerProfileIDs: providerProfileIDs
+                            .map(\.diagnosticDescription)
+                            .sorted()
+                    )
+                }
+                throw error
+            }
+        } catch let error as XcircuiteFlowCLIError {
+            throw error
+        } catch {
+            throw XcircuiteFlowCLIError.databaseBoundCandidateExecutionFailed(
+                String(describing: error)
+            )
+        }
     }
 
-    static func runNumericRepairLoop(arguments: [String]) async throws -> String {
+    private static func requireCleanShutdown(
+        _ session: XcircuiteWorkspaceSession
+    ) async throws {
+        switch await session.shutdown() {
+        case .closed, .alreadyClosed:
+            return
+        case .cleanupFailed(let providerProfileIDs):
+            throw XcircuiteFlowCLIError.databaseWorkspaceCleanupFailed(
+                providerProfileIDs.map(\.diagnosticDescription).sorted()
+            )
+        }
+    }
+
+    private static func candidatePlanBinding(
+        artifactID: String?,
+        path: String?,
+        runID: String,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> FlowArtifactBinding? {
+        guard artifactID != nil || path != nil else {
+            return nil
+        }
+        let manifest = try await store.loadRunManifest(runID: runID)
+        let matches = manifest.artifacts.filter { binding in
+            let identifierMatches = artifactID.map {
+                binding.logicalID == $0
+            } ?? true
+            let pathMatches = path.map { requestedPath in
+                guard case .local(_, _, let relativePath) = binding.availability else {
+                    return false
+                }
+                return relativePath.stringValue == requestedPath
+            } ?? true
+            return identifierMatches && pathMatches
+        }
+        guard matches.count == 1, let binding = matches.first else {
+            throw XcircuiteFlowCLIError.invalidValue(
+                option: "--candidate-plan-artifact-id/--candidate-plan-path",
+                value: "expected one retained binding, found \(matches.count)"
+            )
+        }
+        return binding
+    }
+
+    static func runNumericRepairLoop(
+        arguments: [String],
+        context: XcircuiteFlowCLIExecutionContext
+    ) async throws -> String {
         var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
         var projectRoot: URL?
         var runID: String?
         var problemArtifactID: String?
         var problemPath: String?
-        var initialCandidateStrategy = "adaptive-bounded-refinement"
-        var feedbackCandidateStrategy = "feedback-aware-bounded-refinement"
+        var sourceNetlistArtifactID: String?
+        var sourceNetlistPath: String?
+        var editContextRequestPath: URL?
+        var runtimeConfig: URL?
+        var candidateStrategy = "adaptive-bounded-refinement"
         var maxCandidates = 9
         var maxIterations = 5
-        var synthesisStrategy = "parameter-candidate-to-netlist-edit"
-        var verificationMode = "post-execution"
+        var maximumVerificationArtifactByteCount: UInt64 = 16 * 1_024 * 1_024
         var actor = "xcircuite-numeric-repair-loop"
-        var calibrationPolicy = "disabled"
         var pretty = false
 
         while let argument = parser.next() {
@@ -575,22 +781,30 @@ extension XcircuiteFlowCLICommand {
                 problemArtifactID = try parser.requiredValue(after: argument)
             case "--problem-path":
                 problemPath = try parser.requiredValue(after: argument)
-            case "--initial-candidate-strategy":
-                initialCandidateStrategy = try parser.requiredValue(after: argument)
-            case "--feedback-candidate-strategy":
-                feedbackCandidateStrategy = try parser.requiredValue(after: argument)
+            case "--source-netlist-artifact-id":
+                sourceNetlistArtifactID = try parser.requiredValue(after: argument)
+            case "--source-netlist-path":
+                sourceNetlistPath = try parser.requiredValue(after: argument)
+            case "--edit-context-request":
+                editContextRequestPath = URL(
+                    filePath: try parser.requiredValue(after: argument)
+                )
+            case "--runtime-config":
+                runtimeConfig = URL(
+                    filePath: try parser.requiredValue(after: argument)
+                )
+            case "--candidate-strategy":
+                candidateStrategy = try parser.requiredValue(after: argument)
             case "--max-candidates":
                 maxCandidates = try parser.requiredInt(after: argument)
             case "--max-iterations":
                 maxIterations = try parser.requiredInt(after: argument)
-            case "--synthesis-strategy":
-                synthesisStrategy = try parser.requiredValue(after: argument)
-            case "--mode":
-                verificationMode = try parser.requiredValue(after: argument)
+            case "--max-verification-artifact-bytes":
+                maximumVerificationArtifactByteCount = try parser.requiredUInt64(
+                    after: argument
+                )
             case "--actor":
                 actor = try parser.requiredValue(after: argument)
-            case "--calibration-policy":
-                calibrationPolicy = try parser.requiredValue(after: argument)
             case "--pretty":
                 pretty = true
             case "--help", "-h":
@@ -606,28 +820,176 @@ extension XcircuiteFlowCLICommand {
         guard let runID else {
             throw XcircuiteFlowCLIError.missingOption("--run-id")
         }
+        guard let databaseHost = context.databaseHost else {
+            throw XcircuiteFlowCLIError.databaseBoundCandidateExecutionUnavailable
+        }
+        guard let editContextRequestPath else {
+            throw XcircuiteFlowCLIError.missingOption("--edit-context-request")
+        }
+        guard let runtimeConfig else {
+            throw XcircuiteFlowCLIError.missingOption("--runtime-config")
+        }
+        guard sourceNetlistArtifactID != nil || sourceNetlistPath != nil else {
+            throw XcircuiteFlowCLIError.missingOption(
+                "--source-netlist-artifact-id or --source-netlist-path"
+            )
+        }
+        guard !actor.isEmpty else {
+            throw XcircuiteFlowCLIError.invalidValue(
+                option: "--actor",
+                value: actor
+            )
+        }
 
-        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
-        let result = try await XcircuiteNumericRepairLoopRunner(
-            workspaceStore: workspaceStore,
-            artifactStore: XcircuitePlanningArtifactStore(workspaceStore: workspaceStore)
-        ).runNumericRepairLoop(
-            request: XcircuiteNumericRepairLoopRequest(
+        do {
+            let workspaceStore = try XcircuiteWorkspaceStore(
+                projectRoot: projectRoot
+            )
+            let problemBinding = try await numericRepairArtifactBinding(
+                artifactID: problemArtifactID
+                    ?? XcircuitePlanningArtifactStore.problemArtifactID,
+                path: problemPath,
                 runID: runID,
-                problemArtifactID: problemArtifactID,
-                problemPath: problemPath,
-                initialCandidateStrategy: initialCandidateStrategy,
-                feedbackCandidateStrategy: feedbackCandidateStrategy,
-                maxCandidates: maxCandidates,
-                maxIterations: maxIterations,
-                synthesisStrategy: synthesisStrategy,
-                verificationMode: verificationMode,
-                actor: actor,
-                calibrationPolicy: calibrationPolicy
-            ),
-            projectRoot: projectRoot
+                expectedFormat: .json,
+                store: workspaceStore
+            )
+            let planningProblem = try await workspaceStore.readJSON(
+                XcircuiteCircuitPlanningProblem.self,
+                from: problemBinding
+            )
+            guard planningProblem.runID == runID else {
+                throw XcircuiteFlowCLIError.invalidValue(
+                    option: "--run-id",
+                    value: runID
+                )
+            }
+            let sourceNetlist = try await numericRepairArtifactBinding(
+                artifactID: sourceNetlistArtifactID,
+                path: sourceNetlistPath,
+                runID: runID,
+                expectedFormat: .spice,
+                store: workspaceStore
+            )
+            let editRequest = try decodeJSONFile(
+                XcircuiteFlowCLIDatabaseEditContextRequest.self,
+                from: editContextRequestPath,
+                option: "--edit-context-request"
+            )
+            let runtimeSpec = try XcircuiteFlowRuntimeSpec.load(
+                from: runtimeConfig
+            )
+            try runtimeSpec.validate(projectRoot: projectRoot)
+            let manifest = try await workspaceStore.loadManifest()
+            let workspaceID = try FlowWorkspaceID(
+                rawValue: manifest.identity.projectID
+            )
+            let session = try await databaseHost.openWorkspace(
+                projectRoot: projectRoot,
+                manifest: manifest
+            )
+            do {
+                let resolved = try await session.resolveEditContext(
+                    targetMountID: editRequest.targetMountID,
+                    baseRevision: editRequest.baseRevision,
+                    operationID: editRequest.operationID,
+                    editBudget: editRequest.editBudget,
+                    resolutionBudget: editRequest.resolutionBudget,
+                    resolvedAt: Date(
+                        timeIntervalSince1970: editRequest.resolvedAt
+                            .secondsSinceUnixEpoch
+                    )
+                )
+                let database = try await session.handle(
+                    for: editRequest.targetMountID
+                )
+                let result = try await XcircuiteDatabaseNumericRepairLoopRunner(
+                    workspaceStore: workspaceStore,
+                    artifactStore: XcircuitePlanningArtifactStore(
+                        workspaceStore: workspaceStore
+                    )
+                ).run(
+                    XcircuiteDatabaseNumericRepairLoopRequest(
+                        planningProblem: planningProblem,
+                        sourceNetlistArtifact: sourceNetlist,
+                        editScope: resolved.editScope,
+                        runtimeSpec: runtimeSpec,
+                        workspaceID: workspaceID,
+                        actor: FlowRunActor(
+                            kind: .cli,
+                            identifier: actor
+                        ),
+                        candidateStrategy: candidateStrategy,
+                        maximumCandidateCount: maxCandidates,
+                        maximumIterationCount: maxIterations,
+                        maximumVerificationArtifactByteCount:
+                            maximumVerificationArtifactByteCount
+                    ),
+                    using: database
+                )
+                try await requireCleanShutdown(session)
+                return try encode(
+                    XcircuiteFlowCLIDatabaseNumericRepairLoopOutput(
+                        result: result
+                    ),
+                    pretty: pretty
+                )
+            } catch {
+                let termination = await session.shutdown()
+                if case .cleanupFailed(let providerProfileIDs) = termination {
+                    throw XcircuiteFlowCLIError.databaseExecutionAndCleanupFailed(
+                        execution: String(describing: error),
+                        providerProfileIDs: providerProfileIDs
+                            .map(\.diagnosticDescription)
+                            .sorted()
+                    )
+                }
+                throw error
+            }
+        } catch let error as XcircuiteFlowCLIError {
+            throw error
+        } catch {
+            throw XcircuiteFlowCLIError.databaseBoundCandidateExecutionFailed(
+                String(describing: error)
+            )
+        }
+    }
+
+    private static func numericRepairArtifactBinding(
+        artifactID: String?,
+        path: String?,
+        runID: String,
+        expectedFormat: ArtifactFormat,
+        store: XcircuiteWorkspaceStore
+    ) async throws -> FlowArtifactBinding {
+        let ledger = try await store.loadRunLedger(runID: runID)
+        let retained = Set(
+            ledger.runManifest.artifacts
+                + ledger.artifacts
+                + (ledger.plan?.stageInputs.flatMap(\.artifacts) ?? [])
+                + ledger.stages.flatMap(\.artifacts)
         )
-        return try encode(result, pretty: pretty)
+        let matches = retained.filter { binding in
+            let identifierMatches = artifactID.map {
+                binding.logicalID == $0
+            } ?? true
+            let pathMatches = path.map { binding.path == $0 } ?? true
+            return identifierMatches
+                && pathMatches
+                && binding.format == expectedFormat
+        }
+        guard matches.count == 1, let binding = matches.first else {
+            throw XcircuiteFlowCLIError.invalidValue(
+                option: "artifact selector",
+                value: "expected one retained \(expectedFormat.rawValue) binding, found \(matches.count)"
+            )
+        }
+        let integrity = await store.verifyArtifact(binding)
+        guard integrity.isVerified else {
+            throw XcircuiteFlowCLIError.readFailed(
+                "Artifact \(binding.logicalID) failed exact content verification."
+            )
+        }
+        return binding
     }
 
     static func generateImprovementArtifacts(arguments: [String]) async throws -> String {
@@ -695,6 +1057,7 @@ extension XcircuiteFlowCLICommand {
         var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
         var projectRoot: URL?
         var runID: String?
+        var runtimeConfig: URL?
         var source: XcircuitePlanningProblemSource?
         var summaryArtifactID: String?
         var summaryPath: String?
@@ -718,6 +1081,10 @@ extension XcircuiteFlowCLICommand {
                 projectRoot = URL(filePath: try parser.requiredValue(after: argument))
             case "--run-id":
                 runID = try parser.requiredValue(after: argument)
+            case "--runtime-config":
+                runtimeConfig = URL(
+                    filePath: try parser.requiredValue(after: argument)
+                )
             case "--source":
                 source = try parsePlanningProblemSource(try parser.requiredValue(after: argument))
             case "--summary-artifact-id":
@@ -768,9 +1135,24 @@ extension XcircuiteFlowCLICommand {
         }
 
         let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
+        let operationRegistry: XcircuiteOperationRegistry
+        if let runtimeConfig {
+            let runtimeSpec = try decodeJSONFile(
+                XcircuiteFlowRuntimeSpec.self,
+                from: runtimeConfig,
+                option: "--runtime-config"
+            )
+            try runtimeSpec.validate(projectRoot: projectRoot)
+            operationRegistry = try runtimeSpec.makeOperationRegistry(
+                mutationInputReader: workspaceStore
+            )
+        } else {
+            operationRegistry = .empty
+        }
         let result = try await XcircuitePlanningProblemGenerator(
             workspaceStore: workspaceStore,
-            artifactStore: XcircuitePlanningArtifactStore(workspaceStore: workspaceStore)
+            artifactStore: XcircuitePlanningArtifactStore(workspaceStore: workspaceStore),
+            operationRegistry: operationRegistry
         ).generateRepairProblem(
             request: XcircuitePlanningProblemGenerationRequest(
                 runID: runID,
@@ -803,125 +1185,27 @@ extension XcircuiteFlowCLICommand {
             return .lvsSummary
         case "pex", "pex-summary":
             return .pexSummary
+        case "intent", "initial-design-intent":
+            return .initialDesignIntent
+        case "simulation", "simulation-diagnostic":
+            return .simulationDiagnostic
+        case "logic", "logic-diagnostic":
+            return .logicDiagnostic
+        case "rtl", "rtl-diagnostic":
+            return .rtlDiagnostic
+        case "dft", "dft-diagnostic":
+            return .dftDiagnostic
+        case "physical", "physical-diagnostic":
+            return .physicalDiagnostic
+        case "timing", "timing-diagnostic":
+            return .timingDiagnostic
+        case "electrical", "electrical-diagnostic":
+            return .electricalDiagnostic
+        case "release", "release-diagnostic":
+            return .releaseDiagnostic
         default:
             throw XcircuitePlanningProblemGenerationError.unsupportedSource(value)
         }
     }
 
-    static func formulateRepairPlanningProblem(arguments: [String]) async throws -> String {
-        var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
-        var projectRoot: URL?
-        var runID: String?
-        var formulationPath: String?
-        var problemID: String?
-        var pretty = false
-
-        while let argument = parser.next() {
-            switch argument {
-            case "--project-root":
-                projectRoot = URL(filePath: try parser.requiredValue(after: argument))
-            case "--run-id":
-                runID = try parser.requiredValue(after: argument)
-            case "--formulation-path":
-                formulationPath = try parser.requiredValue(after: argument)
-            case "--problem-id":
-                problemID = try parser.requiredValue(after: argument)
-            case "--pretty":
-                pretty = true
-            case "--help", "-h":
-                return formulateRepairPlanningProblemHelpText
-            default:
-                throw XcircuiteFlowCLIError.unknownOption(argument)
-            }
-        }
-
-        guard let projectRoot else {
-            throw XcircuiteFlowCLIError.missingOption("--project-root")
-        }
-        guard let runID else {
-            throw XcircuiteFlowCLIError.missingOption("--run-id")
-        }
-        guard let formulationPath else {
-            throw XcircuiteFlowCLIError.missingOption("--formulation-path")
-        }
-
-        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
-        let result = try await XcircuiteRepairPlanFormulationCompiler(
-            workspaceStore: workspaceStore,
-            artifactStore: XcircuitePlanningArtifactStore(workspaceStore: workspaceStore)
-        ).compile(
-            request: XcircuiteRepairPlanFormulationCompilationRequest(
-                runID: runID,
-                formulationPath: formulationPath,
-                problemID: problemID
-            ),
-            projectRoot: projectRoot
-        )
-        return try encode(result, pretty: pretty)
-    }
-
-    static func formulateSignoffRepairPlanningProblem(arguments: [String]) async throws -> String {
-        var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
-        var projectRoot: URL?
-        var runID: String?
-        var drcRepairHintPath: String?
-        var lvsRepairHintPath: String?
-        var formulationID: String?
-        var intentID: String?
-        var intent: String?
-        var problemID: String?
-        var pretty = false
-
-        while let argument = parser.next() {
-            switch argument {
-            case "--project-root":
-                projectRoot = URL(filePath: try parser.requiredValue(after: argument))
-            case "--run-id":
-                runID = try parser.requiredValue(after: argument)
-            case "--drc-repair-hints":
-                drcRepairHintPath = try parser.requiredValue(after: argument)
-            case "--lvs-repair-hints":
-                lvsRepairHintPath = try parser.requiredValue(after: argument)
-            case "--formulation-id":
-                formulationID = try parser.requiredValue(after: argument)
-            case "--intent-id":
-                intentID = try parser.requiredValue(after: argument)
-            case "--intent":
-                intent = try parser.requiredValue(after: argument)
-            case "--problem-id":
-                problemID = try parser.requiredValue(after: argument)
-            case "--pretty":
-                pretty = true
-            case "--help", "-h":
-                return formulateSignoffRepairPlanningProblemHelpText
-            default:
-                throw XcircuiteFlowCLIError.unknownOption(argument)
-            }
-        }
-
-        guard let projectRoot else {
-            throw XcircuiteFlowCLIError.missingOption("--project-root")
-        }
-        guard let runID else {
-            throw XcircuiteFlowCLIError.missingOption("--run-id")
-        }
-
-        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
-        let result = try await XcircuiteSignoffRepairFormulationBuilder(
-            workspaceStore: workspaceStore,
-            artifactStore: XcircuitePlanningArtifactStore(workspaceStore: workspaceStore)
-        ).compile(
-            request: XcircuiteSignoffRepairFormulationRequest(
-                runID: runID,
-                drcRepairHintPath: drcRepairHintPath,
-                lvsRepairHintPath: lvsRepairHintPath,
-                formulationID: formulationID,
-                intentID: intentID,
-                intent: intent,
-                problemID: problemID
-            ),
-            projectRoot: projectRoot
-        )
-        return try encode(result, pretty: pretty)
-    }
 }

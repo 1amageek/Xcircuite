@@ -9,6 +9,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -119,6 +120,141 @@ class HostedInstalledToolMatrixBuildTests(unittest.TestCase):
 
         for lane_name in lock["lanes"]:
             self.assertIn(f"          - {lane_name}\n", workflow)
+
+    def test_checked_in_evidence_schemas_cover_locked_oracles_and_realization_identity(
+        self,
+    ) -> None:
+        repository_root = RUNNER_PATH.parents[2]
+        lock = MATRIX.load_json(
+            repository_root
+            / "ci-artifacts"
+            / "contracts"
+            / "hosted-installed-tool-lock.json"
+        )
+        lane_schema = MATRIX.load_json(
+            repository_root
+            / "ci-artifacts"
+            / "schemas"
+            / "hosted-installed-tool-lane.schema.json"
+        )
+        readiness_schema = MATRIX.load_json(
+            repository_root
+            / "ci-artifacts"
+            / "schemas"
+            / "hosted-installed-tool-publication-readiness.schema.json"
+        )
+
+        locked_oracles = {
+            oracle
+            for lane in lock["lanes"].values()
+            for oracle in lane["oracles"]
+        }
+        schema_oracles = set(
+            lane_schema["$defs"]["oracleInvocation"]["properties"]["oracle"]["enum"]
+        )
+
+        self.assertEqual(schema_oracles, locked_oracles)
+        self.assertIn("realizationIdentitySHA256", lane_schema["required"])
+        self.assertIn("realizationIdentitySHA256", readiness_schema["required"])
+        self.assertIn(
+            "realizationIdentitySHA256",
+            readiness_schema["properties"]["lanes"]["items"]["properties"],
+        )
+
+    def test_publication_finalizer_rejects_cross_lane_realization_drift(self) -> None:
+        repository_root = RUNNER_PATH.parents[2]
+        lock_path = (
+            repository_root
+            / "ci-artifacts"
+            / "contracts"
+            / "hosted-installed-tool-lock.json"
+        )
+        lock = MATRIX.load_json(lock_path)
+        expected_corners = sorted(
+            corner["id"] for corner in lock["process"]["corners"]
+        )
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            input_root = root / "lanes"
+            design_artifacts = [
+                {
+                    "role": "canonicalCorpus",
+                    "path": "corpus.json",
+                    "sha256": "e" * 64,
+                    "byteCount": 1,
+                }
+            ]
+            for index, lane_name in enumerate(sorted(lock["lanes"])):
+                evidence = {
+                    "schemaVersion": 1,
+                    "kind": "hosted-installed-tool-lane",
+                    "status": "passed",
+                    "generatedAt": "2026-08-11T00:00:00Z",
+                    "lane": lane_name,
+                    "package": {
+                        "repository": lock["lanes"][lane_name]["repository"],
+                        "revision": "1" * 40,
+                    },
+                    "profileIdentitySHA256": "a" * 64,
+                    "realizationIdentitySHA256": (
+                        "c" * 64 if index == 0 else "b" * 64
+                    ),
+                    "toolchainManifestSHA256": "d" * 64,
+                    "designInputIdentity": {
+                        "sha256": "f" * 64,
+                        "artifacts": design_artifacts,
+                    },
+                    "qualifiedCornerIDs": (
+                        expected_corners
+                        if lane_name
+                        in {"pex", "timing", "electrical-signoff", "xcircuite"}
+                        else []
+                    ),
+                    "oracleInvocations": [
+                        {"designIdentitySHA256": "f" * 64}
+                    ],
+                    "releaseHandoffTestFilters": [],
+                    "releaseHandoffEvidence": None,
+                }
+                if lane_name == "xcircuite":
+                    evidence["releaseHandoffTestFilters"] = [
+                        "EndToEndDesignFlowTests",
+                        "ReleaseFlowStageExecutorTests",
+                        "ReleaseSignoffRawEvidenceValidatorTests",
+                    ]
+                    evidence["releaseHandoffEvidence"] = {
+                        "status": "passed",
+                        "designIdentitySHA256": "f" * 64,
+                        "inputArtifacts": design_artifacts,
+                    }
+                MATRIX.write_json(
+                    input_root / lane_name / "lane-evidence.json",
+                    evidence,
+                )
+
+            output = root / "publication-readiness.json"
+            with patch.object(
+                MATRIX,
+                "validate_consumed_input_contract",
+                return_value=None,
+            ):
+                result = MATRIX.finalize(
+                    SimpleNamespace(
+                        lock=str(lock_path),
+                        input_root=str(input_root),
+                        output=str(output),
+                    )
+                )
+
+            report = MATRIX.load_json(output)
+            self.assertEqual(result, 0)
+            self.assertEqual(report["status"], "blocked")
+            self.assertIsNone(report["realizationIdentitySHA256"])
+            self.assertIn(
+                "realization_identity_not_uniform",
+                {diagnostic["code"] for diagnostic in report["diagnostics"]},
+            )
 
     def test_checked_in_corpus_materializes_exact_bytes(self) -> None:
         lock_path = (

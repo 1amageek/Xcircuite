@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import DesignFlowKernel
 import DRCEngine
 import Foundation
@@ -12,7 +13,7 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
         provenance: ExecutionProvenance,
         resultArtifacts: [ArtifactReference],
         qualificationScope: ToolQualificationScope,
-        rawEvidence: [ArtifactReference],
+        rawEvidence: [FlowArtifactBinding],
         reading artifacts: any FlowArtifactPersisting
     ) async throws {
         try requireQualifiedProducer(
@@ -23,7 +24,7 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
               provenance.environment != nil,
               !resultArtifacts.isEmpty,
               Set(resultArtifacts).count == resultArtifacts.count,
-              Set(resultArtifacts) == Set(rawEvidence) else {
+              Set(resultArtifacts) == Set(rawEvidence.map(\.reference)) else {
             throw violation("timing raw evidence must exactly match the canonical result artifacts")
         }
         try validateProducerBoundArtifacts(rawEvidence, producer: provenance.producer)
@@ -35,8 +36,8 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
     func validatePEX(
         _ result: PEXRunResult,
         qualificationScope: ToolQualificationScope,
-        manifestArtifact: ArtifactReference?,
-        rawEvidence: [ArtifactReference],
+        manifestArtifact: FlowArtifactBinding?,
+        rawEvidence: [FlowArtifactBinding],
         reading artifacts: any FlowArtifactPersisting
     ) async throws {
         let producer = result.provenance.producer
@@ -61,8 +62,8 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
         guard decodedManifest == result.artifactManifest else {
             throw violation("retained PEX manifest does not equal the canonical result manifest")
         }
-        let expectedArtifacts = Set(result.artifacts + [manifestArtifact])
-        guard Set(rawEvidence) == expectedArtifacts else {
+        let expectedArtifacts = Set(result.artifacts + [manifestArtifact.reference])
+        guard Set(rawEvidence.map(\.reference)) == expectedArtifacts else {
             throw violation("PEX raw evidence does not exactly cover the canonical manifest artifacts")
         }
         try validateProducerBoundArtifacts(rawEvidence, producer: producer)
@@ -74,9 +75,9 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
     func validateDRC(
         _ execution: DRCExecutionResult,
         qualificationScope: ToolQualificationScope,
-        manifestArtifact: ArtifactReference?,
-        reportArtifact: ArtifactReference?,
-        rawEvidence: [ArtifactReference],
+        manifestArtifact: FlowArtifactBinding?,
+        reportArtifact: FlowArtifactBinding?,
+        rawEvidence: [FlowArtifactBinding],
         reading artifacts: any FlowArtifactPersisting
     ) async throws {
         let producer = execution.provenance.producer
@@ -119,7 +120,7 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
             id: "manifest",
             path: manifestURL,
             records: manifest.outputs,
-            manifestReference: retainedManifest.reference
+            manifestBinding: retainedManifest.binding
         )
         try await validateOutputCoverage(
             manifest.outputs,
@@ -155,9 +156,9 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
     func validateLVS(
         _ execution: LVSExecutionResult,
         qualificationScope: ToolQualificationScope,
-        manifestArtifact: ArtifactReference?,
-        reportArtifact: ArtifactReference?,
-        rawEvidence: [ArtifactReference],
+        manifestArtifact: FlowArtifactBinding?,
+        reportArtifact: FlowArtifactBinding?,
+        rawEvidence: [FlowArtifactBinding],
         reading artifacts: any FlowArtifactPersisting
     ) async throws {
         let producer = execution.provenance.producer
@@ -209,7 +210,7 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
             id: "manifest",
             path: manifestURL,
             records: manifest.outputs,
-            manifestReference: retainedManifest.reference
+            manifestBinding: retainedManifest.binding
         )
         try await validateOutputCoverage(
             manifest.outputs,
@@ -236,7 +237,7 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
     }
 
     private func validateProducerBoundArtifacts(
-        _ references: [ArtifactReference],
+        _ references: [FlowArtifactBinding],
         producer: ProducerIdentity
     ) throws {
         guard !references.isEmpty,
@@ -247,31 +248,31 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
     }
 
     private func retainedArtifact(
-        _ reference: ArtifactReference,
+        _ binding: FlowArtifactBinding,
         matching url: URL,
         producer: ProducerIdentity,
         reading artifacts: any FlowArtifactPersisting
-    ) async throws -> (reference: ArtifactReference, data: Data) {
-        guard reference.producer == producer,
-              reference.digest.algorithm == .sha256,
-              reference.byteCount > 0 else {
+    ) async throws -> (binding: FlowArtifactBinding, data: Data) {
+        guard binding.producer == producer,
+              binding.reference.digest.algorithm == .sha256,
+              binding.reference.byteCount > 0 else {
             throw violation("raw artifact \(url.lastPathComponent) has an invalid retained reference")
         }
-        let data = try await artifacts.loadArtifactContent(for: reference)
+        let data = try await artifacts.loadArtifactContent(for: binding)
         let sourceData = try readOnDiskArtifact(url)
         guard data == sourceData,
-              reference.byteCount == UInt64(data.count),
-              try SHA256ContentDigester().digest(data: data) == reference.digest else {
+              binding.reference.byteCount == UInt64(data.count),
+              try SHA256ContentDigester().digest(data: data) == binding.reference.digest else {
             throw violation("raw artifact \(url.lastPathComponent) does not match its explicit retained reference")
         }
-        return (reference, data)
+        return (binding, data)
     }
 
     private func validateManifestRecord<Record>(
         id: String,
         path: URL,
         records: [Record],
-        manifestReference: ArtifactReference
+        manifestBinding: FlowArtifactBinding
     ) throws where Record: RawManifestRecord {
         let matches = records.filter { $0.recordID == id && $0.isManifest }
         let recordedURL = try matches.first.map {
@@ -284,9 +285,9 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
               record.byteCountValue == nil,
               record.sha256Value == nil,
               recordedURL?.standardizedFileURL == path.standardizedFileURL,
-              manifestReference.locator.role == .output,
-              manifestReference.kind == .report,
-              manifestReference.format == .json else {
+              manifestBinding.role == .output,
+              manifestBinding.kind == .report,
+              manifestBinding.format == .json else {
             throw violation("manifest must contain one unhashed self record bound to the retained manifest")
         }
     }
@@ -295,8 +296,8 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
         _ records: [Record],
         required: [(String, Record.KindValue)],
         reportURL: URL,
-        reportArtifact: ArtifactReference,
-        artifacts: [ArtifactReference],
+        reportArtifact: FlowArtifactBinding,
+        artifacts: [FlowArtifactBinding],
         producer: ProducerIdentity,
         reading persistence: any FlowArtifactPersisting
     ) async throws where Record: RawManifestRecord {
@@ -316,9 +317,9 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
             guard matches.count == 1, let record = matches.first,
                   recordedReportURL?.standardizedFileURL == reportURL.standardizedFileURL,
                   record.sha256Value?.caseInsensitiveCompare(
-                      reportArtifact.digest.hexadecimalValue
+                      reportArtifact.reference.digest.hexadecimalValue
                   ) == .orderedSame,
-                  record.byteCountValue == Int(reportArtifact.byteCount),
+                  record.byteCountValue == Int(reportArtifact.reference.byteCount),
                   (record.byteCountValue ?? 0) > 0 else {
                 throw violation("raw artifact manifest is missing required output \(requirement.0)")
             }
@@ -338,9 +339,9 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
             }
             let matches = artifacts.filter {
                 $0.producer == producer
-                    && $0.digest.algorithm == .sha256
-                    && $0.digest.hexadecimalValue.caseInsensitiveCompare(sha256) == .orderedSame
-                    && $0.byteCount == UInt64(count)
+                    && $0.reference.digest.algorithm == .sha256
+                    && $0.reference.digest.hexadecimalValue.caseInsensitiveCompare(sha256) == .orderedSame
+                    && $0.reference.byteCount == UInt64(count)
             }
             guard matches.count == 1, let reference = matches.first else {
                 throw violation("manifest output \(record.recordID) is not uniquely retained in release evidence")
@@ -358,8 +359,8 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
         }
         let references = try records.map { record -> ArtifactReference in
             guard let reference = record.sourceReference,
-                  reference.locator.role == .input,
-                  drcSourceKind(for: record.kind) == reference.locator.kind,
+                  reference.descriptor.role == .input,
+                  drcSourceKind(for: record.kind) == reference.descriptor.kind,
                   recordMatchesReference(record, reference: reference) else {
                 throw violation("DRC manifest input \(record.id) does not retain its exact source artifact identity")
             }
@@ -383,8 +384,8 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
         let references = try records.map { record -> ArtifactReference in
             switch (record.sourceReference, record.derivedReference) {
             case let (.some(source), .none):
-                guard source.locator.role == .input,
-                      lvsSourceKind(for: record.kind) == source.locator.kind,
+                guard source.descriptor.role == .input,
+                      lvsSourceKind(for: record.kind) == source.descriptor.kind,
                       recordMatchesReference(record, reference: source) else {
                     throw violation("LVS manifest input \(record.id) does not retain its exact source artifact identity")
                 }
@@ -392,9 +393,8 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
             case let (.none, .some(derived)):
                 guard allowsDerivedLayoutNetlist,
                       record.kind == .layoutNetlist,
-                      derived.locator.role == .output,
-                      derived.locator.kind == .netlist,
-                      derived.producer != nil,
+                      derived.descriptor.role == .output,
+                      derived.descriptor.kind == .netlist,
                       recordMatchesReference(record, reference: derived) else {
                     throw violation("LVS manifest input \(record.id) has an invalid derived layout-netlist identity")
                 }

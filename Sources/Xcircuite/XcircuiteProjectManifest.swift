@@ -3,20 +3,23 @@ import DesignFlowKernel
 import Foundation
 
 public struct XcircuiteProjectManifest: Sendable, Hashable, Codable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 4
 
     public let schemaVersion: Int
     public internal(set) var identity: FlowProjectIdentity
-    public internal(set) var files: [ArtifactReference]
+    public internal(set) var databaseMounts: [XcircuiteDesignDatabaseMount]
+    public internal(set) var files: [FlowArtifactBinding]
     public internal(set) var runs: [FlowRunReference]
 
     init(
         identity: FlowProjectIdentity,
-        files: [ArtifactReference] = [],
+        databaseMounts: [XcircuiteDesignDatabaseMount] = [],
+        files: [FlowArtifactBinding] = [],
         runs: [FlowRunReference] = []
     ) {
         schemaVersion = Self.currentSchemaVersion
         self.identity = identity
+        self.databaseMounts = databaseMounts
         self.files = files
         self.runs = runs
     }
@@ -24,6 +27,7 @@ public struct XcircuiteProjectManifest: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion
         case identity
+        case databaseMounts
         case files
         case runs
     }
@@ -39,7 +43,11 @@ public struct XcircuiteProjectManifest: Sendable, Hashable, Codable {
             )
         }
         identity = try container.decode(FlowProjectIdentity.self, forKey: .identity)
-        files = try container.decode([ArtifactReference].self, forKey: .files)
+        databaseMounts = try container.decode(
+            [XcircuiteDesignDatabaseMount].self,
+            forKey: .databaseMounts
+        )
+        files = try container.decode([FlowArtifactBinding].self, forKey: .files)
         runs = try container.decode([FlowRunReference].self, forKey: .runs)
 
         do {
@@ -60,6 +68,7 @@ public struct XcircuiteProjectManifest: Sendable, Hashable, Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(schemaVersion, forKey: .schemaVersion)
         try container.encode(identity, forKey: .identity)
+        try container.encode(databaseMounts, forKey: .databaseMounts)
         try container.encode(files, forKey: .files)
         try container.encode(runs, forKey: .runs)
     }
@@ -93,6 +102,29 @@ public struct XcircuiteProjectManifest: Sendable, Hashable, Codable {
             throw XcircuiteWorkspaceStoreError.invalidProjectManifest("identity.topDesignName must not be empty.")
         }
 
+        var mountIDs: Set<XcircuiteDatabaseMountID> = []
+        var mountAliases: Set<XcircuiteDatabaseMountAlias> = []
+        var expectedDatabaseIDs: Set<DesignDatabaseID> = []
+        for mount in databaseMounts {
+            try mount.validate()
+            guard mountIDs.insert(mount.mountID).inserted else {
+                throw XcircuiteDatabaseMountManifestError.duplicateMountID(mount.mountID)
+            }
+            guard mountAliases.insert(mount.alias).inserted else {
+                throw XcircuiteDatabaseMountManifestError.duplicateMountAlias(mount.alias)
+            }
+            guard expectedDatabaseIDs.insert(mount.expectedDatabaseID).inserted else {
+                throw XcircuiteDatabaseMountManifestError.duplicateExpectedDatabaseID(
+                    mount.expectedDatabaseID
+                )
+            }
+        }
+        guard databaseMounts == databaseMounts.sorted(by: {
+            $0.mountID < $1.mountID
+        }) else {
+            throw XcircuiteDatabaseMountManifestError.nonCanonicalDatabaseMountOrder
+        }
+
         var runIDs: Set<String> = []
         var runManifestPaths: Set<String> = []
         for reference in runs {
@@ -118,17 +150,21 @@ public struct XcircuiteProjectManifest: Sendable, Hashable, Codable {
             throw XcircuiteWorkspaceStoreError.invalidProjectManifest("runs must be sorted by runID.")
         }
 
-        var fileLocators: Set<ArtifactLocator> = []
-        for reference in files {
-            try XcircuiteWorkspaceLayout.validateProjectRelativePath(reference.path)
-            guard fileLocators.insert(reference.locator).inserted else {
+        var filePaths: Set<ArtifactRelativePath> = []
+        for binding in files {
+            guard case .local(_, _, let relativePath) = binding.availability else {
                 throw XcircuiteWorkspaceStoreError.invalidProjectManifest(
-                    "file locator for '\(reference.path)' with role "
-                        + "'\(reference.locator.role.rawValue)' must be unique."
+                    "project file '\(binding.logicalID)' must have local availability."
                 )
             }
-            try FlowIdentifierValidator().validate(reference.artifactID, kind: .artifactID)
-            try validateRunManifestProjection(reference, registeredRunIDs: runIDs)
+            try XcircuiteWorkspaceLayout.validateProjectRelativePath(relativePath.stringValue)
+            guard filePaths.insert(relativePath).inserted else {
+                throw XcircuiteWorkspaceStoreError.invalidProjectManifest(
+                    "file path '\(relativePath.stringValue)' must be unique."
+                )
+            }
+            try FlowIdentifierValidator().validate(binding.logicalID, kind: .artifactID)
+            try validateRunManifestProjection(binding, registeredRunIDs: runIDs)
         }
         guard files == files.sorted(by: Self.artifactReferenceOrder) else {
             throw XcircuiteWorkspaceStoreError.invalidProjectManifest(
@@ -138,40 +174,29 @@ public struct XcircuiteProjectManifest: Sendable, Hashable, Codable {
     }
 
     private static func artifactReferenceOrder(
-        _ lhs: ArtifactReference,
-        _ rhs: ArtifactReference
+        _ lhs: FlowArtifactBinding,
+        _ rhs: FlowArtifactBinding
     ) -> Bool {
-        if lhs.locator.location.value != rhs.locator.location.value {
-            return lhs.locator.location.value < rhs.locator.location.value
-        }
-        if lhs.locator.role.rawValue != rhs.locator.role.rawValue {
-            return lhs.locator.role.rawValue < rhs.locator.role.rawValue
-        }
-        if lhs.locator.kind.rawValue != rhs.locator.kind.rawValue {
-            return lhs.locator.kind.rawValue < rhs.locator.kind.rawValue
-        }
-        if lhs.locator.format.rawValue != rhs.locator.format.rawValue {
-            return lhs.locator.format.rawValue < rhs.locator.format.rawValue
-        }
-        return lhs.id.rawValue < rhs.id.rawValue
+        (lhs.path, lhs.logicalID, lhs.reference.id.description)
+            < (rhs.path, rhs.logicalID, rhs.reference.id.description)
     }
 
     private func validateRunManifestProjection(
-        _ reference: ArtifactReference,
+        _ binding: FlowArtifactBinding,
         registeredRunIDs: Set<String>
     ) throws {
-        let components = reference.path.split(separator: "/", omittingEmptySubsequences: false)
+        let components = binding.path.split(separator: "/", omittingEmptySubsequences: false)
         let pathRunID = components.count == 4
             && components[0] == Substring(XcircuiteWorkspaceLayout.directoryName)
             && components[1] == "runs"
             && components[3] == "manifest.json"
             ? String(components[2])
             : nil
-        let isProjection = reference.artifactID == "run-manifest"
+        let isProjection = binding.logicalID == "run-manifest"
 
         guard isProjection || pathRunID == nil else {
             throw XcircuiteWorkspaceStoreError.invalidProjectManifest(
-                "canonical run manifest '\(reference.path)' must use artifactID 'run-manifest'."
+                "canonical run manifest '\(binding.path)' must use logicalID 'run-manifest'."
             )
         }
         guard isProjection else {
@@ -179,10 +204,10 @@ public struct XcircuiteProjectManifest: Sendable, Hashable, Codable {
         }
         guard let pathRunID,
               registeredRunIDs.contains(pathRunID),
-              reference.kind == .other,
-              reference.format == .json else {
+              binding.kind == .other,
+              binding.format == .json else {
             throw XcircuiteWorkspaceStoreError.invalidProjectManifest(
-                "run manifest projection '\(reference.path)' must identify a registered canonical manifest with integrity metadata."
+                "run manifest projection '\(binding.path)' must identify a registered canonical manifest with integrity metadata."
             )
         }
     }

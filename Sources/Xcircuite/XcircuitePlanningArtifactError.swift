@@ -6,6 +6,7 @@ public enum XcircuitePlanningArtifactError: Error, LocalizedError, Equatable {
     case invalidJSONLLine(path: String, line: Int, message: String)
     case duplicateRejectedPlan(rejectionID: String)
     case concurrentAppendConflict(path: String)
+    case invalidArtifactBindingCardinality(logicalID: String, count: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -19,6 +20,8 @@ public enum XcircuitePlanningArtifactError: Error, LocalizedError, Equatable {
             "Planning artifact rejected-plan ledger already contains rejectionID \(rejectionID)."
         case .concurrentAppendConflict(let path):
             "Planning artifact append could not converge after concurrent updates at \(path)."
+        case .invalidArtifactBindingCardinality(let logicalID, let count):
+            "Planning artifact \(logicalID) resolved to \(count) exact materializations; expected one."
         }
     }
 }

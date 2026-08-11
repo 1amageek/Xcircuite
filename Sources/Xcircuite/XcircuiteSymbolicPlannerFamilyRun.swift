@@ -15,10 +15,10 @@ public struct XcircuiteSymbolicPlannerFamilyRun: Codable, Sendable, Hashable {
     public var selectedCandidateIndex: Int
     public var selectedStrategy: String
     public var selectedPlanID: String
-    public var selectedCandidatePlanArtifact: ArtifactReference
-    public var selectedSymbolicPlannerTraceArtifact: ArtifactReference
-    public var promotedCandidatePlanArtifact: ArtifactReference
-    public var promotedSymbolicPlannerTraceArtifact: ArtifactReference
+    public var selectedCandidatePlanArtifact: FlowArtifactBinding
+    public var selectedSymbolicPlannerTraceArtifact: FlowArtifactBinding
+    public var promotedCandidatePlanArtifact: FlowArtifactBinding
+    public var promotedSymbolicPlannerTraceArtifact: FlowArtifactBinding
     public var candidates: [XcircuiteSymbolicPlannerFamilyCandidateResult]
     public var diagnostics: [String]
 
@@ -35,10 +35,10 @@ public struct XcircuiteSymbolicPlannerFamilyRun: Codable, Sendable, Hashable {
         selectedCandidateIndex: Int,
         selectedStrategy: String,
         selectedPlanID: String,
-        selectedCandidatePlanArtifact: ArtifactReference,
-        selectedSymbolicPlannerTraceArtifact: ArtifactReference,
-        promotedCandidatePlanArtifact: ArtifactReference,
-        promotedSymbolicPlannerTraceArtifact: ArtifactReference,
+        selectedCandidatePlanArtifact: FlowArtifactBinding,
+        selectedSymbolicPlannerTraceArtifact: FlowArtifactBinding,
+        promotedCandidatePlanArtifact: FlowArtifactBinding,
+        promotedSymbolicPlannerTraceArtifact: FlowArtifactBinding,
         candidates: [XcircuiteSymbolicPlannerFamilyCandidateResult],
         diagnostics: [String] = []
     ) {

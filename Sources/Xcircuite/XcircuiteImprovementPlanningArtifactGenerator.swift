@@ -594,22 +594,22 @@ public struct XcircuiteImprovementPlanningArtifactGenerator: Sendable {
     private func archivedReference(
         role: String,
         iteration: XcircuiteNumericRepairLoopIteration
-    ) -> ArtifactReference? {
+    ) -> FlowArtifactBinding? {
         iteration.archivedArtifactRefs.first {
-            $0.id.rawValue == "planning-numeric-repair-loop-iteration-\(iteration.iterationIndex)-\(role)"
+            $0.logicalID == "planning-numeric-repair-loop-iteration-\(iteration.iterationIndex)-\(role)"
         }
     }
 
     private func optionalJSON<T: Decodable & Sendable>(
         _ type: T.Type,
-        from reference: ArtifactReference?
+        from binding: FlowArtifactBinding?
     ) async throws -> T? {
-        guard let reference else {
+        guard let binding else {
             return nil
         }
         return try JSONDecoder().decode(
             T.self,
-            from: try await workspaceStore.loadArtifactContent(for: reference)
+            from: try await workspaceStore.loadArtifactContent(for: binding)
         )
     }
 

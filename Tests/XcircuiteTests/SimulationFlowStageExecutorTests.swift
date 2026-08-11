@@ -95,18 +95,19 @@ struct SimulationFlowStageExecutorTests {
             CoreSpiceSimulationResult.self,
             from: Data(contentsOf: root.appending(path: canonicalResultArtifact.path))
         )
-        #expect(canonicalResult.provenance.inputs == [inputNetlist])
+        #expect(canonicalResult.provenance.inputs == [inputNetlist.reference])
         #expect(canonicalResult.provenance.producer.identifier == "corespice")
         #expect(canonicalResult.provenance.producer.version == "1.0.0")
-        #expect(canonicalResult.artifacts == [waveformArtifact, measurementsArtifact])
+        #expect(canonicalResult.artifacts == [
+            waveformArtifact.reference,
+            measurementsArtifact.reference,
+        ])
         #expect(waveformArtifact.producer == canonicalResult.provenance.producer)
         #expect(measurementsArtifact.producer == canonicalResult.provenance.producer)
         #expect(canonicalResultArtifact.producer == canonicalResult.provenance.producer)
         let ledger = try await XcircuiteWorkspaceStore(projectRoot: root)
             .loadRunLedger(runID: "run-sim")
-        #expect(ledger.artifacts.first {
-            $0.locator == canonicalResultArtifact.locator
-        } == canonicalResultArtifact)
+        #expect(ledger.artifacts.contains(canonicalResultArtifact))
         let summaryArtifact = try #require(artifacts.first { $0.artifactID == "simulation-summary" })
         #expect(summaryArtifact.producer == canonicalResult.provenance.producer)
         let summary = try decodeSimulationSummary(summaryArtifact, root: root)
@@ -438,20 +439,30 @@ struct SimulationFlowStageExecutorTests {
         let netlistData = Data(rcNetlist.utf8)
         try netlistData.write(to: netlistURL, options: [.atomic])
         let netlistPath = ".xcircuite/runs/run-sim-input-digest/stages/005-netlist/raw/input.cir"
+        let mismatchedReference = try fixtureArtifactReference(
+            artifactID: "source-netlist",
+            path: netlistPath,
+            kind: .netlist,
+            format: .spice,
+            sha256: String(repeating: "0", count: 64),
+            byteCount: Int64(netlistData.count)
+        )
+        let mismatchedBinding = try FlowArtifactBinding(
+            logicalID: "source-netlist",
+            reference: mismatchedReference,
+            availability: .local(
+                artifactID: mismatchedReference.id,
+                rootID: workspaceStore.artifactRootID,
+                relativePath: ArtifactRelativePath(
+                    segments: netlistPath.split(separator: "/").map(String.init)
+                )
+            )
+        )
         try await persistTestStageResult(
             FlowStageResult(
                 stageID: "005-netlist",
                 status: .succeeded,
-                artifacts: [
-                    try fixtureArtifactReference(
-                        artifactID: "source-netlist",
-                        path: netlistPath,
-                        kind: .netlist,
-                        format: .spice,
-                        sha256: String(repeating: "0", count: 64),
-                        byteCount: Int64(netlistData.count),
-                    ),
-                ]
+                artifacts: [mismatchedBinding]
             ),
             runID: "run-sim-input-digest",
             store: workspaceStore
@@ -1100,22 +1111,24 @@ struct SimulationFlowStageExecutorTests {
     }
 
     private func decodeSimulationSummary(
-        _ reference: ArtifactReference,
+        _ binding: FlowArtifactBinding,
         root: URL
     ) throws -> SimulationRunSummaryReport {
-        try JSONDecoder().decode(
+        let path = try binding.requireLocalRelativePath().stringValue
+        return try JSONDecoder().decode(
             SimulationRunSummaryReport.self,
-            from: Data(contentsOf: root.appending(path: reference.path))
+            from: Data(contentsOf: root.appending(path: path))
         )
     }
 
     private func decodeArtifactEnvelope(
-        _ reference: ArtifactReference,
+        _ binding: FlowArtifactBinding,
         root: URL
     ) throws -> FlowArtifactEnvelope {
-        try JSONDecoder().decode(
+        let path = try binding.requireLocalRelativePath().stringValue
+        return try JSONDecoder().decode(
             FlowArtifactEnvelope.self,
-            from: Data(contentsOf: root.appending(path: reference.path))
+            from: Data(contentsOf: root.appending(path: path))
         )
     }
 

@@ -62,14 +62,14 @@ Each successful toolchain manifest records:
 | Runner | Locked runner image, platform, architecture |
 | Compiler host | Locked `DEVELOPER_DIR`, exact Xcode build output, exact Swift version output, hosted image OS, and hosted image version |
 
-Every package lane extracts the same qualified archive and recomputes all executable, source-built dependency, and PDK asset digests. Two identities remain deliberately separate:
+Every package lane extracts the same qualified archive and recomputes all executable, source-built dependency, and PDK asset digests. It retains both identities plus the complete manifest digest in its lane evidence. The finalizer requires one exact value for each across every lane. Two semantic identities remain deliberately separate:
 
 | Identity | Stability contract |
 |---|---|
 | Profile identity | Canonical digest of the resolved lock, including the triggering Xcircuite revision; equal across clean environments that execute the same profile |
 | Realization identity | Canonical digest of the exact host, executable, dependency, and process artifact identities; equal across lanes that consume one acquired archive |
 
-Timestamps, log paths, and temporary roots are excluded from both identities. Executable and process artifact digests remain part of the realization identity. Publication readiness is blocked unless every lane reports one profile identity and one realization identity.
+Timestamps, log paths, and temporary roots are excluded from both semantic identities. Executable and process artifact digests remain part of the realization identity. Publication readiness is blocked unless every lane reports one profile identity, one realization identity, and one complete toolchain-manifest digest.
 
 ## Real execution
 

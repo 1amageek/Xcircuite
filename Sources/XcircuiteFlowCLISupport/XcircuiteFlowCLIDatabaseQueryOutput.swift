@@ -1,0 +1,55 @@
+import CircuiteFoundation
+import DesignDatabaseCore
+import Xcircuite
+
+public struct XcircuiteFlowCLIDatabaseQueryOutput:
+    Codable,
+    Sendable,
+    Hashable
+{
+    public static let currentSchemaVersion = 1
+
+    public let schemaVersion: Int
+    public let targetMountID: XcircuiteDatabaseMountID
+    public let revision: DesignRevisionReference
+    public let page: DesignQueryPage
+
+    public init(
+        targetMountID: XcircuiteDatabaseMountID,
+        revision: DesignRevisionReference,
+        page: DesignQueryPage
+    ) {
+        schemaVersion = Self.currentSchemaVersion
+        self.targetMountID = targetMountID
+        self.revision = revision
+        self.page = page
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case targetMountID
+        case revision
+        case page
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        guard schemaVersion == Self.currentSchemaVersion else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .schemaVersion,
+                in: container,
+                debugDescription: "Expected database query output schema version \(Self.currentSchemaVersion)."
+            )
+        }
+        targetMountID = try container.decode(
+            XcircuiteDatabaseMountID.self,
+            forKey: .targetMountID
+        )
+        revision = try container.decode(
+            DesignRevisionReference.self,
+            forKey: .revision
+        )
+        page = try container.decode(DesignQueryPage.self, forKey: .page)
+    }
+}

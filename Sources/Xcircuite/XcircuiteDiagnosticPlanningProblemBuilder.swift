@@ -4,10 +4,10 @@ import LVSEngine
 import PEXEngine
 import DesignFlowKernel
 
-public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
-    public init() {}
+package struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
+    package init() {}
 
-    public func makeDRCRepairProblem(
+    package func makeDRCRepairProblem(
         runID: String,
         summary: DRCRunSummaryReport,
         summaryArtifactPath: String,
@@ -17,6 +17,57 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
         repairHints: DRCRepairHintReport? = nil,
         repairHintArtifactPath: String? = nil,
         actionDomainArtifactPath: String? = nil
+    ) throws -> XcircuiteCircuitPlanningProblem {
+        try buildDRCRepairProblem(
+            runID: runID,
+            summary: summary,
+            summaryArtifactPath: summaryArtifactPath,
+            layoutArtifactPath: layoutArtifactPath,
+            layoutNetlistPath: layoutNetlistPath,
+            schematicNetlistPath: schematicNetlistPath,
+            repairHints: repairHints,
+            repairHintArtifactPath: repairHintArtifactPath,
+            actionDomainArtifactPath: actionDomainArtifactPath,
+            includeCandidateActions: true
+        )
+    }
+
+    func makeDRCRepairDraft(
+        runID: String,
+        summary: DRCRunSummaryReport,
+        summaryArtifactPath: String,
+        layoutArtifactPath: String?,
+        layoutNetlistPath: String? = nil,
+        schematicNetlistPath: String? = nil,
+        repairHints: DRCRepairHintReport? = nil,
+        repairHintArtifactPath: String? = nil,
+        actionDomainArtifactPath: String? = nil
+    ) throws -> XcircuitePlanningProblemDraft {
+        XcircuitePlanningProblemDraft(problem: try buildDRCRepairProblem(
+            runID: runID,
+            summary: summary,
+            summaryArtifactPath: summaryArtifactPath,
+            layoutArtifactPath: layoutArtifactPath,
+            layoutNetlistPath: layoutNetlistPath,
+            schematicNetlistPath: schematicNetlistPath,
+            repairHints: repairHints,
+            repairHintArtifactPath: repairHintArtifactPath,
+            actionDomainArtifactPath: actionDomainArtifactPath,
+            includeCandidateActions: false
+        ))
+    }
+
+    private func buildDRCRepairProblem(
+        runID: String,
+        summary: DRCRunSummaryReport,
+        summaryArtifactPath: String,
+        layoutArtifactPath: String?,
+        layoutNetlistPath: String?,
+        schematicNetlistPath: String?,
+        repairHints: DRCRepairHintReport?,
+        repairHintArtifactPath: String?,
+        actionDomainArtifactPath: String?,
+        includeCandidateActions: Bool
     ) throws -> XcircuiteCircuitPlanningProblem {
         try FlowIdentifierValidator().validate(runID, kind: .runID)
         let problemID = try identifier("\(runID)-drc-repair-problem")
@@ -86,8 +137,11 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
             : try activeBuckets.enumerated().map { index, bucket in
                 try drcObjective(bucket: bucket, index: index, summaryRefID: summaryRef.refID)
             }
-        let candidateActions = !actionableHints.isEmpty
-            ? try actionableHints.enumerated().map { index, hint in
+        let candidateActions: [XcircuitePlanningCandidateAction]
+        if !includeCandidateActions {
+            candidateActions = []
+        } else if !actionableHints.isEmpty {
+            candidateActions = try actionableHints.enumerated().map { index, hint in
                 try drcCandidateAction(
                     hint: hint,
                     objectiveID: objectives[index].objectiveID,
@@ -96,14 +150,16 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
                     topCell: summary.summary.topCell
                 )
             }
-            : try activeBuckets.enumerated().flatMap { index, bucket in
-            try drcCandidateActions(
-                bucket: bucket,
-                objectiveID: objectives[index].objectiveID,
-                index: index,
-                includesLVSRefs: layoutNetlistPath != nil && schematicNetlistPath != nil,
-                topCell: summary.summary.topCell
-            )
+        } else {
+            candidateActions = try activeBuckets.enumerated().flatMap { index, bucket in
+                try drcCandidateActions(
+                    bucket: bucket,
+                    objectiveID: objectives[index].objectiveID,
+                    index: index,
+                    includesLVSRefs: layoutNetlistPath != nil && schematicNetlistPath != nil,
+                    topCell: summary.summary.topCell
+                )
+            }
         }
 
         return XcircuiteCircuitPlanningProblem(
@@ -116,16 +172,20 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
                 summaryRefID: summaryRef.refID,
                 actionDomainRefID: actionDomainRef.refID
             ),
-            riskClassifications: drcRiskClassifications(
-                objectives: objectives,
-                candidateActions: candidateActions
-            ),
+            riskClassifications: includeCandidateActions
+                ? drcRiskClassifications(
+                    objectives: objectives,
+                    candidateActions: candidateActions
+                )
+                : drcDiagnosticRiskClassifications(objectives: objectives),
             objectives: objectives,
             constraints: drcConstraints(
                 summaryRefID: summaryRef.refID,
                 repairHintRefID: repairHintRef?.refID
             ),
-            actionDomainRefs: ["drc-signoff", "layout-edit", "lvs-signoff"],
+            actionDomainRefs: includeCandidateActions
+                ? ["drc-signoff", "layout-edit", "lvs-signoff"]
+                : [],
             candidateActions: candidateActions,
             costModel: defaultCostModel(primaryDomain: "drc"),
             verificationGates: [
@@ -149,7 +209,7 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
         )
     }
 
-    public func makeLVSRepairProblem(
+    package func makeLVSRepairProblem(
         runID: String,
         summary: LVSRunSummaryReport,
         summaryArtifactPath: String,
@@ -159,6 +219,57 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
         repairHints: LVSRepairHintReport? = nil,
         repairHintArtifactPath: String? = nil,
         actionDomainArtifactPath: String? = nil
+    ) throws -> XcircuiteCircuitPlanningProblem {
+        try buildLVSRepairProblem(
+            runID: runID,
+            summary: summary,
+            summaryArtifactPath: summaryArtifactPath,
+            layoutArtifactPath: layoutArtifactPath,
+            layoutNetlistPath: layoutNetlistPath,
+            schematicNetlistPath: schematicNetlistPath,
+            repairHints: repairHints,
+            repairHintArtifactPath: repairHintArtifactPath,
+            actionDomainArtifactPath: actionDomainArtifactPath,
+            includeCandidateActions: true
+        )
+    }
+
+    func makeLVSRepairDraft(
+        runID: String,
+        summary: LVSRunSummaryReport,
+        summaryArtifactPath: String,
+        layoutArtifactPath: String?,
+        layoutNetlistPath: String? = nil,
+        schematicNetlistPath: String? = nil,
+        repairHints: LVSRepairHintReport? = nil,
+        repairHintArtifactPath: String? = nil,
+        actionDomainArtifactPath: String? = nil
+    ) throws -> XcircuitePlanningProblemDraft {
+        XcircuitePlanningProblemDraft(problem: try buildLVSRepairProblem(
+            runID: runID,
+            summary: summary,
+            summaryArtifactPath: summaryArtifactPath,
+            layoutArtifactPath: layoutArtifactPath,
+            layoutNetlistPath: layoutNetlistPath,
+            schematicNetlistPath: schematicNetlistPath,
+            repairHints: repairHints,
+            repairHintArtifactPath: repairHintArtifactPath,
+            actionDomainArtifactPath: actionDomainArtifactPath,
+            includeCandidateActions: false
+        ))
+    }
+
+    private func buildLVSRepairProblem(
+        runID: String,
+        summary: LVSRunSummaryReport,
+        summaryArtifactPath: String,
+        layoutArtifactPath: String?,
+        layoutNetlistPath: String?,
+        schematicNetlistPath: String?,
+        repairHints: LVSRepairHintReport?,
+        repairHintArtifactPath: String?,
+        actionDomainArtifactPath: String?,
+        includeCandidateActions: Bool
     ) throws -> XcircuiteCircuitPlanningProblem {
         try FlowIdentifierValidator().validate(runID, kind: .runID)
         let problemID = try identifier("\(runID)-lvs-repair-problem")
@@ -229,8 +340,11 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
             : try activeBuckets.enumerated().map { index, bucket in
                 try lvsObjective(bucket: bucket, index: index, summaryRefID: summaryRef.refID)
             }
-        let candidateActions = !actionableHints.isEmpty
-            ? try actionableHints.enumerated().map { index, hint in
+        let candidateActions: [XcircuitePlanningCandidateAction]
+        if !includeCandidateActions {
+            candidateActions = []
+        } else if !actionableHints.isEmpty {
+            candidateActions = try actionableHints.enumerated().map { index, hint in
                 try lvsCandidateAction(
                     hint: hint,
                     objectiveID: objectives[index].objectiveID,
@@ -239,7 +353,8 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
                     topCell: summary.summary.topCell
                 )
             }
-            : try activeBuckets.enumerated().flatMap { index, bucket in
+        } else {
+            candidateActions = try activeBuckets.enumerated().flatMap { index, bucket in
                 try lvsCandidateActions(
                     bucket: bucket,
                     objectiveID: objectives[index].objectiveID,
@@ -248,6 +363,7 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
                     topCell: summary.summary.topCell
                 )
             }
+        }
 
         return XcircuiteCircuitPlanningProblem(
             problemID: problemID,
@@ -259,24 +375,30 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
                 summaryRefID: summaryRef.refID,
                 actionDomainRefID: actionDomainRef.refID
             ),
-            riskClassifications: lvsRiskClassifications(
-                objectives: objectives,
-                candidateActions: candidateActions
-            ),
+            riskClassifications: includeCandidateActions
+                ? lvsRiskClassifications(
+                    objectives: objectives,
+                    candidateActions: candidateActions
+                )
+                : lvsDiagnosticRiskClassifications(objectives: objectives),
             objectives: objectives,
             constraints: lvsConstraints(
                 summaryRefID: summaryRef.refID,
                 repairHintRefID: repairHintRef?.refID
             ),
-            actionDomainRefs: lvsActionDomainRefs(candidateActions: candidateActions),
+            actionDomainRefs: includeCandidateActions
+                ? lvsActionDomainRefs(candidateActions: candidateActions)
+                : [],
             candidateActions: candidateActions,
             costModel: defaultCostModel(primaryDomain: "lvs"),
-            verificationGates: lvsProblemVerificationGates(candidateActions: candidateActions),
+            verificationGates: includeCandidateActions
+                ? lvsProblemVerificationGates(candidateActions: candidateActions)
+                : lvsDiagnosticVerificationGates(),
             resumeContract: defaultResumeContract()
         )
     }
 
-    public func makePEXRecoveryProblem(
+    package func makePEXRecoveryProblem(
         runID: String,
         summary: PEXRunSummaryReport,
         summaryArtifactPath: String,
@@ -286,6 +408,57 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
         metricReportPath: String? = nil,
         metricReport: PostLayoutComparisonReport? = nil,
         actionDomainArtifactPath: String? = nil
+    ) throws -> XcircuiteCircuitPlanningProblem {
+        try buildPEXRecoveryProblem(
+            runID: runID,
+            summary: summary,
+            summaryArtifactPath: summaryArtifactPath,
+            layoutArtifactPath: layoutArtifactPath,
+            sourceNetlistPath: sourceNetlistPath,
+            technologyArtifactPath: technologyArtifactPath,
+            metricReportPath: metricReportPath,
+            metricReport: metricReport,
+            actionDomainArtifactPath: actionDomainArtifactPath,
+            includeCandidateActions: true
+        )
+    }
+
+    func makePEXRecoveryDraft(
+        runID: String,
+        summary: PEXRunSummaryReport,
+        summaryArtifactPath: String,
+        layoutArtifactPath: String?,
+        sourceNetlistPath: String?,
+        technologyArtifactPath: String? = nil,
+        metricReportPath: String? = nil,
+        metricReport: PostLayoutComparisonReport? = nil,
+        actionDomainArtifactPath: String? = nil
+    ) throws -> XcircuitePlanningProblemDraft {
+        XcircuitePlanningProblemDraft(problem: try buildPEXRecoveryProblem(
+            runID: runID,
+            summary: summary,
+            summaryArtifactPath: summaryArtifactPath,
+            layoutArtifactPath: layoutArtifactPath,
+            sourceNetlistPath: sourceNetlistPath,
+            technologyArtifactPath: technologyArtifactPath,
+            metricReportPath: metricReportPath,
+            metricReport: metricReport,
+            actionDomainArtifactPath: actionDomainArtifactPath,
+            includeCandidateActions: false
+        ))
+    }
+
+    private func buildPEXRecoveryProblem(
+        runID: String,
+        summary: PEXRunSummaryReport,
+        summaryArtifactPath: String,
+        layoutArtifactPath: String?,
+        sourceNetlistPath: String?,
+        technologyArtifactPath: String?,
+        metricReportPath: String?,
+        metricReport: PostLayoutComparisonReport?,
+        actionDomainArtifactPath: String?,
+        includeCandidateActions: Bool
     ) throws -> XcircuiteCircuitPlanningProblem {
         try FlowIdentifierValidator().validate(runID, kind: .runID)
         let problemID = try identifier("\(runID)-pex-recovery-problem")
@@ -338,14 +511,19 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
         )
         let sourceRefs = metricReportPath == nil ? [summaryRef] : [summaryRef, metricReportRef]
         let initialStateRefs = [layoutRef, sourceNetlistRef, technologyRef, actionDomainRef].compactMap { $0 }
-        let pexGateHints = pexGateInputHints(summary: summary)
-        let candidateActions = try objectives.enumerated().flatMap { index, objective in
-            try pexCandidateActions(
-                objective: objective,
-                index: index,
-                hasMetricReport: metricReportPath != nil,
-                pexGateHints: pexGateHints
-            )
+        let candidateActions: [XcircuitePlanningCandidateAction]
+        if includeCandidateActions {
+            let pexGateHints = pexGateInputHints(summary: summary)
+            candidateActions = try objectives.enumerated().flatMap { index, objective in
+                try pexCandidateActions(
+                    objective: objective,
+                    index: index,
+                    hasMetricReport: metricReportPath != nil,
+                    pexGateHints: pexGateHints
+                )
+            }
+        } else {
+            candidateActions = []
         }
 
         return XcircuiteCircuitPlanningProblem(
@@ -358,18 +536,25 @@ public struct XcircuiteDiagnosticPlanningProblemBuilder: Sendable {
                 summaryRefID: summaryRef.refID,
                 actionDomainRefID: actionDomainRef.refID
             ),
-            riskClassifications: pexRiskClassifications(
-                objectives: objectives,
-                candidateActions: candidateActions,
-                hasMetricReport: metricReportPath != nil
-            ),
+            riskClassifications: includeCandidateActions
+                ? pexRiskClassifications(
+                    objectives: objectives,
+                    candidateActions: candidateActions,
+                    hasMetricReport: metricReportPath != nil
+                )
+                : pexDiagnosticRiskClassifications(
+                    objectives: objectives,
+                    hasMetricReport: metricReportPath != nil
+                ),
             objectives: objectives,
             constraints: pexConstraints(
                 summaryRefID: summaryRef.refID,
                 metricReportRefID: metricReportRef.refID,
                 hasMetricReport: metricReportPath != nil
             ),
-            actionDomainRefs: ["pex-extraction", "simulation-analysis", "layout-edit", "drc-signoff", "lvs-signoff"],
+            actionDomainRefs: includeCandidateActions
+                ? ["pex-extraction", "simulation-analysis", "layout-edit", "drc-signoff", "lvs-signoff"]
+                : [],
             candidateActions: candidateActions,
             costModel: pexCostModel(),
             verificationGates: [

@@ -1,4 +1,3 @@
-import DesignFlowKernel
 import Foundation
 import DesignFlowKernel
 
@@ -31,8 +30,8 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusReport: Codable, Sendable, Ha
     public var status: Status
     public var summary: Summary
     public var caseResults: [CaseResult]
-    public var suiteSpecArtifact: ArtifactReference?
-    public var reportArtifact: ArtifactReference?
+    public var suiteSpecArtifact: FlowArtifactBinding?
+    public var reportArtifact: FlowArtifactBinding?
 
     public init(
         schemaVersion: Int = 1,
@@ -40,8 +39,8 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusReport: Codable, Sendable, Ha
         status: Status,
         summary: Summary,
         caseResults: [CaseResult],
-        suiteSpecArtifact: ArtifactReference? = nil,
-        reportArtifact: ArtifactReference? = nil
+        suiteSpecArtifact: FlowArtifactBinding? = nil,
+        reportArtifact: FlowArtifactBinding? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.suiteID = suiteID
@@ -107,8 +106,8 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusReport: Codable, Sendable, Ha
         public var coverageTags: [String]
         public var oracleReadiness: [XcircuiteGeneratedLayoutSignoffCorpusRequest.OracleReadiness]
         public var stageResults: [StageResult]
-        public var sourceArtifactRefs: [ArtifactReference]
-        public var signoffArtifactRefs: [ArtifactReference]
+        public var sourceArtifactRefs: [FlowArtifactBinding]
+        public var signoffArtifactRefs: [FlowArtifactBinding]
         public var diagnostics: [Diagnostic]
 
         public init(
@@ -121,8 +120,8 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusReport: Codable, Sendable, Ha
             coverageTags: [String],
             oracleReadiness: [XcircuiteGeneratedLayoutSignoffCorpusRequest.OracleReadiness],
             stageResults: [StageResult],
-            sourceArtifactRefs: [ArtifactReference],
-            signoffArtifactRefs: [ArtifactReference],
+            sourceArtifactRefs: [FlowArtifactBinding],
+            signoffArtifactRefs: [FlowArtifactBinding],
             diagnostics: [Diagnostic]
         ) {
             self.caseID = caseID

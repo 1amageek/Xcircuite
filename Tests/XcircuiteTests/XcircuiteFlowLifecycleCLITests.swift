@@ -37,7 +37,7 @@ struct XcircuiteFlowLifecycleCLITests {
         )
         #expect(review.runID == runID)
         #expect(review.artifacts.first(where: {
-            $0.reference.artifactID == "analysis-summary"
+            $0.binding.logicalID == "analysis-summary"
         }) != nil)
 
         let ladder: FlowRunStageArtifactLadderBuildResult = try await runCLI(
@@ -210,8 +210,15 @@ struct XcircuiteFlowLifecycleCLITests {
         )
         #expect(retentionBuild.index.status == .passed)
         #expect(retentionBuild.index.appendOnly)
-        #expect(retentionBuild.artifact.artifactID == "qualification-retention-index")
-        #expect(retentionBuild.artifact.path.contains("/qualification/retention-index-sha256-"))
+        let retentionLedger = try await store.loadRunLedger(runID: runID)
+        let retentionBinding = try #require(
+            retentionLedger.artifacts.first {
+                $0.logicalID == "qualification-retention-index"
+                    && $0.reference == retentionBuild.artifact
+            }
+        )
+        #expect(retentionBinding.logicalID == "qualification-retention-index")
+        #expect(retentionBinding.path.contains("/qualification/retention-index-sha256-"))
 
         let actionCountAfterRetentionBuild = try await store.loadRunLedger(runID: runID).actions.count
         let repeatedRetentionBuild: FlowRunReleaseRetentionIndexBuildResult = try await runCLI(
@@ -247,9 +254,18 @@ struct XcircuiteFlowLifecycleCLITests {
             ]
         )
         #expect(changedRetentionBuild.artifact != retentionBuild.artifact)
-        #expect(changedRetentionBuild.artifact.path != retentionBuild.artifact.path)
-        #expect(try await store.artifactExists(at: retentionBuild.artifact.locator))
-        #expect(try await store.artifactExists(at: changedRetentionBuild.artifact.locator))
+        let changedRetentionLedger = try await store.loadRunLedger(runID: runID)
+        let changedRetentionBinding = try #require(
+            changedRetentionLedger.artifacts.first {
+                $0.logicalID == "qualification-retention-index"
+                    && $0.reference == changedRetentionBuild.artifact
+            }
+        )
+        #expect(changedRetentionBinding.path != retentionBinding.path)
+        let retentionPath = try retentionBinding.requireLocalRelativePath()
+        let changedRetentionPath = try changedRetentionBinding.requireLocalRelativePath()
+        #expect(try await store.artifactExists(at: retentionPath))
+        #expect(try await store.artifactExists(at: changedRetentionPath))
 
         let retentionValidation: FlowRunReleaseRetentionValidationResult = try await runCLI(
             "validate-retention-index",
@@ -286,7 +302,7 @@ struct XcircuiteFlowLifecycleCLITests {
         #expect(requirements["contract-audit"]?.artifactPaths == [
             try #require(evidenceByID["qualification-contract-audit"]).path,
         ])
-        #expect(requirements["retention-index"]?.artifactPaths == [changedRetentionBuild.artifact.path])
+        #expect(requirements["retention-index"]?.artifactPaths == [changedRetentionBinding.path])
     }
 
     @Test func approvalCommandBindsPersistedPlanAndStageEvidence() async throws {
@@ -481,8 +497,8 @@ struct XcircuiteFlowLifecycleCLITests {
             actor: FlowRunActor(kind: .agent, identifier: "integration-agent"),
             actionKind: "analysis.execute",
             status: actionStatus,
-            inputs: [planReference],
-            outputs: [summaryReference]
+            inputs: [planReference.reference],
+            outputs: [summaryReference.reference]
         )
         let toolchain: FlowToolchainManifest? = status.isTerminal
             ? FlowToolchainManifest(
@@ -497,17 +513,18 @@ struct XcircuiteFlowLifecycleCLITests {
             : nil
         let evidence: EvidenceManifest? = if status.isTerminal {
             EvidenceManifest(
+                id: EvidenceManifestID(high: 1, low: 1),
                 provenance: try ExecutionProvenance(
                     producer: ProducerIdentity(
                         kind: .engine,
                         identifier: "integration-analysis",
                         version: "1"
                     ),
-                    inputs: [planReference],
+                    inputs: [planReference.reference],
                     startedAt: now,
                     completedAt: now
                 ),
-                artifacts: references
+                artifacts: references.map(\.reference)
             )
         } else {
             nil
@@ -533,14 +550,20 @@ struct XcircuiteFlowLifecycleCLITests {
         role: ArtifactRole,
         kind: ArtifactKind,
         store: XcircuiteWorkspaceStore
-    ) async throws -> ArtifactReference {
-        try await store.write(data, to: path)
-        return try await store.makeArtifactReference(
-            forProjectRelativePath: path,
-            artifactID: artifactID,
-            role: role,
-            kind: kind,
-            format: .json
+    ) async throws -> FlowArtifactBinding {
+        try await store.persistProjectArtifact(
+            content: data,
+            logicalID: artifactID,
+            relativePath: try ArtifactRelativePath(
+                segments: path.split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(
+                role: role,
+                kind: kind,
+                format: .json
+            ),
+            producer: nil,
+            mode: .replaceable
         )
     }
 

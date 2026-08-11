@@ -125,7 +125,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 kind: ArtifactKind.layout,
                 mode: .replaceable
             )
-            let inputManifest = ElectricalSignoffInputArtifactManifest(
+            let inputManifest = try ElectricalSignoffInputArtifactManifest(
                 runID: context.runID,
                 stageID: stage.stageID,
                 inputArtifacts: inputArtifacts
@@ -231,40 +231,15 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         kind: ArtifactKind,
         format: ArtifactFormat,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
-        switch input {
-        case .artifact(let suppliedReference):
-            _ = try await input.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            )
-            return ArtifactReference(
-                id: try ArtifactID(rawValue: artifactID),
-                locator: ArtifactLocator(
-                    location: suppliedReference.locator.location,
-                    role: .input,
-                    kind: kind,
-                    format: format
-                ),
-                digest: suppliedReference.digest,
-                byteCount: suppliedReference.byteCount,
-                producer: suppliedReference.producer
-            )
-        case .path, .stageArtifact, .stageRawArtifact:
-            let url = try await input.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            )
-            return try StageArtifactReferenceBuilder().reference(
-                for: url,
-                projectRoot: try context.xcircuiteProjectRoot(),
-                artifactID: artifactID,
-                kind: kind,
-                format: format
-            )
-        }
+    ) async throws -> FlowArtifactBinding {
+        try await input.resolveArtifactReference(
+            projectRoot: try context.xcircuiteProjectRoot(),
+            runDirectory: try context.xcircuiteRunDirectory(),
+            infrastructure: context.infrastructure,
+            artifactID: artifactID,
+            kind: kind,
+            format: format
+        )
     }
 
     private func artifactFormat(for format: LayoutFileFormat) -> ArtifactFormat {
@@ -282,19 +257,6 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         case .cif, .dxf, .odb:
             return .raw
         }
-    }
-
-    private func projectRelativePath(for url: URL, projectRoot: URL) throws -> String {
-        let rootPath = projectRoot.standardizedFileURL.path(percentEncoded: false)
-        let artifactPath = url.standardizedFileURL.path(percentEncoded: false)
-        guard artifactPath.hasPrefix("\(rootPath)/") else {
-            throw ElectricalStandardLayoutImportError.artifactOutsideProject(artifactPath)
-        }
-        let relativePath = String(artifactPath.dropFirst(rootPath.count + 1))
-        guard !relativePath.isEmpty else {
-            throw ElectricalStandardLayoutImportError.artifactOutsideProject(artifactPath)
-        }
-        return relativePath
     }
 
     private func blockedResult(stageID: String, code: String, message: String) -> FlowStageResult {

@@ -144,7 +144,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyBatchRunner: Sendable {
         comparisonID: String,
         candidateID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         guard let solverPlanArtifact = validation.solverResult.solverPlanArtifact else {
             return nil
         }
@@ -170,7 +170,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyBatchRunner: Sendable {
         comparisonID: String,
         candidateID: String,
         projectRoot: URL
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         guard let nativeCertificate = validation.nativeCertificate else {
             return nil
         }
@@ -187,7 +187,7 @@ public struct XcircuiteSymbolicPlannerSolverFamilyBatchRunner: Sendable {
 
     private func promoteIfRequested(
         request: XcircuiteSymbolicPlannerSolverFamilyBatchRequest,
-        comparisonArtifact: ArtifactReference,
+        comparisonArtifact: FlowArtifactBinding,
         projectRoot: URL,
         diagnostics: inout [XcircuiteSymbolicPlannerSolverDiagnostic],
         promoter: XcircuiteSymbolicPlannerSolverFamilyPromoter

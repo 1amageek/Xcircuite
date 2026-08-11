@@ -6,27 +6,28 @@ import Testing
 
 @Suite("Project path boundary")
 struct ProjectPathBoundaryTests {
-    @Test func artifactReferenceAllowsRegularProjectFile() async throws {
+    @Test func artifactBindingAllowsRegularProjectFile() async throws {
         let root = try makeTemporaryRoot("path-boundary-regular")
         defer { removeTemporaryRoot(root) }
         let artifactURL = root.appending(path: "artifact.json")
         try "{}".write(to: artifactURL, atomically: true, encoding: .utf8)
 
-        let reference = try StageArtifactReferenceBuilder().reference(
+        let binding = try StageArtifactReferenceBuilder().reference(
             for: artifactURL,
             projectRoot: root,
             artifactID: "artifact-json",
             kind: .report,
             format: .json,
         )
+        let relativePath = try binding.requireLocalRelativePath()
 
-        #expect(reference.locator.location.value == "artifact.json")
-        #expect(reference.byteCount == 2)
-        #expect(reference.digest.algorithm == .sha256)
-        #expect(reference.digest.hexadecimalValue.isEmpty == false)
+        #expect(relativePath.stringValue == "artifact.json")
+        #expect(binding.reference.byteCount == 2)
+        #expect(binding.reference.digest.algorithm == .sha256)
+        #expect(binding.reference.digest.hexadecimalValue.isEmpty == false)
     }
 
-    @Test func artifactReferenceRejectsSymlinkEscapingProjectBeforeHashing() async throws {
+    @Test func artifactBindingRejectsSymlinkEscapingProjectBeforeHashing() async throws {
         let root = try makeTemporaryRoot("path-boundary-reference")
         defer { removeTemporaryRoot(root) }
         let externalRoot = try makeTemporaryRoot("path-boundary-external")

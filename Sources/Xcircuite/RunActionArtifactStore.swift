@@ -1,4 +1,6 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
+import CircuiteFoundationFoundation
 import DesignFlowKernel
 import Foundation
 
@@ -13,74 +15,42 @@ package struct RunActionArtifactStore: FlowArtifactPersisting {
 
     package func persistArtifact(
         content: Data,
-        id: ArtifactID?,
-        locator: ArtifactLocator,
-        runID: String,
-        mode: FlowArtifactPersistenceMode
-    ) async throws -> ArtifactReference {
-        try await persistArtifact(
-            content: content,
-            id: id,
-            locator: locator,
-            runID: runID,
-            producer: nil,
-            mode: mode
-        )
-    }
-
-    package func persistArtifact(
-        content: Data,
-        id: ArtifactID?,
-        locator: ArtifactLocator,
-        runID: String,
-        producer: ProducerIdentity,
-        mode: FlowArtifactPersistenceMode
-    ) async throws -> ArtifactReference {
-        try await persistArtifact(
-            content: content,
-            id: id,
-            locator: locator,
-            runID: runID,
-            producer: Optional(producer),
-            mode: mode
-        )
-    }
-
-    private func persistArtifact(
-        content: Data,
-        id: ArtifactID?,
-        locator: ArtifactLocator,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
         runID: String,
         producer: ProducerIdentity?,
         mode: FlowArtifactPersistenceMode
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         _ = mode
-        guard let id else {
-            throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
-                runID: runID,
-                path: locator.location.value
-            )
-        }
-        let digest = try SHA256ContentDigester().digest(data: content, using: .sha256)
-        let persistedLocator = try contentAddressedLocator(
-            projectRelativeLocator(locator, runID: runID),
+        let digest = try SHA256ContentDigester().digest(data: content)
+        let path = try contentAddressedPath(
+            projectRelativePath(relativePath, runID: runID),
             digest: digest
         )
-        let reference = ArtifactReference(
-            id: id,
-            locator: persistedLocator,
+        let reference = try ArtifactReference(
             digest: digest,
             byteCount: UInt64(content.count),
+            descriptor: descriptor
+        )
+        let binding = try FlowArtifactBinding(
+            logicalID: logicalID,
+            reference: reference,
+            availability: .local(
+                artifactID: reference.id,
+                rootID: store.artifactRootID,
+                relativePath: path
+            ),
             producer: producer
         )
         let ledger = try await store.loadRunLedger(runID: runID)
-        let actionID = "\(actionKind)-\(id.rawValue)-\(digest.hexadecimalValue)"
+        let actionID = "\(actionKind)-\(logicalID)-\(digest.hexadecimalValue)"
         let action: FlowRunActionRecord
         if let existing = ledger.actions.first(where: { $0.actionID == actionID }) {
             action = existing
         } else {
             let inputs = uniqueReferences(
-                ledger.artifacts + ledger.actions.flatMap(\.outputs)
+                ledger.artifacts.map(\.reference) + ledger.actions.flatMap(\.outputs)
             ).filter { $0 != reference }
             action = FlowRunActionRecord(
                 actionID: actionID,
@@ -94,82 +64,85 @@ package struct RunActionArtifactStore: FlowArtifactPersisting {
         }
         _ = try await store.appendActionArtifact(
             content: content,
-            reference: reference,
+            logicalID: logicalID,
+            relativePath: path,
+            descriptor: descriptor,
+            producer: producer,
             action: action
         )
-        return reference
+        return binding
     }
 
-    package func loadArtifactContent(for reference: ArtifactReference) async throws -> Data {
-        try await store.loadArtifactContent(for: reference)
+    package func loadArtifactContent(
+        for artifact: FlowArtifactBinding
+    ) async throws -> Data {
+        try await store.loadArtifactContent(for: artifact)
     }
 
-    package func loadArtifactContent(at locator: ArtifactLocator) async throws -> Data? {
-        try await store.loadArtifactContent(at: locator)
+    package func loadArtifactContent(
+        at relativePath: ArtifactRelativePath
+    ) async throws -> Data? {
+        try await store.loadArtifactContent(at: relativePath)
     }
 
-    package func artifactExists(at locator: ArtifactLocator) async throws -> Bool {
-        try await store.artifactExists(at: locator)
+    package func artifactExists(
+        at relativePath: ArtifactRelativePath
+    ) async throws -> Bool {
+        try await store.artifactExists(at: relativePath)
     }
 
-    package func verifyArtifact(_ reference: ArtifactReference) async -> ArtifactIntegrity {
-        await store.verifyArtifact(reference)
+    package func verifyArtifact(
+        _ artifact: FlowArtifactBinding
+    ) async -> ArtifactIntegrity {
+        await store.verifyArtifact(artifact)
     }
 
-    private func projectRelativeLocator(
-        _ locator: ArtifactLocator,
+    private func projectRelativePath(
+        _ relativePath: ArtifactRelativePath,
         runID: String
-    ) throws -> ArtifactLocator {
-        guard locator.location.storage == .workspaceRelative else {
+    ) throws -> ArtifactRelativePath {
+        let value = relativePath.stringValue
+        let path = value.hasPrefix(".xcircuite/")
+            ? value
+            : ".xcircuite/\(value)"
+        guard path.hasPrefix(".xcircuite/runs/\(runID)/") else {
             throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
                 runID: runID,
-                path: locator.location.value
+                path: path
             )
         }
-        let path = locator.location.value.hasPrefix(".xcircuite/")
-            ? locator.location.value
-            : ".xcircuite/\(locator.location.value)"
-        return ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: path),
-            role: locator.role,
-            kind: locator.kind,
-            format: locator.format
+        return try ArtifactRelativePath(
+            segments: path.split(separator: "/").map(String.init)
         )
     }
 
-    private func contentAddressedLocator(
-        _ locator: ArtifactLocator,
+    private func contentAddressedPath(
+        _ relativePath: ArtifactRelativePath,
         digest: ContentDigest
-    ) throws -> ArtifactLocator {
-        let path = locator.location.value
+    ) throws -> ArtifactRelativePath {
+        let path = relativePath.stringValue
         let pathExtension = (path as NSString).pathExtension
         let basePath = pathExtension.isEmpty
             ? path
             : String(path.dropLast(pathExtension.count + 1))
         let suffix = "-sha256-\(digest.hexadecimalValue)"
-        let contentAddressedPath = basePath.hasSuffix(suffix)
+        let contentAddressed = basePath.hasSuffix(suffix)
             ? path
             : "\(basePath)\(suffix)\(pathExtension.isEmpty ? "" : ".\(pathExtension)")"
-        return ArtifactLocator(
-            location: try ArtifactLocation(workspaceRelativePath: contentAddressedPath),
-            role: locator.role,
-            kind: locator.kind,
-            format: locator.format
+        return try ArtifactRelativePath(
+            segments: contentAddressed.split(separator: "/").map(String.init)
         )
     }
 
-    private func uniqueReferences(_ references: [ArtifactReference]) -> [ArtifactReference] {
+    private func uniqueReferences(
+        _ references: [ArtifactReference]
+    ) -> [ArtifactReference] {
         var seen: Set<ArtifactReference> = []
         return references
-            .sorted(by: { (left: ArtifactReference, right: ArtifactReference) -> Bool in
-                if left.path != right.path {
-                    return left.path < right.path
-                }
-                if left.locator.role.rawValue != right.locator.role.rawValue {
-                    return left.locator.role.rawValue < right.locator.role.rawValue
-                }
-                return left.artifactID < right.artifactID
-            })
+            .sorted {
+                ($0.id.description, $0.descriptor.role.rawValue)
+                    < ($1.id.description, $1.descriptor.role.rawValue)
+            }
             .filter { seen.insert($0).inserted }
     }
 }
@@ -183,7 +156,7 @@ extension RunActionArtifactStore: FlowRunEvidencePersisting {
 
     package func persistCrossArtifactEvaluation(
         _ evaluation: FlowCrossArtifactEvaluation
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await persistJSON(
             evaluation,
             id: "cross-artifact-evaluation",
@@ -195,7 +168,7 @@ extension RunActionArtifactStore: FlowRunEvidencePersisting {
     package func persistLoopIterationSummaries(
         _ iterations: [FlowLoopIterationSummary],
         runID: String
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await persistJSON(
             iterations,
             id: "agent-loop-iterations",
@@ -206,7 +179,7 @@ extension RunActionArtifactStore: FlowRunEvidencePersisting {
 
     package func persistAgentLoopSnapshot(
         _ snapshot: FlowAgentLoopSnapshot
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         try await persistJSON(
             snapshot,
             id: "agent-loop-snapshot",
@@ -220,19 +193,22 @@ extension RunActionArtifactStore: FlowRunEvidencePersisting {
         id: String,
         path: String,
         runID: String
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try await persistArtifact(
             content: encoder.encode(value),
-            id: ArtifactID(rawValue: id),
-            locator: ArtifactLocator(
-                location: try ArtifactLocation(workspaceRelativePath: path),
+            logicalID: id,
+            relativePath: ArtifactRelativePath(
+                segments: path.split(separator: "/").map(String.init)
+            ),
+            descriptor: ArtifactDescriptor(
                 role: .output,
                 kind: .report,
                 format: .json
             ),
             runID: runID,
+            producer: nil,
             mode: .immutable
         )
     }

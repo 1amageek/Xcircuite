@@ -21,8 +21,6 @@ struct XcircuiteSelectedSuggestedActionResolverTests {
             (.auditProblemTranslation, "audit-problem-translation"),
             (.generateCandidatePlan(rejectedPlansArtifactID: nil), "generate-candidate-plan"),
             (.executeCandidatePlan, "execute-candidate-plan"),
-            (.verifyCandidatePlan(scope: .preExecution), "verify-candidate-plan"),
-            (.verifyCandidatePlan(scope: .postExecution), "verify-candidate-plan"),
             (.generateParameterCandidates, "generate-parameter-candidates"),
             (.synthesizeParameterCandidatePlan, "synthesize-parameter-candidate-plan"),
             (.runNumericRepairLoop, "run-numeric-repair-loop"),
@@ -75,12 +73,104 @@ struct XcircuiteSelectedSuggestedActionResolverTests {
         }
     }
 
+    @Test("candidate mutation and verification require exact artifacts beyond semantic selection")
+    func rejectsCandidateOperationsWithoutExactDispatchArtifacts() async throws {
+        let root = try makeTemporaryRoot("selected-verification-requires-artifacts")
+        defer { removeTemporaryRoot(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await prepareTestRun(runID: "run-1", store: store)
+        try await store.appendRunAction(
+            FlowRunActionRecord(
+                actionID: "selection-verification",
+                runID: "run-1",
+                actor: FlowRunActor(kind: .human, identifier: "reviewer-1"),
+                actionKind: FlowRunSuggestedActionSelection.actionKind,
+                status: .succeeded,
+                context: FlowRunActionContext(
+                    suggestedAction: .init(
+                        nextActionID: "verify-exact-candidate",
+                        nextActionKind: "semanticFlowOperation",
+                        action: FlowRunSuggestedAction(
+                            id: "verify-exact-candidate",
+                            readiness: .ready,
+                            operation: .verifyCandidatePlan(
+                                scope: .postExecution
+                            ),
+                            runID: "run-1",
+                            reason: "Verify the exact candidate."
+                        )
+                    )
+                )
+            )
+        )
+
+        await #expect(
+            throws: XcircuiteSelectedSuggestedActionResolutionError
+                .operationRequiresExplicitArtifacts(
+                    actionID: "verify-exact-candidate"
+                )
+        ) {
+            _ = try await XcircuiteSelectedSuggestedActionResolver(
+                workspaceStore: store
+            ).resolve(
+                request: XcircuiteSelectedSuggestedActionResolutionRequest(
+                    runID: "run-1",
+                    actionID: "verify-exact-candidate"
+                )
+            )
+        }
+
+        try await store.appendRunAction(
+            FlowRunActionRecord(
+                actionID: "selection-execution",
+                runID: "run-1",
+                actor: FlowRunActor(kind: .human, identifier: "reviewer-1"),
+                actionKind: FlowRunSuggestedActionSelection.actionKind,
+                status: .succeeded,
+                context: FlowRunActionContext(
+                    suggestedAction: .init(
+                        nextActionID: "execute-exact-candidate",
+                        nextActionKind: "semanticFlowOperation",
+                        action: FlowRunSuggestedAction(
+                            id: "execute-exact-candidate",
+                            readiness: .ready,
+                            operation: .executeCandidatePlan,
+                            runID: "run-1",
+                            reason: "Execute the exact candidate."
+                        )
+                    )
+                )
+            )
+        )
+        await #expect(
+            throws: XcircuiteSelectedSuggestedActionResolutionError
+                .operationRequiresExplicitArtifacts(
+                    actionID: "execute-exact-candidate"
+                )
+        ) {
+            _ = try await XcircuiteSelectedSuggestedActionResolver(
+                workspaceStore: store
+            ).resolve(
+                request: XcircuiteSelectedSuggestedActionResolutionRequest(
+                    runID: "run-1",
+                    actionID: "execute-exact-candidate"
+                )
+            )
+        }
+    }
+
     @Test func projectsTypedAssociatedValuesWithoutAcceptingRawArguments() async throws {
         let root = try makeTemporaryRoot("selected-action-associated-values")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         try await prepareTestRun(runID: "run-1", store: store)
-        let rejectedPlansArtifactID = try ArtifactID(rawValue: "planning-rejected-plans")
+        let rejectedPlansArtifactID = try ArtifactID(
+            digest: ContentDigest(
+                algorithm: .sha256,
+                hexadecimalValue: String(repeating: "a", count: 64)
+            ),
+            byteCount: 1
+        )
         try await store.appendRunAction(
             FlowRunActionRecord(
                 actionID: "selection-feedback",
@@ -96,7 +186,8 @@ struct XcircuiteSelectedSuggestedActionResolverTests {
                             id: "generate-with-feedback",
                             readiness: .ready,
                             operation: .generateCandidatePlan(
-                                rejectedPlansArtifactID: rejectedPlansArtifactID
+                                rejectedPlansArtifactID:
+                                    rejectedPlansArtifactID.description
                             ),
                             runID: "run-1",
                             reason: "Generate a candidate using retained rejection evidence."
@@ -116,7 +207,7 @@ struct XcircuiteSelectedSuggestedActionResolverTests {
         )
 
         #expect(resolved.dispatchArguments.contains("--rejected-plans-artifact-id"))
-        #expect(resolved.dispatchArguments.contains(rejectedPlansArtifactID.rawValue))
+        #expect(resolved.dispatchArguments.contains(rejectedPlansArtifactID.description))
     }
 
     @Test func preservesDistinctNextActionAndSuggestedActionIdentities() async throws {

@@ -58,19 +58,22 @@ extension XcircuiteCandidatePlanVerifier {
     }
 
     func retainRunArtifacts(
-        _ references: [ArtifactReference],
+        _ references: [FlowArtifactBinding],
         runID: String,
         projectRoot: URL
-    ) async throws -> [ArtifactReference] {
-        var retained: [ArtifactReference] = []
+    ) async throws -> [FlowArtifactBinding] {
+        var retained: [FlowArtifactBinding] = []
         for reference in references {
-            let url = try reference.locator.location.resolvedFileURL(relativeTo: projectRoot)
+            let relativePath = try reference.requireLocalRelativePath()
+            let url = projectRoot.appending(path: relativePath.stringValue)
             retained.append(
                 try await workspaceStore.persistArtifact(
                     content: Data(contentsOf: url, options: [.mappedIfSafe]),
-                    id: reference.id,
-                    locator: reference.locator,
+                    logicalID: reference.logicalID,
+                    relativePath: relativePath,
+                    descriptor: reference.descriptor,
                     runID: runID,
+                    producer: reference.producer,
                     mode: .replaceable
                 )
             )
@@ -78,13 +81,17 @@ extension XcircuiteCandidatePlanVerifier {
         return retained
     }
 
-    func attestedArtifactReferences(runID: String) async throws -> Set<ArtifactReference> {
+    func attestedArtifactReferences(runID: String) async throws -> Set<FlowArtifactBinding> {
         let ledger = try await workspaceStore.loadRunLedger(runID: runID)
-        return Set(ledger.artifacts + ledger.actions.flatMap(\.outputs))
+        return Set(
+            ledger.runManifest.artifacts
+                + ledger.artifacts
+                + ledger.stages.flatMap(\.artifacts)
+        )
     }
 
     func attestedArtifactContent(
-        for reference: ArtifactReference,
+        for reference: FlowArtifactBinding,
         runID: String
     ) async throws -> Data {
         let references = try await attestedArtifactReferences(runID: runID)
@@ -97,10 +104,41 @@ extension XcircuiteCandidatePlanVerifier {
         return try await workspaceStore.loadArtifactContent(for: reference)
     }
 
+    func retainedArtifactBinding(
+        for reference: ArtifactReference,
+        runID: String
+    ) async throws -> FlowArtifactBinding {
+        let matches = try await attestedArtifactReferences(runID: runID)
+            .filter { $0.reference == reference }
+        guard matches.count == 1, let binding = matches.first else {
+            throw XcircuiteCandidatePlanVerificationError.invalidArtifactReference(
+                path: reference.id.description,
+                reason: "content identity must resolve to exactly one attested binding; found \(matches.count)."
+            )
+        }
+        return binding
+    }
+
+    func retainedArtifactBindings(
+        for references: [ArtifactReference],
+        runID: String
+    ) async throws -> [FlowArtifactBinding] {
+        var bindings: [FlowArtifactBinding] = []
+        for reference in uniqueArtifactReferences(references) {
+            bindings.append(
+                try await retainedArtifactBinding(
+                    for: reference,
+                    runID: runID
+                )
+            )
+        }
+        return uniqueArtifactBindings(bindings)
+    }
+
     func retainedArtifactReference(
         for planningReference: XcircuitePlanningReference,
         runID: String
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         guard planningReference.path != nil || planningReference.artifactID != nil else {
             throw XcircuiteCandidatePlanVerificationError.invalidArtifactReference(
                 path: planningReference.refID,
@@ -111,7 +149,7 @@ extension XcircuiteCandidatePlanVerifier {
         let matches = references.filter { reference in
             let pathMatches = planningReference.path.map { reference.path == $0 } ?? true
             let identifierMatches = planningReference.artifactID.map {
-                reference.artifactID == $0
+                reference.logicalID == $0
             } ?? true
             return pathMatches && identifierMatches
         }
@@ -127,7 +165,7 @@ extension XcircuiteCandidatePlanVerifier {
     func verifiedArtifactContent(
         for planningReference: XcircuitePlanningReference,
         runID: String
-    ) async throws -> (reference: ArtifactReference, content: Data) {
+    ) async throws -> (reference: FlowArtifactBinding, content: Data) {
         let reference = try await retainedArtifactReference(
             for: planningReference,
             runID: runID

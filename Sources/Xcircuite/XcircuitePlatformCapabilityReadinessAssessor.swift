@@ -1,5 +1,9 @@
 import Foundation
 import CircuiteFoundation
+import CircuiteFoundationCrypto
+import CircuiteFoundationFileSystem
+import CircuiteFoundationFoundation
+import DesignFlowKernel
 
 public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
     public init() {}
@@ -8,7 +12,8 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
         actionDomainSnapshot: XcircuitePlanningActionDomainSnapshot,
         testEvidence: [XcircuitePlatformCapabilityTestEvidence]? = nil,
         evidenceRoot: URL? = nil,
-        verifications: [XcircuitePlatformCapabilityTestEvidenceVerification] = []
+        verifications: [XcircuitePlatformCapabilityTestEvidenceVerification] = [],
+        agentLoopLineageVerifications: [XcircuiteAgentLoopLineageVerification] = []
     ) -> XcircuitePlatformCapabilityReadinessReport {
         let effectiveTestEvidence = testEvidence ?? defaultTestEvidence()
         let verificationIndex = Dictionary(
@@ -18,6 +23,11 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 }
         )
         let specs = milestoneSpecs()
+        let actionDomainOperations = operationIndex(actionDomainSnapshot)
+        let lineageAudit = auditAgentLoopLineages(
+            agentLoopLineageVerifications,
+            actionDomainOperations: actionDomainOperations
+        )
         let evidenceAudit = audit(
             testEvidence: effectiveTestEvidence,
             milestoneIDs: Set(specs.map(\.milestoneID)),
@@ -29,7 +39,10 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 for: spec,
                 snapshot: actionDomainSnapshot,
                 validTestEvidenceIDs: evidenceAudit.validEvidenceIDsByMilestone[spec.milestoneID, default: []],
-                testEvidenceDiagnostics: evidenceAudit.milestoneDiagnosticsByMilestone[spec.milestoneID, default: []]
+                testEvidenceDiagnostics: evidenceAudit.milestoneDiagnosticsByMilestone[spec.milestoneID, default: []],
+                lineageDiagnostics: spec.milestoneID == "agent-operable-design-loop"
+                    ? lineageAudit.diagnostics
+                    : []
             )
         }
         let executionStatusCounts = Dictionary(
@@ -64,10 +77,12 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 passedTestEvidenceCount: executionStatusCounts[.passed, default: 0],
                 unverifiedTestEvidenceCount: executionStatusCounts[.unverified, default: 0],
                 failedTestEvidenceCount: executionStatusCounts[.failed, default: 0],
-                testEvidenceDiagnosticCount: evidenceAudit.diagnosticCount
+                testEvidenceDiagnosticCount: evidenceAudit.diagnosticCount,
+                verifiedAgentLoopLineageCount: lineageAudit.evidence.count
             ),
             milestones: milestones,
             testEvidence: effectiveTestEvidence,
+            agentLoopLineages: lineageAudit.evidence,
             diagnostics: diagnostics,
             nextActions: stableUnique(diagnostics.flatMap(\.nextActions))
         )
@@ -86,7 +101,8 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
         for spec: MilestoneSpec,
         snapshot: XcircuitePlanningActionDomainSnapshot,
         validTestEvidenceIDs: Set<String>,
-        testEvidenceDiagnostics: [XcircuitePlatformCapabilityDiagnostic]
+        testEvidenceDiagnostics: [XcircuitePlatformCapabilityDiagnostic],
+        lineageDiagnostics: [XcircuitePlatformCapabilityDiagnostic]
     ) -> XcircuitePlatformCapabilityMilestoneReadiness {
         let domainIDs = Set(snapshot.domains.map(\.domainID))
         let operationPairs = operationIndex(snapshot)
@@ -117,6 +133,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             gateCoverage: gateCoverage,
             testEvidenceCoverage: testEvidenceCoverage,
             testEvidenceDiagnostics: testEvidenceDiagnostics,
+            lineageDiagnostics: lineageDiagnostics,
             plannedOperations: plannedOperations,
             partialOperations: partialOperations
         )
@@ -153,10 +170,11 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
         gateCoverage: XcircuitePlatformCapabilityRequirementCoverage,
         testEvidenceCoverage: XcircuitePlatformCapabilityRequirementCoverage,
         testEvidenceDiagnostics: [XcircuitePlatformCapabilityDiagnostic],
+        lineageDiagnostics: [XcircuitePlatformCapabilityDiagnostic],
         plannedOperations: [String],
         partialOperations: [String]
     ) -> [XcircuitePlatformCapabilityDiagnostic] {
-        var values = testEvidenceDiagnostics
+        var values = testEvidenceDiagnostics + lineageDiagnostics
         appendMissingDiagnostics(
             &values,
             milestoneID: spec.milestoneID,
@@ -256,6 +274,203 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             }
         }
         return values
+    }
+
+    private func auditAgentLoopLineages(
+        _ verifications: [XcircuiteAgentLoopLineageVerification],
+        actionDomainOperations: [String: XcircuiteActionDomainOperation]
+    ) -> AgentLoopLineageAudit {
+        guard !verifications.isEmpty else {
+            return AgentLoopLineageAudit(
+                evidence: [],
+                diagnostics: [XcircuitePlatformCapabilityDiagnostic(
+                    severity: "error",
+                    code: "agent-loop-lineage-missing",
+                    message: "Agent-operable readiness requires at least one fully audited planning-to-release lineage.",
+                    milestoneID: "agent-operable-design-loop",
+                    nextActions: ["audit-agent-loop-lineage"]
+                )]
+            )
+        }
+
+        let lineageIDCounts = Dictionary(
+            grouping: verifications.map { $0.lineage.lineageID },
+            by: { $0 }
+        ).mapValues(\.count)
+        let artifactCounts = Dictionary(
+            grouping: verifications.map { $0.lineageArtifact },
+            by: { $0 }
+        ).mapValues(\.count)
+        var evidence: [XcircuitePlatformCapabilityAgentLoopLineageEvidence] = []
+        var acceptedVerifications: [XcircuiteAgentLoopLineageVerification] = []
+        var diagnostics: [XcircuitePlatformCapabilityDiagnostic] = []
+
+        for verification in verifications {
+            let lineage = verification.lineage
+            let expectedIdentities = Set(
+                ([verification.lineageArtifact] + lineage.artifacts.all)
+                    .map(\.reference.id)
+            )
+            let duplicated = lineageIDCounts[lineage.lineageID, default: 0] != 1
+                || artifactCounts[verification.lineageArtifact, default: 0] != 1
+            guard !duplicated else {
+                diagnostics.append(XcircuitePlatformCapabilityDiagnostic(
+                    severity: "error",
+                    code: "agent-loop-lineage-duplicate",
+                    message: "Agent loop lineage \(lineage.lineageID) is duplicated by identity or artifact binding.",
+                    milestoneID: "agent-operable-design-loop",
+                    nextActions: ["deduplicate-agent-loop-lineage:\(lineage.lineageID)"]
+                ))
+                continue
+            }
+            guard verification.verifiedArtifactIdentities == expectedIdentities else {
+                diagnostics.append(XcircuitePlatformCapabilityDiagnostic(
+                    severity: "error",
+                    code: "agent-loop-lineage-verification-incomplete",
+                    message: "Agent loop lineage \(lineage.lineageID) does not verify every retained edge artifact.",
+                    milestoneID: "agent-operable-design-loop",
+                    nextActions: ["reaudit-agent-loop-lineage:\(lineage.lineageID)"]
+                ))
+                continue
+            }
+            let operationLookupKey = "\(lineage.operationRegistration.key.domainID)/\(lineage.operationRegistration.key.operationID)"
+            guard let operation = actionDomainOperations[operationLookupKey],
+                  operation.candidateMutationExecutable,
+                  operation.readinessState == .behaviorallyVerified
+                    || operation.readinessState == .productionQualified,
+                  operation.registrationKind == lineage.operationRegistration.kind,
+                  operation.handlerVersion == lineage.operationRegistration.handlerVersion,
+                  operation.handlerIdentity == lineage.operationRegistration.handlerIdentity else {
+                diagnostics.append(XcircuitePlatformCapabilityDiagnostic(
+                    severity: "error",
+                    code: "agent-loop-lineage-registry-projection-mismatch",
+                    message: "Agent loop lineage \(lineage.lineageID) does not match the executable action-domain registry projection.",
+                    milestoneID: "agent-operable-design-loop",
+                    nextActions: [
+                        "rebuild-action-domain-snapshot:\(operationLookupKey)",
+                        "reaudit-agent-loop-lineage:\(lineage.lineageID)",
+                    ]
+                ))
+                continue
+            }
+            evidence.append(XcircuitePlatformCapabilityAgentLoopLineageEvidence(
+                lineageID: lineage.lineageID,
+                runID: lineage.runID,
+                operationKey: lineage.operationRegistration.key,
+                handlerVersion: lineage.operationRegistration.handlerVersion,
+                lineageArtifact: verification.lineageArtifact,
+                verifiedArtifactIdentityCount: expectedIdentities.count,
+                qualificationState: verification.qualificationState
+            ))
+            acceptedVerifications.append(verification)
+        }
+
+        if evidence.isEmpty, diagnostics.isEmpty {
+            diagnostics.append(XcircuitePlatformCapabilityDiagnostic(
+                severity: "error",
+                code: "agent-loop-lineage-unverified",
+                message: "No agent loop lineage completed artifact and semantic verification.",
+                milestoneID: "agent-operable-design-loop",
+                nextActions: ["audit-agent-loop-lineage"]
+            ))
+        }
+        diagnostics.append(contentsOf: acceptanceCorpusDiagnostics(
+            acceptedVerifications
+        ))
+        return AgentLoopLineageAudit(
+            evidence: evidence.sorted { $0.lineageID < $1.lineageID },
+            diagnostics: diagnostics
+        )
+    }
+
+    private func acceptanceCorpusDiagnostics(
+        _ verifications: [XcircuiteAgentLoopLineageVerification]
+    ) -> [XcircuitePlatformCapabilityDiagnostic] {
+        var diagnostics: [XcircuitePlatformCapabilityDiagnostic] = []
+        for requirement in Self.agentLoopAcceptanceCorpusRequirements {
+            let matches = verifications.filter {
+                $0.lineage.runID == requirement.corpusID
+            }
+            guard matches.count == 1 else {
+                if matches.isEmpty {
+                    diagnostics.append(XcircuitePlatformCapabilityDiagnostic(
+                        severity: "error",
+                        code: "agent-loop-acceptance-corpus-missing",
+                        message: "Required agent loop acceptance corpus is missing: \(requirement.corpusID).",
+                        milestoneID: "agent-operable-design-loop",
+                        nextActions: [
+                            "run-agent-loop-acceptance-corpus:\(requirement.corpusID)",
+                        ]
+                    ))
+                } else {
+                    diagnostics.append(XcircuitePlatformCapabilityDiagnostic(
+                        severity: "error",
+                        code: "agent-loop-acceptance-corpus-ambiguous",
+                        message: "Required agent loop acceptance corpus has multiple accepted lineages: \(requirement.corpusID).",
+                        milestoneID: "agent-operable-design-loop",
+                        nextActions: [
+                            "deduplicate-agent-loop-acceptance-corpus:\(requirement.corpusID)",
+                        ]
+                    ))
+                }
+                continue
+            }
+
+            var stageIDs = Set(
+                matches[0].lineage.verificationEvidence.stageEvidence.map(\.stageID)
+            )
+            if let importStageResult = matches[0].lineage.importStageResult {
+                stageIDs.insert(importStageResult.result.stageID)
+            }
+            let missingStageIDs = requirement.requiredStageIDs
+                .subtracting(stageIDs)
+                .sorted()
+            guard !missingStageIDs.isEmpty else {
+                continue
+            }
+            diagnostics.append(XcircuitePlatformCapabilityDiagnostic(
+                severity: "error",
+                code: "agent-loop-acceptance-stage-coverage-incomplete",
+                message: "Agent loop acceptance corpus \(requirement.corpusID) is missing required verified stages: \(missingStageIDs.joined(separator: ", ")).",
+                milestoneID: "agent-operable-design-loop",
+                nextActions: missingStageIDs.map {
+                    "add-agent-loop-acceptance-stage:\(requirement.corpusID):\($0)"
+                }
+            ))
+        }
+        return diagnostics
+    }
+
+    private static let agentLoopAcceptanceCorpusRequirements = [
+        AgentLoopAcceptanceCorpusRequirement(
+            corpusID: "sky130A-open-reference-v1",
+            requiredStageIDs: [
+                "logic.synthesize",
+                "simulation.core-spice",
+                "layout.command",
+                "drc.native",
+                "signoff.lvs",
+                "pex.extract",
+                "timing.sta",
+                "electrical-signoff",
+            ]
+        ),
+        AgentLoopAcceptanceCorpusRequirement(
+            corpusID: "sky130A-open-reference-dft-v1",
+            requiredStageIDs: [
+                "rtl.lint",
+                "logic.synthesize",
+                "logic.equivalence",
+                "dft.oracle-correlation",
+                "physical.review",
+                "timing.sta",
+            ]
+        ),
+    ]
+
+    private struct AgentLoopAcceptanceCorpusRequirement: Sendable {
+        let corpusID: String
+        let requiredStageIDs: Set<String>
     }
 
     private func reportStatus(
@@ -474,8 +689,8 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
         }
         guard let verification,
               verification.evidenceID == evidence.evidenceID,
-              verification.resultArtifactID == resultArtifact.id,
-              verification.resultDigest == resultArtifact.digest,
+              verification.resultArtifactID == resultArtifact.reference.id,
+              verification.resultDigest == resultArtifact.reference.digest,
               verification.exitStatus == exitStatus else {
             appendDiagnostic(
                 "test-evidence-independent-verification-required",
@@ -506,14 +721,14 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             return .failed
         }
         let artifacts = [resultArtifact] + evidence.retainedArtifacts
-        guard artifacts.allSatisfy({ $0.locator.location.storage == .workspaceRelative }) else {
+        guard artifacts.allSatisfy(isLocalEvidenceBinding) else {
             appendDiagnostic(
                 "test-evidence-artifact-location-invalid",
                 "Retained test evidence artifacts must be workspace-relative: \(evidence.evidenceID)."
             )
             return .failed
         }
-        guard evidence.retainedArtifacts.allSatisfy({ $0.locator.role == .output }) else {
+        guard evidence.retainedArtifacts.allSatisfy({ $0.role == .output }) else {
             appendDiagnostic(
                 "test-evidence-artifact-role-invalid",
                 "Retained test outputs must use the output artifact role: \(evidence.evidenceID)."
@@ -521,9 +736,9 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             return .failed
         }
         guard artifacts.allSatisfy({
-            $0.digest.algorithm == .sha256
-                && $0.digest.hexadecimalValue.count == 64
-                && $0.byteCount > 0
+            $0.reference.digest.algorithm == .sha256
+                && $0.reference.digest.hexadecimalValue.count == 64
+                && $0.reference.byteCount > 0
         }) else {
             appendDiagnostic(
                 "test-evidence-artifact-reference-invalid",
@@ -531,7 +746,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             )
             return .failed
         }
-        guard artifacts.allSatisfy({ LocalArtifactVerifier().verify($0, relativeTo: evidenceRoot).isVerified }) else {
+        guard artifacts.allSatisfy({ verifyEvidenceBinding($0, relativeTo: evidenceRoot) }) else {
             appendDiagnostic(
                 "test-evidence-artifact-integrity-failed",
                 "Retained test evidence digest or byte count verification failed: \(evidence.evidenceID)."
@@ -557,7 +772,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
         }
         let resultURL: URL
         do {
-            resultURL = try resultArtifact.locator.location.resolvedFileURL(relativeTo: evidenceRoot)
+            resultURL = try evidenceURL(for: resultArtifact, relativeTo: evidenceRoot)
         } catch {
             appendDiagnostic(
                 "test-evidence-result-location-invalid",
@@ -579,8 +794,8 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
         guard record.evidenceID == evidence.evidenceID,
               record.testFilter == evidence.testFilter,
               record.command == evidence.command,
-              record.startedAt == provenance.startedAt,
-              record.completedAt == provenance.completedAt,
+              record.startedAt == provenance.startedAt.foundationDate,
+              record.completedAt == provenance.completedAt.foundationDate,
               record.exitStatus == exitStatus,
               record.transcriptArtifact.producer == provenance.producer,
               evidence.retainedArtifacts == [record.transcriptArtifact],
@@ -592,6 +807,46 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             return .failed
         }
         return exitStatus == 0 ? .passed : .failed
+    }
+
+    private func isLocalEvidenceBinding(_ binding: FlowArtifactBinding) -> Bool {
+        if case .local(let artifactID, _, _) = binding.availability {
+            return artifactID == binding.reference.id
+        }
+        return false
+    }
+
+    private func verifyEvidenceBinding(
+        _ binding: FlowArtifactBinding,
+        relativeTo evidenceRoot: URL
+    ) -> Bool {
+        do {
+            let locator = try evidenceLocator(for: binding)
+            return LocalArtifactVerifier().verify(
+                binding.reference,
+                at: locator,
+                relativeTo: evidenceRoot
+            ).isVerified
+        } catch {
+            return false
+        }
+    }
+
+    private func evidenceURL(
+        for binding: FlowArtifactBinding,
+        relativeTo evidenceRoot: URL
+    ) throws -> URL {
+        try evidenceLocator(for: binding).location.resolvedFileURL(relativeTo: evidenceRoot)
+    }
+
+    private func evidenceLocator(for binding: FlowArtifactBinding) throws -> ArtifactLocator {
+        let path = try binding.requireLocalRelativePath()
+        return ArtifactLocator(
+            location: try ArtifactLocation(workspaceRelativePath: path.stringValue),
+            role: binding.role,
+            kind: binding.kind,
+            format: binding.format
+        )
     }
 
     private func invocationContainsBoundedXcodebuildTest(
@@ -1074,9 +1329,9 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 packagePath: "Xcircuite",
                 invocation: xcodebuildTestInvocation(
                     scheme: "Xcircuite-Package",
-                    onlyTesting: "XcircuiteTests/XcircuiteCandidatePlanVerifierTests/verifyCandidatePlanCLIWritesPlanVerificationAndActionRecord()"
+                    onlyTesting: "XcircuiteTests/XcircuiteFlowCLICandidateVerificationTests/requiresDispatchRequest()"
                 ),
-                testFilter: "XcircuiteCandidatePlanVerifierTests/verifyCandidatePlanCLIWritesPlanVerificationAndActionRecord()",
+                testFilter: "XcircuiteFlowCLICandidateVerificationTests/requiresDispatchRequest()",
                 coveredMilestoneIDs: ["agent-operable-design-loop", "human-review-audit"],
                 coveredRequirementKinds: ["operation", "artifact", "verification-gate", "human-review"],
                 coveredArtifactKinds: ["planning/plan-verification/<sha256>.json", "actions.jsonl"]
@@ -1134,9 +1389,9 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 packagePath: "Xcircuite",
                 invocation: xcodebuildTestInvocation(
                     scheme: "Xcircuite-Package",
-                    onlyTesting: "XcircuiteTests/XcircuiteNumericRepairLoopRunnerTests/numericRepairLoopCLIExecutesRejectedFeedbackLoopUntilSimulationMetricPasses()"
+                    onlyTesting: "XcircuiteTests/XcircuiteDatabaseNumericRepairCandidateExecutorTests/terminalizesChildRunForMissingExactTarget()"
                 ),
-                testFilter: "XcircuiteNumericRepairLoopRunnerTests/numericRepairLoopCLIExecutesRejectedFeedbackLoopUntilSimulationMetricPasses()",
+                testFilter: "XcircuiteDatabaseNumericRepairCandidateExecutorTests/terminalizesChildRunForMissingExactTarget()",
                 coveredMilestoneIDs: ["agent-operable-design-loop", "post-layout-improvement-loop"],
                 coveredRequirementKinds: ["repair-loop", "feedback", "simulation-metric-gate"],
                 coveredArtifactKinds: ["planning/numeric-repair-loop.json", "planning/rejected-plans.jsonl"]
@@ -1172,5 +1427,10 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
         var diagnostics: [XcircuitePlatformCapabilityDiagnostic]
         var milestoneDiagnosticsByMilestone: [String: [XcircuitePlatformCapabilityDiagnostic]]
         var diagnosticCount: Int
+    }
+
+    private struct AgentLoopLineageAudit: Sendable, Hashable {
+        var evidence: [XcircuitePlatformCapabilityAgentLoopLineageEvidence]
+        var diagnostics: [XcircuitePlatformCapabilityDiagnostic]
     }
 }

@@ -9,7 +9,7 @@ public struct XcircuiteCandidatePlanRiskApprovalResult: Codable, Sendable, Hasha
     public var approvalID: String
     public var approvalPath: String
     public var approval: FlowApprovalRecord
-    public var approvalArtifact: ArtifactReference
+    public var approvalArtifact: FlowArtifactBinding
     public var nextActions: [String]
 
     public init(
@@ -19,7 +19,7 @@ public struct XcircuiteCandidatePlanRiskApprovalResult: Codable, Sendable, Hasha
         approvalID: String,
         approvalPath: String,
         approval: FlowApprovalRecord,
-        approvalArtifact: ArtifactReference,
+        approvalArtifact: FlowArtifactBinding,
         nextActions: [String]
     ) {
         self.schemaVersion = schemaVersion

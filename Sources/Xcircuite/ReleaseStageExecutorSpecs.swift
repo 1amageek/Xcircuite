@@ -1,5 +1,6 @@
 import Foundation
 import CircuiteFoundation
+import ReleaseCore
 import ToolQualification
 
 public extension XcircuiteFlowStageExecutorSpec {
@@ -54,14 +55,14 @@ public extension XcircuiteFlowStageExecutorSpec {
     struct ReleaseTapeout: Sendable, Hashable, Codable {
         public struct GeometricXOR: Sendable, Hashable, Codable {
             public var qualificationInput: XcircuiteFlowInputReference
-            public var reportOutput: ArtifactLocator
+            public var reportOutput: ReleaseArtifactDestination
             public var arguments: [String]
             public var environment: [String: String]
             public var timeoutSeconds: Double
 
             public init(
                 qualificationInput: XcircuiteFlowInputReference,
-                reportOutput: ArtifactLocator,
+                reportOutput: ReleaseArtifactDestination,
                 arguments: [String] = [],
                 environment: [String: String] = [
                     "LANG": "C",

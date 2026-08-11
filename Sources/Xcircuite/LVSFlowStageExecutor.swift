@@ -176,10 +176,17 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
             try FileManager.default.createDirectory(at: rawDirectory, withIntermediateDirectories: true)
             try await context.checkCancellation()
 
-            let request = try await preparedRequest(
+            let prepared = try await preparedRequest(
                 context: context,
                 workingDirectory: rawDirectory
             )
+            let request = prepared.request
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: request.executionInputArtifacts,
+                    stageID: stage.stageID,
+                    context: context
+                )
             let requestArtifact = try await context.persistJSONArtifact(
                 request,
                 artifactID: "lvs-request",
@@ -199,20 +206,17 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
                     "LVS execution result does not retain the verified flow request."
                 )
             }
-            try validateExecutionProvenance(
+            try await validateExecutionProvenance(
                 executionResult.provenance,
                 request: request,
-                projectRoot: try context.xcircuiteProjectRoot()
+                inputBindings: prepared.inputBindings,
+                context: context
             )
             try await context.checkCancellation()
-            let executionResultArtifact = try await context.persistJSONArtifact(
+            let executionResultArtifact = try await canonicalExecutionResultArtifact(
                 executionResult,
-                artifactID: "lvs-execution-result",
                 stageID: stage.stageID,
-                fileName: "lvs-execution-result.json",
-                kind: .report,
-                producer: executionResult.provenance.producer,
-                mode: .replaceable
+                context: context
             )
             let persistedSummary = try persistSummaryArtifact(
                 from: executionResult,
@@ -353,10 +357,10 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
     private func preparedRequest(
         context: FlowExecutionContext,
         workingDirectory: URL
-    ) async throws -> LVSRequest {
+    ) async throws -> PreparedLVSRequest {
         let projectRoot = try context.xcircuiteProjectRoot()
         let runDirectory = try context.xcircuiteRunDirectory()
-        let layoutNetlistArtifact: ArtifactReference?
+        let layoutNetlistArtifact: FlowArtifactBinding?
         if let layoutNetlistInput {
             layoutNetlistArtifact = try await layoutNetlistInput.resolveArtifactReference(
                 projectRoot: projectRoot,
@@ -369,7 +373,7 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
         } else {
             layoutNetlistArtifact = nil
         }
-        let layoutGDSArtifact: ArtifactReference?
+        let layoutGDSArtifact: FlowArtifactBinding?
         if let layoutGDSInput {
             layoutGDSArtifact = try await layoutGDSInput.resolveArtifactReference(
                 projectRoot: projectRoot,
@@ -464,24 +468,31 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
             terminalEquivalenceArtifact,
             devicePolicyArtifact,
         ].compactMap { $0 }
-        return LVSRequest(
-            layoutNetlistURL: try layoutNetlistArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
-            layoutGDSURL: try layoutGDSArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
+        let inputBindings = try ([schematicArtifact] + optionalArtifacts).map {
+            try $0.lvsArtifactBinding(relativeTo: projectRoot)
+        }
+        let request = LVSRequest(
+            layoutNetlistURL: try layoutNetlistArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
+            layoutGDSURL: try layoutGDSArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             layoutFormat: layoutFormat,
-            schematicNetlistURL: try schematicArtifact.locator.location.resolvedFileURL(relativeTo: projectRoot),
+            schematicNetlistURL: try schematicArtifact.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             topCell: topCell,
-            technologyURL: try technologyArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
-            extractionProfileURL: try extractionProfileArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
-            extractionDeckURL: try extractionDeckArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
+            technologyURL: try technologyArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
+            extractionProfileURL: try extractionProfileArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
+            extractionDeckURL: try extractionDeckArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             processProfileID: processProfileID,
-            waiverURL: try waiverArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
-            modelEquivalenceURL: try modelEquivalenceArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
-            terminalEquivalenceURL: try terminalEquivalenceArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
-            devicePolicyURL: try devicePolicyArtifact?.locator.location.resolvedFileURL(relativeTo: projectRoot),
+            waiverURL: try waiverArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
+            modelEquivalenceURL: try modelEquivalenceArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
+            terminalEquivalenceURL: try terminalEquivalenceArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
+            devicePolicyURL: try devicePolicyArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             workingDirectory: workingDirectory,
             backendSelection: backendSelection,
             options: options,
-            executionInputArtifacts: [schematicArtifact] + optionalArtifacts
+            executionInputBindings: inputBindings
+        )
+        return PreparedLVSRequest(
+            request: request,
+            inputBindings: [schematicArtifact] + optionalArtifacts
         )
     }
 
@@ -493,7 +504,7 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
         artifactID: String,
         kind: ArtifactKind,
         format: ArtifactFormat?
-    ) async throws -> ArtifactReference? {
+    ) async throws -> FlowArtifactBinding? {
         guard let input else {
             return nil
         }
@@ -529,20 +540,27 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
     private func validateExecutionProvenance(
         _ provenance: ExecutionProvenance,
         request: LVSRequest,
-        projectRoot: URL
-    ) throws {
+        inputBindings: [FlowArtifactBinding],
+        context: FlowExecutionContext
+    ) async throws {
         guard provenance.producer.kind == .engine,
               let build = provenance.producer.build,
               isSHA256(build),
               provenance.invocation != nil,
               provenance.environment != nil,
               provenance.inputs == request.executionInputArtifacts,
-              provenance.inputs.allSatisfy({
-                  LocalArtifactVerifier().verify($0, relativeTo: projectRoot).isVerified
-              }) else {
+              inputBindings.map(\.reference) == request.executionInputArtifacts else {
             throw LVSError.backendFailed(
                 "LVS execution provenance does not match the verified request inputs and executable identity."
             )
+        }
+        for binding in inputBindings {
+            let integrity = await context.infrastructure.verifyArtifact(binding)
+            guard integrity.isVerified else {
+                throw LVSError.backendFailed(
+                    "LVS execution input \(binding.logicalID) changed during execution."
+                )
+            }
         }
     }
 
@@ -558,17 +576,8 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
         from executionResult: LVSExecutionResult,
         summaryURL: URL,
         context: FlowExecutionContext
-    ) throws -> [ArtifactReference] {
-        var artifacts: [ArtifactReference] = []
-        if let reportURL = executionResult.reportURL {
-            artifacts.append(try artifactBuilder.reference(
-                for: reportURL,
-                projectRoot: try context.xcircuiteProjectRoot(),
-                kind: .report,
-                format: .json,
-                producer: executionResult.provenance.producer
-            ))
-        }
+    ) throws -> [FlowArtifactBinding] {
+        var artifacts: [FlowArtifactBinding] = []
         if let manifestURL = executionResult.artifactManifestURL {
             artifacts.append(try artifactBuilder.reference(
                 for: manifestURL,
@@ -644,6 +653,47 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
         return artifacts
     }
 
+    private func canonicalExecutionResultArtifact(
+        _ executionResult: LVSExecutionResult,
+        stageID: String,
+        context: FlowExecutionContext
+    ) async throws -> FlowArtifactBinding {
+        guard let reportURL = executionResult.reportURL else {
+            return try await context.persistJSONArtifact(
+                executionResult,
+                artifactID: "lvs-execution-result",
+                stageID: stageID,
+                fileName: "lvs-execution-result.json",
+                kind: .report,
+                producer: executionResult.provenance.producer,
+                mode: .replaceable
+            )
+        }
+
+        let persistedResult: LVSExecutionResult
+        do {
+            let data = try Data(contentsOf: reportURL)
+            persistedResult = try JSONDecoder().decode(LVSExecutionResult.self, from: data)
+        } catch {
+            throw LVSError.artifactWriteFailed(
+                "The LVS report cannot serve as the canonical execution result: \(error.localizedDescription)"
+            )
+        }
+        guard persistedResult == executionResult else {
+            throw LVSError.artifactWriteFailed(
+                "The LVS report does not match the execution result returned by the engine."
+            )
+        }
+        return try artifactBuilder.reference(
+            for: reportURL,
+            projectRoot: try context.xcircuiteProjectRoot(),
+            artifactID: "lvs-execution-result",
+            kind: .report,
+            format: .json,
+            producer: executionResult.provenance.producer
+        )
+    }
+
     private func persistSummaryArtifact(
         from executionResult: LVSExecutionResult,
         projectRoot: URL
@@ -667,7 +717,7 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
         from executionResult: LVSExecutionResult,
         summaryURL: URL,
         context: FlowExecutionContext
-    ) throws -> ArtifactReference? {
+    ) throws -> FlowArtifactBinding? {
         guard let report = executionResult.devicePolicyReport else {
             return nil
         }
@@ -723,4 +773,9 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
             .error
         }
     }
+}
+
+private struct PreparedLVSRequest: Sendable {
+    var request: LVSRequest
+    var inputBindings: [FlowArtifactBinding]
 }

@@ -10,10 +10,10 @@ public struct XcircuiteNumericRepairLoopPolicyTrace: Codable, Sendable, Hashable
     public var selectedCandidateStrategy: String
     public var usesCalibrationArtifacts: Bool
     public var sourceIterationIndexes: [Int]
-    public var metricThresholdProfileArtifact: ArtifactReference?
-    public var costCalibrationArtifact: ArtifactReference?
-    public var paretoCandidatesArtifact: ArtifactReference?
-    public var improvementLoopArtifact: ArtifactReference?
+    public var metricThresholdProfileArtifact: FlowArtifactBinding?
+    public var costCalibrationArtifact: FlowArtifactBinding?
+    public var paretoCandidatesArtifact: FlowArtifactBinding?
+    public var improvementLoopArtifact: FlowArtifactBinding?
     public var reasonCodes: [String]
     public var diagnostics: [String]
 
@@ -25,10 +25,10 @@ public struct XcircuiteNumericRepairLoopPolicyTrace: Codable, Sendable, Hashable
         selectedCandidateStrategy: String,
         usesCalibrationArtifacts: Bool,
         sourceIterationIndexes: [Int] = [],
-        metricThresholdProfileArtifact: ArtifactReference? = nil,
-        costCalibrationArtifact: ArtifactReference? = nil,
-        paretoCandidatesArtifact: ArtifactReference? = nil,
-        improvementLoopArtifact: ArtifactReference? = nil,
+        metricThresholdProfileArtifact: FlowArtifactBinding? = nil,
+        costCalibrationArtifact: FlowArtifactBinding? = nil,
+        paretoCandidatesArtifact: FlowArtifactBinding? = nil,
+        improvementLoopArtifact: FlowArtifactBinding? = nil,
         reasonCodes: [String] = [],
         diagnostics: [String] = []
     ) {

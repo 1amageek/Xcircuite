@@ -16,12 +16,6 @@ extension SignoffResult: ReleaseStageExecutionResult {}
 extension TapeoutResult: ReleaseStageExecutionResult {}
 
 struct ReleaseStageExecutionSupport: Sendable {
-    private let artifactBuilder: StageArtifactReferenceBuilder
-
-    init(artifactBuilder: StageArtifactReferenceBuilder = StageArtifactReferenceBuilder()) {
-        self.artifactBuilder = artifactBuilder
-    }
-
     func persistResult<Result: Encodable>(
         _ result: Result,
         stageID: String,
@@ -29,7 +23,7 @@ struct ReleaseStageExecutionSupport: Sendable {
         context: FlowExecutionContext,
         producer: ProducerIdentity? = nil,
         mode: FlowArtifactPersistenceMode = .replaceable
-    ) async throws -> ArtifactReference {
+    ) async throws -> FlowArtifactBinding {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -50,8 +44,8 @@ struct ReleaseStageExecutionSupport: Sendable {
         stageID: String,
         artifactID: String,
         context: FlowExecutionContext
-    ) async throws -> ArtifactReference {
-        try await context.persistArtifact(
+    ) async throws -> FlowArtifactBinding {
+        return try await context.persistArtifact(
             data,
             artifactID: artifactID,
             stageID: stageID,
@@ -72,16 +66,16 @@ struct ReleaseStageExecutionSupport: Sendable {
 
     func provenance(
         _ provenance: ExecutionProvenance,
-        retaining input: ArtifactReference
+        retaining input: FlowArtifactBinding
     ) throws -> ExecutionProvenance {
         var inputs = provenance.inputs
-        if !inputs.contains(input) {
-            inputs.append(input)
+        if !inputs.contains(input.reference) {
+            inputs.append(input.reference)
         }
         return try ExecutionProvenance(
             producer: provenance.producer,
             supportingTools: provenance.supportingTools,
-            inputs: inputs.sorted { $0.path < $1.path },
+            inputs: inputs.sorted { $0.id.description < $1.id.description },
             invocation: provenance.invocation,
             environment: provenance.environment,
             configurationDigest: provenance.configurationDigest,
@@ -96,7 +90,7 @@ struct ReleaseStageExecutionSupport: Sendable {
     func stageResult<Result: ReleaseStageExecutionResult>(
         result: Result,
         stageID: String,
-        artifacts: [ArtifactReference],
+        artifacts: [FlowArtifactBinding],
         approved: Bool
     ) -> FlowStageResult {
         let diagnostics = result.diagnostics.map(flowDiagnostic)
@@ -160,7 +154,12 @@ struct ReleaseStageExecutionSupport: Sendable {
         )
     }
 
-    private func uniqueArtifacts(_ artifacts: [ArtifactReference]) -> [ArtifactReference] {
-        Array(Set(artifacts)).sorted { $0.path < $1.path }
+    private func uniqueArtifacts(_ artifacts: [FlowArtifactBinding]) -> [FlowArtifactBinding] {
+        Array(Set(artifacts)).sorted(by: {
+            if $0.logicalID != $1.logicalID {
+                return $0.logicalID < $1.logicalID
+            }
+            return $0.reference.id.description < $1.reference.id.description
+        })
     }
 }
