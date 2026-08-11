@@ -41,7 +41,7 @@ public struct XcircuiteSelectedSuggestedActionResolver: XcircuiteSuggestedAction
             )
         }
         switch action.operation {
-        case .executeCandidatePlan, .verifyCandidatePlan:
+        case .executeCandidatePlan, .verifyCandidatePlan, .runNumericRepairLoop:
             throw XcircuiteSelectedSuggestedActionResolutionError
                 .operationRequiresExplicitArtifacts(actionID: action.id)
         default:

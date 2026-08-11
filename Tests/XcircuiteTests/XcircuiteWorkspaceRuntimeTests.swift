@@ -327,7 +327,11 @@ struct XcircuiteWorkspaceRuntimeTests {
         #expect(persistedGraphData == graphData)
         #expect(persistedEvidenceData == resolutionEvidenceData)
 
-        #expect(await session.shutdown() == .closed)
+        async let firstShutdown = session.shutdown()
+        async let concurrentShutdown = session.shutdown()
+        let shutdownResults = await (firstShutdown, concurrentShutdown)
+        #expect(shutdownResults.0 == .closed)
+        #expect(shutdownResults.1 == .closed)
         await #expect(throws: DesignDatabaseError.self) {
             _ = try await mountedHandle.resolve(.named(.main))
         }

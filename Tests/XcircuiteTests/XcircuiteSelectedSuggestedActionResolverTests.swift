@@ -23,7 +23,6 @@ struct XcircuiteSelectedSuggestedActionResolverTests {
             (.executeCandidatePlan, "execute-candidate-plan"),
             (.generateParameterCandidates, "generate-parameter-candidates"),
             (.synthesizeParameterCandidatePlan, "synthesize-parameter-candidate-plan"),
-            (.runNumericRepairLoop, "run-numeric-repair-loop"),
             (.buildStageArtifactLadder, "build-stage-artifact-ladder"),
             (.validateDecisionPacket, "validate-decision-packet"),
             (.buildReleaseEnvelope, "build-release-envelope"),
@@ -154,6 +153,44 @@ struct XcircuiteSelectedSuggestedActionResolverTests {
                 request: XcircuiteSelectedSuggestedActionResolutionRequest(
                     runID: "run-1",
                     actionID: "execute-exact-candidate"
+                )
+            )
+        }
+
+        try await store.appendRunAction(
+            FlowRunActionRecord(
+                actionID: "selection-numeric-repair",
+                runID: "run-1",
+                actor: FlowRunActor(kind: .human, identifier: "reviewer-1"),
+                actionKind: FlowRunSuggestedActionSelection.actionKind,
+                status: .succeeded,
+                context: FlowRunActionContext(
+                    suggestedAction: .init(
+                        nextActionID: "run-numeric-repair",
+                        nextActionKind: "semanticFlowOperation",
+                        action: FlowRunSuggestedAction(
+                            id: "run-numeric-repair",
+                            readiness: .ready,
+                            operation: .runNumericRepairLoop,
+                            runID: "run-1",
+                            reason: "Run numeric repair with exact database inputs."
+                        )
+                    )
+                )
+            )
+        )
+        await #expect(
+            throws: XcircuiteSelectedSuggestedActionResolutionError
+                .operationRequiresExplicitArtifacts(
+                    actionID: "run-numeric-repair"
+                )
+        ) {
+            _ = try await XcircuiteSelectedSuggestedActionResolver(
+                workspaceStore: store
+            ).resolve(
+                request: XcircuiteSelectedSuggestedActionResolutionRequest(
+                    runID: "run-1",
+                    actionID: "run-numeric-repair"
                 )
             )
         }

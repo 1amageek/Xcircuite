@@ -71,8 +71,6 @@ public struct XcircuitePlanningArtifactStore: Sendable {
     public static let rejectedPlansRelativePath = "planning/rejected-plans.jsonl"
     public static let planVerificationArtifactID = "planning-plan-verification"
     public static let planVerificationDirectory = "planning/plan-verification"
-    public static let planExecutionArtifactID = "planning-plan-execution"
-    public static let planExecutionDirectory = "planning/plan-execution"
     public static let candidateCycleHistorySummaryArtifactID = "planning-candidate-cycle-history-summary"
     public static let numericRepairLoopArtifactID = "planning-numeric-repair-loop"
     public static let numericRepairLoopRelativePath = "planning/numeric-repair-loop.json"
@@ -506,17 +504,6 @@ public struct XcircuitePlanningArtifactStore: Sendable {
             value,
             id: Self.planVerificationArtifactID,
             directory: Self.planVerificationDirectory,
-            runID: runID,
-            projectRoot: projectRoot
-        )
-    }
-
-    public func persistPlanExecution(_ value: XcircuiteCandidatePlanExecution, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {
-        try validateRun(value.runID, expected: runID)
-        return try await persistImmutableRunJSON(
-            value,
-            id: Self.planExecutionArtifactID,
-            directory: Self.planExecutionDirectory,
             runID: runID,
             projectRoot: projectRoot
         )

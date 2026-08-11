@@ -139,7 +139,7 @@ public struct XcircuiteRegisteredCandidatePlanBuilder:
                 inputSchemaID: stageThenImport.inputSchemaID,
                 requiredVerification: stageThenImport.requiredVerification
             )
-        case .stage, .policy:
+        case .stage:
             throw XcircuiteRegisteredCandidatePlanBuilderError
                 .operationNotExecutable(operationKey)
         }

@@ -422,7 +422,6 @@ private struct CandidateCommitBindingFixture: Sendable {
             operationKey = importRegistration.registration.key
             operationRegistration = importRegistration.registration
             registry = try XcircuiteOperationRegistry(
-                registrations: [],
                 stageThenImportRegistrations: [importRegistration]
             )
         } else {
@@ -443,7 +442,6 @@ private struct CandidateCommitBindingFixture: Sendable {
             )
             operationRegistration = mutationRegistration.registration
             registry = try XcircuiteOperationRegistry(
-                registrations: [],
                 mutationRegistrations: [mutationRegistration]
             )
         }

@@ -99,7 +99,6 @@ public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
             existingBlockers: blockers
         )
         return try XcircuiteOperationRegistry(
-            registrations: [],
             stageRegistrations: stageRegistrations,
             mutationRegistrations: mutationRegistrations,
             stageThenImportRegistrations: stageThenImportRegistrations,

@@ -237,9 +237,10 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                 evidenceInputValue = nil
                 evidenceBinding = nil
             }
-            var requestBindings = [rtlBinding] + additionalRTLBindings + additionalReferenceBindings
+            var requestBindings = [rtlBinding] + additionalRTLBindings
+            var referenceRequestBindings = additionalReferenceBindings
             if let referenceDesignBinding {
-                requestBindings.append(referenceDesignBinding)
+                referenceRequestBindings.insert(referenceDesignBinding, at: 0)
             }
             if let constraintBinding {
                 requestBindings.append(constraintBinding)
@@ -257,10 +258,14 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                     format: .json
                 ))
             }
-            let uniqueRequestBindings = uniqueFlowBindings(requestBindings)
+            let uniqueImplementationBindings = uniqueFlowBindings(requestBindings)
+            let uniqueReferenceBindings = uniqueFlowBindings(referenceRequestBindings)
+            let uniqueRequestBindings = uniqueFlowBindings(
+                uniqueImplementationBindings + uniqueReferenceBindings
+            )
             let request = RTLVerificationRequest(
                 runID: context.runID,
-                inputBindings: try uniqueRequestBindings.map {
+                inputBindings: try uniqueImplementationBindings.map {
                     try $0.rtlArtifactBinding()
                 },
                 design: LogicDesignReference(
@@ -269,7 +274,9 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                     designDigest: rtlBinding.digest.hexadecimalValue
                 ),
                 referenceDesign: referenceDesign,
-                referenceInputs: additionalReferenceBindings.map(\.reference),
+                referenceInputBindings: try uniqueReferenceBindings.map {
+                    try $0.rtlArtifactBinding()
+                },
                 constraints: constraintReference,
                 analysis: analysis,
                 policy: policy,

@@ -2,5 +2,4 @@ public enum XcircuiteOperationRegistrationKind: String, Codable, Sendable, Hasha
     case stage
     case mutation
     case stageThenImport
-    case policy
 }

@@ -1,30 +1,10 @@
 // swift-tools-version: 6.3
 import PackageDescription
-import Foundation
 
-let workspaceRoot = URL(fileURLWithPath: #filePath)
-    .deletingLastPathComponent()
-    .deletingLastPathComponent()
-let isLSIWorkspace = FileManager.default.fileExists(
-    atPath: workspaceRoot
-        .appendingPathComponent("docs")
-        .appendingPathComponent("workspace-packages.json")
-        .path
-)
-
-func workspaceDependency(named name: String, revision: String) -> Package.Dependency {
-    let siblingManifest = workspaceRoot
-        .appendingPathComponent(name)
-        .appendingPathComponent("Package.swift")
-
-    if isLSIWorkspace,
-       FileManager.default.fileExists(atPath: siblingManifest.path) {
-        return .package(path: "../\(name)")
-    }
-
-    return .package(
+func releasedDependency(named name: String, exactVersion: Version) -> Package.Dependency {
+    .package(
         url: "https://github.com/1amageek/\(name).git",
-        revision: revision
+        exact: exactVersion
     )
 }
 
@@ -47,94 +27,94 @@ let package = Package(
         .executable(name: "xcircuite-flow", targets: ["XcircuiteFlowCLI"]),
     ],
     dependencies: [
-        workspaceDependency(
+        releasedDependency(
             named: "CircuiteFoundation",
-            revision: "1dd75ecf2b8758c54c4e008ff5fd59e263cce0e6"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "DesignDatabase",
-            revision: "747275e3d40f3dffa050e703c7207ae18b237a63"
+            exactVersion: "26.812.1"
         ),
-        workspaceDependency(named: "LogicDesignDatabaseIntegration", revision: "main"),
-        workspaceDependency(named: "PDKDesignDatabaseIntegration", revision: "main"),
-        workspaceDependency(
+        releasedDependency(named: "LogicDesignDatabaseIntegration", exactVersion: "26.812.0"),
+        releasedDependency(named: "PDKDesignDatabaseIntegration", exactVersion: "26.812.0"),
+        releasedDependency(
             named: "StandardCellLibraryDesignDatabaseIntegration",
-            revision: "main"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(named: "CircuitDesignDatabaseIntegration", revision: "main"),
-        workspaceDependency(named: "LayoutDesignDatabaseIntegration", revision: "main"),
-        workspaceDependency(named: "PhysicalDesignDatabaseIntegration", revision: "main"),
-        workspaceDependency(named: "ParasiticDesignDatabaseIntegration", revision: "main"),
-        workspaceDependency(named: "TimingDesignDatabaseIntegration", revision: "main"),
-        workspaceDependency(named: "DFTDesignDatabaseIntegration", revision: "main"),
-        workspaceDependency(named: "EDAInteroperability", revision: "main"),
-        workspaceDependency(
+        releasedDependency(named: "CircuitDesignDatabaseIntegration", exactVersion: "26.812.0"),
+        releasedDependency(named: "LayoutDesignDatabaseIntegration", exactVersion: "26.812.0"),
+        releasedDependency(named: "PhysicalDesignDatabaseIntegration", exactVersion: "26.812.1"),
+        releasedDependency(named: "ParasiticDesignDatabaseIntegration", exactVersion: "26.812.1"),
+        releasedDependency(named: "TimingDesignDatabaseIntegration", exactVersion: "26.812.1"),
+        releasedDependency(named: "DFTDesignDatabaseIntegration", exactVersion: "26.812.1"),
+        releasedDependency(named: "EDAInteroperability", exactVersion: "26.812.0"),
+        releasedDependency(
             named: "ToolQualification",
-            revision: "c489783a5673bc2dd0b94c438c2f53a65d9a2d8b"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "DesignFlowKernel",
-            revision: "5d60047c1c322ed3f8fc741ebee1f35ce7a99533"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "DRCEngine",
-            revision: "e8feb43bb20932bd4991346ac8cae09b5dc07b2f"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "LVSEngine",
-            revision: "6a0251534cf9a191fdfaa6ec469bec14a0a49cd9"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "PEXEngine",
-            revision: "91ace83fa8031311b20352c4ee2038a203c5d6ec"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "CoreSpice",
-            revision: "a59c6906d09b03f23ec8266f3a742d221734519e"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "semiconductor-layout",
-            revision: "d4dda0ce9dd60e5f5aeaf171c2e563bf0685ceb9"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "SignoffToolSupport",
-            revision: "2c36104106bdfc8c279629c162c3ced9d7401328"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "PDKKit",
-            revision: "3ab7e3b6094d2de672b582d90076cf58b6527766"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "LogicDesign",
-            revision: "1ad3b929412e9d459be45a7cb3a426d99aa9417b"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "TimingEngine",
-            revision: "9f58f40b03ab5098bd93658798ce410090f3d380"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "LogicEngine",
-            revision: "fc36a86a61e3e9e704bc9a7f6e4b70da5000cc25"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "RTLVerificationEngine",
-            revision: "4bc264e4260790368e28eb558ec8d1dcd7c1c9c6"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "DFTEngine",
-            revision: "5acd86d91b0827fceb02cab0931bcad546202dae"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "PhysicalDesignEngine",
-            revision: "a3befb76dc3c5053a9636ccb8c0e8989a060dd98"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "ElectricalSignoffEngine",
-            revision: "219fc4b853b0a1deca43e18c6e4acab01e7262b1"
+            exactVersion: "26.812.0"
         ),
-        workspaceDependency(
+        releasedDependency(
             named: "ReleaseEngine",
-            revision: "fec08a135e4e67d894e0c6957890ed23477defc6"
+            exactVersion: "26.812.0"
         ),
         databaseFrameworkDependency,
     ],
@@ -157,19 +137,19 @@ let package = Package(
                 .product(name: "DesignDatabaseCore", package: "DesignDatabase"),
                 .product(name: "DesignDatabaseRuntime", package: "DesignDatabase"),
                 .product(
-                    name: "LogicDesignDatabaseRuntimeAdapter",
-                    package: "LogicDesignDatabaseIntegration"
-                ),
-                .product(
                     name: "LogicDesignDatabaseSchema",
                     package: "LogicDesignDatabaseIntegration"
                 ),
                 .product(
-                    name: "PDKDesignDatabaseRuntimeAdapter",
-                    package: "PDKDesignDatabaseIntegration"
+                    name: "LogicDesignDatabaseRuntimeAdapter",
+                    package: "LogicDesignDatabaseIntegration"
                 ),
                 .product(
                     name: "PDKDesignDatabaseSchema",
+                    package: "PDKDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "PDKDesignDatabaseRuntimeAdapter",
                     package: "PDKDesignDatabaseIntegration"
                 ),
                 .product(
@@ -348,6 +328,55 @@ let package = Package(
                     name: "DFTDesignDatabaseSchema",
                     package: "DFTDesignDatabaseIntegration"
                 ),
+                .product(
+                    name: "DFTDesignDatabaseRuntimeAdapter",
+                    package: "DFTDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "LogicDesignDatabaseRuntimeAdapter",
+                    package: "LogicDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "PDKDesignDatabaseRuntimeAdapter",
+                    package: "PDKDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "StandardCellLibraryDesignDatabaseRuntimeAdapter",
+                    package: "StandardCellLibraryDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "LayoutDesignDatabaseSchema",
+                    package: "LayoutDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "LayoutDesignDatabaseRuntimeAdapter",
+                    package: "LayoutDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "PhysicalDesignDatabaseSchema",
+                    package: "PhysicalDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "PhysicalDesignDatabaseRuntimeAdapter",
+                    package: "PhysicalDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "ParasiticDesignDatabaseSchema",
+                    package: "ParasiticDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "ParasiticDesignDatabaseRuntimeAdapter",
+                    package: "ParasiticDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "TimingDesignDatabaseSchema",
+                    package: "TimingDesignDatabaseIntegration"
+                ),
+                .product(
+                    name: "TimingDesignDatabaseRuntimeAdapter",
+                    package: "TimingDesignDatabaseIntegration"
+                ),
+                .product(name: "PEXCore", package: "PEXEngine"),
                 .product(name: "PDKCore", package: "PDKKit"),
                 .product(
                     name: "PDKDesignDatabaseSchema",

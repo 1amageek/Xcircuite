@@ -20,7 +20,6 @@ struct XcircuiteOperationRegistryTests {
             )
         )
         let registry = try XcircuiteOperationRegistry(
-            registrations: [],
             stageRegistrations: [.init(spec: spec)]
         )
         let key = XcircuiteOperationKey(
@@ -73,7 +72,6 @@ struct XcircuiteOperationRegistryTests {
             proposer: EmptyActionProposer()
         )
         let registry = try XcircuiteOperationRegistry(
-            registrations: [],
             mutationRegistrations: [registration]
         )
 
@@ -98,31 +96,6 @@ struct XcircuiteOperationRegistryTests {
         #expect(operation.registrationKind == .mutation)
         #expect(operation.handlerVersion == "1")
         #expect(operation.candidateMutationExecutable)
-    }
-
-    @Test("metadata-only mutation registration is rejected")
-    func metadataOnlyMutationIsRejected() {
-        let key = XcircuiteOperationKey(
-            domainID: "layout-edit",
-            operationID: "layout.add-rect"
-        )
-        do {
-            _ = try XcircuiteOperationRegistry(
-                registrations: [
-                    XcircuiteOperationRegistration(
-                        key: key,
-                        kind: .mutation,
-                        handlerVersion: "1",
-                        handlerIdentity: "tests.missing-handler"
-                    ),
-                ]
-            )
-            Issue.record("A metadata-only mutation must not be registered.")
-        } catch let error as XcircuiteOperationRegistryError {
-            #expect(error == .unsupportedGenericRegistrationKind(.mutation))
-        } catch {
-            Issue.record("Unexpected error type: \(String(reflecting: type(of: error)))")
-        }
     }
 
     @Test("all canonical database facets have concrete mutation registrations")
@@ -244,7 +217,6 @@ struct XcircuiteOperationRegistryTests {
 
         do {
             _ = try XcircuiteOperationRegistry(
-                registrations: [],
                 mutationRegistrations: [
                     registration(
                         operationID: "layout.add-rect",
@@ -371,7 +343,6 @@ struct XcircuiteOperationRegistryTests {
             existingBlockers: []
         )
         let blockedRegistry = try XcircuiteOperationRegistry(
-            registrations: [],
             mutationRegistrations: registrations,
             blockers: missingStageBlockers
         )
@@ -395,7 +366,6 @@ struct XcircuiteOperationRegistryTests {
             existingBlockers: []
         )
         let admittedRegistry = try XcircuiteOperationRegistry(
-            registrations: [],
             mutationRegistrations: registrations,
             blockers: admittedBlockers
         )
@@ -473,7 +443,6 @@ struct XcircuiteOperationRegistryTests {
             existingBlockers: []
         )
         let blockedRegistry = try XcircuiteOperationRegistry(
-            registrations: [],
             stageThenImportRegistrations: registrations,
             blockers: blockers
         )
@@ -497,7 +466,6 @@ struct XcircuiteOperationRegistryTests {
             existingBlockers: []
         )
         let admittedRegistry = try XcircuiteOperationRegistry(
-            registrations: [],
             stageThenImportRegistrations: registrations,
             blockers: admittedBlockers
         )

@@ -59,7 +59,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
             )
         case .stageThenImport:
             throw .stageResultRequired(plan.operationKey)
-        case .stage, .policy:
+        case .stage:
             throw .mutationRegistrationUnavailable(plan.operationKey)
         }
     }

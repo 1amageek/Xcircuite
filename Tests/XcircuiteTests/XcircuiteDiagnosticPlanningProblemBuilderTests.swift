@@ -978,7 +978,6 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
             proposer: DRCPlanningActionProposer()
         )
         let operationRegistry = try XcircuiteOperationRegistry(
-            registrations: [],
             mutationRegistrations: [registration]
         )
         let artifactStore = XcircuitePlanningArtifactStore(

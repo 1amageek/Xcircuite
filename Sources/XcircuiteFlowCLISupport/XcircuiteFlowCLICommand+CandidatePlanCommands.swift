@@ -660,7 +660,7 @@ extension XcircuiteFlowCLICommand {
                         importing: retainedStageResult,
                         using: database
                     )
-                case .mutation, .stage, .policy, .none:
+                case .mutation, .stage, .none:
                     execution = try await executor.execute(
                         candidatePlan,
                         using: database

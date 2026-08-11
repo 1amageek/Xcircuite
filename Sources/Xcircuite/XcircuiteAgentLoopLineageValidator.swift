@@ -639,7 +639,7 @@ public struct XcircuiteAgentLoopLineageValidator: Sendable {
                 throw XcircuiteAgentLoopLineageValidationError
                     .verificationInvalid(String(describing: error))
             }
-        case .stage, .policy:
+        case .stage:
             throw XcircuiteAgentLoopLineageValidationError.mismatch(
                 "operationRegistration.kind"
             )

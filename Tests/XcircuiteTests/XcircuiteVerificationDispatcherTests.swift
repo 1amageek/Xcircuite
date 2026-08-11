@@ -497,7 +497,6 @@ private struct VerificationDispatcherFixture {
             )
         )
         let registry = try XcircuiteOperationRegistry(
-            registrations: [],
             stageRegistrations: [.init(spec: stageSpec)]
         )
         let runner = VerificationFlowRunner(

@@ -118,7 +118,7 @@ public struct XcircuiteCandidatePlanValidator: Sendable {
             }
             inputSchemaID = stageThenImport.inputSchemaID
             requiredVerification = stageThenImport.requiredVerification
-        case .stage, .policy:
+        case .stage:
             throw .operationNotExecutable(plan.operationKey)
         }
         guard inputSchemaID == plan.inputSchemaID else {

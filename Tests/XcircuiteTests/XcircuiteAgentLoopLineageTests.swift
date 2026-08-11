@@ -125,7 +125,6 @@ struct XcircuiteAgentLoopLineageTests {
             ),
         ]
         let readinessRegistry = try XcircuiteOperationRegistry(
-            registrations: [],
             stageRegistrations: Array(Set(
                 openReference.operationRegistry.stageRegistrations
                     + dftReference.operationRegistry.stageRegistrations
@@ -899,7 +898,6 @@ private struct AgentLoopLineageFixture {
             maximumArtifactByteCount: 1_048_576
         )
         let registry = try XcircuiteOperationRegistry(
-            registrations: [],
             mutationRegistrations: [mutationRegistration].compactMap { $0 },
             stageThenImportRegistrations: [stageImportRegistration]
                 .compactMap { $0 },

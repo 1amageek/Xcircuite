@@ -1,7 +1,6 @@
 import DesignFlowKernel
 
 public struct XcircuiteOperationRegistry: Sendable {
-    public let registrations: [XcircuiteOperationRegistration]
     public let stageRegistrations: [XcircuiteFlowStageRegistration]
     public let mutationRegistrations: [XcircuiteMutationRegistration]
     public let stageThenImportRegistrations: [XcircuiteStageThenImportRegistration]
@@ -22,7 +21,6 @@ public struct XcircuiteOperationRegistry: Sendable {
     private let blockersByKey: [XcircuiteOperationKey: XcircuiteOperationBlocker]
 
     public init() {
-        registrations = []
         stageRegistrations = []
         mutationRegistrations = []
         stageThenImportRegistrations = []
@@ -39,7 +37,6 @@ public struct XcircuiteOperationRegistry: Sendable {
     }
 
     public init(
-        registrations: [XcircuiteOperationRegistration],
         stageRegistrations: [XcircuiteFlowStageRegistration] = [],
         mutationRegistrations: [XcircuiteMutationRegistration] = [],
         stageThenImportRegistrations: [XcircuiteStageThenImportRegistration] = [],
@@ -120,14 +117,8 @@ public struct XcircuiteOperationRegistry: Sendable {
             orderedMutations.flatMap(\.requiredVerification)
                 + orderedStageThenImports.flatMap(\.requiredVerification)
         )
-        if let registration = registrations.first {
-            throw XcircuiteOperationRegistryError.unsupportedGenericRegistrationKind(
-                registration.kind
-            )
-        }
         let ordered = (
-            registrations
-                + orderedStages.map(\.registration)
+            orderedStages.map(\.registration)
                 + orderedMutations.map(\.registration)
                 + orderedStageThenImports.map(\.registration)
         )
@@ -239,7 +230,6 @@ public struct XcircuiteOperationRegistry: Sendable {
                     .duplicateBlocker(blocker.operationKey)
             }
         }
-        self.registrations = ordered
         self.stageRegistrations = orderedStages
         self.mutationRegistrations = orderedMutations
         self.stageThenImportRegistrations = orderedStageThenImports
@@ -285,7 +275,7 @@ public struct XcircuiteOperationRegistry: Sendable {
             return mutationRegistrationsByKey[key] != nil
         case .stageThenImport:
             return stageThenImportRegistrationsByKey[key] != nil
-        case .stage, .policy:
+        case .stage:
             return false
         }
     }

@@ -7,15 +7,28 @@ import DesignDatabaseCore
 import DesignDatabaseRuntime
 import DesignFlowKernel
 import DFTCore
+import DFTDesignDatabaseRuntimeAdapter
 import DFTDesignDatabaseSchema
 import Foundation
+import LayoutCore
+import LayoutDesignDatabaseRuntimeAdapter
+import LayoutDesignDatabaseSchema
 import LogicDesignDatabaseSchema
 import LogicIR
+import ParasiticDesignDatabaseRuntimeAdapter
+import ParasiticDesignDatabaseSchema
 import PDKCore
 import PDKDesignDatabaseSchema
 import PDKStandardViews
+import PEXCore
+import PhysicalDesignCore
+import PhysicalDesignDatabaseRuntimeAdapter
+import PhysicalDesignDatabaseSchema
 import ReleaseCore
 import StandardCellLibraryDesignDatabaseSchema
+import TimingCore
+import TimingDesignDatabaseRuntimeAdapter
+import TimingDesignDatabaseSchema
 import ToolQualification
 import XcircuiteDatabaseProviders
 @testable import Xcircuite
@@ -62,6 +75,209 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
         }
     }
 
+    func runCanonicalDomainDatabaseRoundTrips() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(
+            path: "sky130-canonical-domain-lineage-\(UUID().uuidString)",
+            directoryHint: .isDirectory
+        )
+        let database = try await makeDatabase(root: root)
+        do {
+            try await runCanonicalDomainDatabaseRoundTrips(
+                using: database.handle
+            )
+            guard await database.handle.close() == .closed,
+                  await database.provider.close() == .closed else {
+                throw Sky130DFTDatabaseCandidateError.databaseShutdownFailed
+            }
+            try remove(root)
+        } catch {
+            _ = await database.handle.close()
+            _ = await database.provider.close()
+            let primary = error
+            do {
+                try remove(root)
+            } catch {
+                throw Sky130DFTDatabaseCandidateError.cleanupFailed(
+                    primary: String(describing: primary),
+                    cleanup: String(describing: error)
+                )
+            }
+            throw primary
+        }
+    }
+
+    private func runCanonicalDomainDatabaseRoundTrips(
+        using handle: any DesignDatabaseHandle
+    ) async throws {
+        let pdk = try makePDKState()
+        let seeded = try await seedPrerequisiteFacets(using: handle)
+        var base = seeded.revision
+        var generation = seeded.referenceGeneration
+
+        let pdkRoot = try await facetRoot(
+            PDKDatabaseFacet.process.designFacetID,
+            at: base,
+            using: handle
+        )
+        let layout = try makeLayoutState(
+            pdk: pdk,
+            revision: base,
+            pdkRoot: pdkRoot
+        )
+        base = try await commitAndPromote(
+            try await plan(at: base, using: handle) { snapshot in
+                try LayoutDatabaseMutationPlanCompiler().compile(
+                    layout,
+                    segmentID: DesignMutationPlanSegmentID(
+                        rawValue: "canonical-layout"
+                    ),
+                    databaseID: handle.databaseID,
+                    baseRevision: base,
+                    designSchemaBundleDigest: snapshot.designSchemaBundleDigest,
+                    dependencyRootDigest: snapshot.dependencyRootDigest,
+                    semanticDependencyGraphDigest: snapshot.semanticDependencyGraphDigest,
+                    sourceEvidenceDigest: try dftDigest("canonical-layout")
+                )
+            },
+            operationName: "commit-canonical-layout",
+            expectedGeneration: generation,
+            using: handle
+        )
+        generation += 1
+
+        let physical = try await makePhysicalState(
+            revision: base,
+            handle: handle
+        )
+        base = try await commitAndPromote(
+            try await plan(at: base, using: handle) { snapshot in
+                try PhysicalDatabaseMutationPlanCompiler().compile(
+                    physical,
+                    segmentID: DesignMutationPlanSegmentID(
+                        rawValue: "canonical-physical"
+                    ),
+                    databaseID: handle.databaseID,
+                    baseRevision: base,
+                    designSchemaBundleDigest: snapshot.designSchemaBundleDigest,
+                    dependencyRootDigest: snapshot.dependencyRootDigest,
+                    semanticDependencyGraphDigest: snapshot.semanticDependencyGraphDigest,
+                    sourceEvidenceDigest: try dftDigest("canonical-physical")
+                )
+            },
+            operationName: "commit-canonical-physical",
+            expectedGeneration: generation,
+            using: handle
+        )
+        generation += 1
+
+        let parasitics = try await makeParasiticState(
+            revision: base,
+            handle: handle
+        )
+        base = try await commitAndPromote(
+            try await plan(at: base, using: handle) { snapshot in
+                try ParasiticDatabaseMutationPlanCompiler().compile(
+                    parasitics,
+                    segmentID: DesignMutationPlanSegmentID(
+                        rawValue: "canonical-parasitics"
+                    ),
+                    databaseID: handle.databaseID,
+                    baseRevision: base,
+                    designSchemaBundleDigest: snapshot.designSchemaBundleDigest,
+                    dependencyRootDigest: snapshot.dependencyRootDigest,
+                    semanticDependencyGraphDigest: snapshot.semanticDependencyGraphDigest,
+                    sourceEvidenceDigest: try dftDigest("canonical-parasitics")
+                )
+            },
+            operationName: "commit-canonical-parasitics",
+            expectedGeneration: generation,
+            using: handle
+        )
+        generation += 1
+
+        let timing = try await makeTimingState(
+            revision: base,
+            handle: handle
+        )
+        base = try await commitAndPromote(
+            try await plan(at: base, using: handle) { snapshot in
+                try TimingDatabaseMutationPlanCompiler().compile(
+                    timing,
+                    segmentID: DesignMutationPlanSegmentID(
+                        rawValue: "canonical-timing"
+                    ),
+                    databaseID: handle.databaseID,
+                    baseRevision: base,
+                    designSchemaBundleDigest: snapshot.designSchemaBundleDigest,
+                    dependencyRootDigest: snapshot.dependencyRootDigest,
+                    semanticDependencyGraphDigest: snapshot.semanticDependencyGraphDigest,
+                    sourceEvidenceDigest: try dftDigest("canonical-timing")
+                )
+            },
+            operationName: "commit-canonical-timing",
+            expectedGeneration: generation,
+            using: handle
+        )
+        generation += 1
+
+        let dft = try await makeBoundDFTState(
+            revision: base,
+            handle: handle
+        )
+        base = try await commitAndPromote(
+            try await plan(at: base, using: handle) { snapshot in
+                try DFTDatabaseMutationPlanCompiler().compile(
+                    dft,
+                    segmentID: DesignMutationPlanSegmentID(
+                        rawValue: "canonical-dft"
+                    ),
+                    databaseID: handle.databaseID,
+                    baseRevision: base,
+                    designSchemaBundleDigest: snapshot.designSchemaBundleDigest,
+                    dependencyRootDigest: snapshot.dependencyRootDigest,
+                    semanticDependencyGraphDigest: snapshot.semanticDependencyGraphDigest,
+                    sourceEvidenceDigest: try dftDigest("canonical-dft")
+                )
+            },
+            operationName: "commit-canonical-dft",
+            expectedGeneration: generation,
+            using: handle
+        )
+
+        let snapshot = try await handle.openSnapshot(at: base)
+        do {
+            let observedLayout = try await LayoutDesignDatabaseSnapshotReader()
+                .readState(from: snapshot, budget: LayoutDatabaseReadBudget())
+            let observedPhysical = try await PhysicalDesignDatabaseSnapshotReader()
+                .readState(from: snapshot, budget: PhysicalDatabaseReadBudget())
+            let observedParasitics = try await ParasiticDesignDatabaseSnapshotReader()
+                .readState(from: snapshot, budget: ParasiticDatabaseReadBudget())
+            let observedTiming = try await TimingDesignDatabaseSnapshotReader()
+                .readState(from: snapshot, budget: TimingDatabaseReadBudget())
+            let observedDFT = try await DFTDesignDatabaseSnapshotReader()
+                .readState(from: snapshot, budget: DFTDatabaseReadBudget())
+            guard observedLayout.layout == layout,
+                  observedLayout.invalidation == nil,
+                  observedPhysical.physical == physical,
+                  observedPhysical.invalidation == nil,
+                  observedParasitics.parasitics == parasitics,
+                  observedParasitics.invalidation == nil,
+                  observedTiming.timing == timing,
+                  observedTiming.invalidation == nil,
+                  observedDFT.dft == dft,
+                  observedDFT.invalidation == nil else {
+                throw Sky130DFTDatabaseCandidateError
+                    .canonicalDomainReadbackMismatch
+            }
+            guard await snapshot.close() == .closed else {
+                throw Sky130DFTDatabaseCandidateError.snapshotShutdownFailed
+            }
+        } catch {
+            _ = await snapshot.close()
+            throw error
+        }
+    }
+
     private func run(
         in root: URL
     ) async throws -> Sky130DFTAgentLoopAcceptanceResult {
@@ -94,7 +310,6 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
             root: root
         )
         let registry = try XcircuiteOperationRegistry(
-            registrations: [],
             stageRegistrations: try Sky130AcceptanceStageRegistrationSupport
                 .addingMissingRegistrations(
                     to: [],
@@ -1260,7 +1475,6 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
             maximumArtifactByteCount: 16 * 1_024 * 1_024
         )
         return try XcircuiteOperationRegistry(
-            registrations: [],
             stageRegistrations: baseRegistry.stageRegistrations,
             mutationRegistrations: baseRegistry.mutationRegistrations,
             stageThenImportRegistrations: baseRegistry
@@ -1600,6 +1814,304 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
         )
     }
 
+    private func makeLayoutState(
+        pdk: PDKDatabaseProcessState,
+        revision: DesignRevisionReference,
+        pdkRoot: ContentDigest
+    ) throws -> LayoutDatabaseState {
+        guard let childID = UUID(
+            uuidString: "00000000-0000-0000-0000-000000000101"
+        ), let topID = UUID(
+            uuidString: "00000000-0000-0000-0000-000000000102"
+        ), let netID = UUID(
+            uuidString: "00000000-0000-0000-0000-000000000103"
+        ), let shapeID = UUID(
+            uuidString: "00000000-0000-0000-0000-000000000104"
+        ), let instanceID = UUID(
+            uuidString: "00000000-0000-0000-0000-000000000105"
+        ) else {
+            throw Sky130DFTDatabaseCandidateError.invalidFixtureIdentity
+        }
+        let child = LayoutCell(id: childID, name: "scan-cell")
+        let top = LayoutCell(
+            id: topID,
+            name: "top",
+            shapes: [
+                LayoutShape(
+                    id: shapeID,
+                    layer: LayoutLayerID(name: "M1", purpose: "drawing"),
+                    netID: netID,
+                    geometry: .rect(LayoutRect(
+                        origin: .zero,
+                        size: LayoutSize(width: 10, height: 10)
+                    ))
+                ),
+            ],
+            instances: [
+                LayoutInstance(
+                    id: instanceID,
+                    cellID: childID,
+                    name: "U_SCAN"
+                ),
+            ],
+            nets: [LayoutNet(id: netID, name: "vdd")]
+        )
+        return try LayoutDatabaseState(
+            pdk: pdk,
+            sourcePDK: PDKDatabaseFacetSourceBinding(
+                sourceRevision: revision,
+                sourceRootDigest: pdkRoot
+            ),
+            sourceArtifact: reference(
+                "canonical-layout",
+                kind: .layout,
+                format: .oasis
+            ),
+            document: LayoutDocument(
+                name: "sky130-canonical-lineage",
+                cells: [child, top],
+                topCellID: topID
+            )
+        )
+    }
+
+    private func makePhysicalState(
+        revision: DesignRevisionReference,
+        handle: any DesignDatabaseHandle
+    ) async throws -> PhysicalDatabaseState {
+        try PhysicalDatabaseState(
+            sourceLogic: LogicDatabaseExactFacetBinding(
+                sourceRevision: revision,
+                sourceFacet: .gate,
+                sourceRootDigest: try await facetRoot(
+                    LogicDatabaseFacet.gate.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            sourcePDK: PDKDatabaseFacetSourceBinding(
+                sourceRevision: revision,
+                sourceRootDigest: try await facetRoot(
+                    PDKDatabaseFacet.process.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            sourceLibrary: StandardCellLibraryFacetSourceBinding(
+                sourceRevision: revision,
+                sourceRootDigest: try await facetRoot(
+                    StandardCellLibraryDatabaseFacet.library.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            sourceArtifact: reference(
+                "canonical-physical",
+                kind: .layout,
+                format: .def
+            ),
+            snapshot: PhysicalDesignSnapshot(
+                topCell: "top",
+                die: PhysicalDesignSnapshot.Rect(
+                    x: 0,
+                    y: 0,
+                    width: 100_000,
+                    height: 100_000
+                ),
+                core: PhysicalDesignSnapshot.Rect(
+                    x: 10_000,
+                    y: 10_000,
+                    width: 80_000,
+                    height: 80_000
+                ),
+                cells: [
+                    PhysicalDesignSnapshot.Cell(
+                        id: "U_SCAN",
+                        master: "scan-cell",
+                        x: 20_000,
+                        y: 20_000,
+                        width: 1_000,
+                        height: 1_000,
+                        placed: true
+                    ),
+                ]
+            )
+        )
+    }
+
+    private func makeParasiticState(
+        revision: DesignRevisionReference,
+        handle: any DesignDatabaseHandle
+    ) async throws -> ParasiticDatabaseState {
+        let net = ParasiticNet(
+            name: NetName("vdd"),
+            nodes: [
+                ParasiticNode(
+                    name: NodeName("vdd-pin"),
+                    kind: .pin,
+                    instancePath: nil,
+                    coordinate: nil
+                ),
+                ParasiticNode(
+                    name: NodeName("vdd-route"),
+                    kind: .internal,
+                    instancePath: nil,
+                    coordinate: nil
+                ),
+            ],
+            totalGroundCapF: 0,
+            totalCouplingCapF: 0,
+            totalResistanceOhm: 1
+        )
+        return try ParasiticDatabaseState(
+            sourceLayout: LayoutDatabaseFacetSourceBinding(
+                sourceRevision: revision,
+                sourceRootDigest: try await facetRoot(
+                    LayoutDatabaseFacet.layout.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            sourcePDK: PDKDatabaseFacetSourceBinding(
+                sourceRevision: revision,
+                sourceRootDigest: try await facetRoot(
+                    PDKDatabaseFacet.process.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            sourceArtifact: reference(
+                "canonical-parasitics",
+                kind: .parasitics,
+                format: .spef
+            ),
+            parasitics: ParasiticIR(
+                version: ParasiticIR.currentVersion,
+                cornerID: PEXCornerID("tt"),
+                units: .canonical,
+                nets: [net],
+                elements: [
+                    ParasiticElement(
+                        id: "vdd-r1",
+                        kind: .resistor,
+                        nodeA: NodeRef(
+                            netName: NetName("vdd"),
+                            nodeName: NodeName("vdd-pin")
+                        ),
+                        nodeB: NodeRef(
+                            netName: NetName("vdd"),
+                            nodeName: NodeName("vdd-route")
+                        ),
+                        value: 1,
+                        source: .extracted
+                    ),
+                ],
+                metadata: [:]
+            )
+        )
+    }
+
+    private func makeTimingState(
+        revision: DesignRevisionReference,
+        handle: any DesignDatabaseHandle
+    ) async throws -> TimingDatabaseState {
+        try TimingDatabaseState(
+            sourceLogic: LogicDatabaseExactFacetBinding(
+                sourceRevision: revision,
+                sourceFacet: .gate,
+                sourceRootDigest: try await facetRoot(
+                    LogicDatabaseFacet.gate.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            sourceLibrary: StandardCellLibraryFacetSourceBinding(
+                sourceRevision: revision,
+                sourceRootDigest: try await facetRoot(
+                    StandardCellLibraryDatabaseFacet.library.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            designArtifact: reference(
+                "canonical-timing-design",
+                kind: .netlist,
+                format: .verilog
+            ),
+            constraintArtifact: reference(
+                "canonical-timing-constraints",
+                kind: .constraints,
+                format: .sdc
+            ),
+            design: TimingDesign(
+                topDesignName: "top",
+                ports: [
+                    TimingDesign.Port(
+                        name: "clk",
+                        direction: .input,
+                        clock: "clk"
+                    ),
+                    TimingDesign.Port(name: "out", direction: .output),
+                ],
+                instances: [],
+                nets: [
+                    TimingDesign.Net(name: "clk"),
+                    TimingDesign.Net(name: "out"),
+                ]
+            ),
+            constraints: TimingConstraintSet(clocks: [
+                TimingConstraintSet.Clock(
+                    name: "clk",
+                    source: "clk",
+                    period: 1e-9
+                ),
+            ]),
+            libraries: [TimingLibrary(name: "sky130A")]
+        )
+    }
+
+    private func makeBoundDFTState(
+        revision: DesignRevisionReference,
+        handle: any DesignDatabaseHandle
+    ) async throws -> DFTDatabaseState {
+        guard let scanPlan = try makeDFTResult().payload.scanPlan else {
+            throw Sky130DFTDatabaseCandidateError.dftScanPlanMissing
+        }
+        return try DFTDatabaseState(
+            sourceLogic: LogicDatabaseExactFacetBinding(
+                sourceRevision: revision,
+                sourceFacet: .gate,
+                sourceRootDigest: try await facetRoot(
+                    LogicDatabaseFacet.gate.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            sourceLibrary: StandardCellLibraryFacetSourceBinding(
+                sourceRevision: revision,
+                sourceRootDigest: try await facetRoot(
+                    StandardCellLibraryDatabaseFacet.library.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            sourceTiming: TimingDatabaseFacetSourceBinding(
+                sourceRevision: revision,
+                sourceRootDigest: try await facetRoot(
+                    TimingDatabaseFacet.timing.designFacetID,
+                    at: revision,
+                    using: handle
+                )
+            ),
+            sourceArtifact: reference(
+                "canonical-dft",
+                kind: .constraints,
+                format: .json
+            ),
+            scanPlan: scanPlan
+        )
+    }
+
     private func makePDKState() throws -> PDKDatabaseProcessState {
         let formats: [(String, PDKAssetRole, ArtifactKind, ArtifactFormat)] = [
             ("lef", .lef, .technology, .lef),
@@ -1882,6 +2394,9 @@ private struct Sky130DFTAuthorizer: DesignDatabaseAuthorizing {
 
 private enum Sky130DFTDatabaseCandidateError: Error {
     case cleanupFailed(primary: String, cleanup: String)
+    case invalidFixtureIdentity
+    case canonicalDomainReadbackMismatch
+    case dftScanPlanMissing
     case databaseShutdownFailed
     case importContextNotLocal
     case workspaceBaseRevisionMismatch

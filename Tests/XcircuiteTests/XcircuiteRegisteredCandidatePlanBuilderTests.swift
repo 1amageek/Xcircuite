@@ -147,7 +147,6 @@ private struct RegisteredCandidatePlanFixture {
             )
             registration = mutation.registration
             registry = try XcircuiteOperationRegistry(
-                registrations: [],
                 mutationRegistrations: registryContainsRegistration
                     ? [mutation]
                     : []
@@ -171,7 +170,6 @@ private struct RegisteredCandidatePlanFixture {
             )
             registration = stageThenImport.registration
             registry = try XcircuiteOperationRegistry(
-                registrations: [],
                 stageThenImportRegistrations: registryContainsRegistration
                     ? [stageThenImport]
                     : []

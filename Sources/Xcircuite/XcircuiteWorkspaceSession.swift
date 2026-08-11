@@ -6,6 +6,12 @@ import DesignFlowKernel
 import Foundation
 
 public actor XcircuiteWorkspaceSession {
+    private enum Lifecycle {
+        case open
+        case closing
+        case closed
+    }
+
     public nonisolated let mountResolutions: [XcircuiteWorkspaceMountResolution]
 
     private let mountsByID: [XcircuiteDatabaseMountID: XcircuiteDesignDatabaseMount]
@@ -22,7 +28,10 @@ public actor XcircuiteWorkspaceSession {
     private let interfaceVerifier: (
         any XcircuiteDependencyInterfaceVerifying
     )?
-    private var isClosed = false
+    private var lifecycle: Lifecycle = .open
+    private var shutdownWaiters: [
+        CheckedContinuation<XcircuiteWorkspaceTermination, Never>
+    ] = []
 
     init(
         mountResolutions: [XcircuiteWorkspaceMountResolution],
@@ -57,7 +66,7 @@ public actor XcircuiteWorkspaceSession {
     public func handle(
         for mountID: XcircuiteDatabaseMountID
     ) throws(XcircuiteWorkspaceRuntimeError) -> any DesignDatabaseHandle {
-        guard !isClosed else { throw .sessionClosed }
+        guard lifecycle == .open else { throw .sessionClosed }
         if let handle = handles[mountID] {
             return handle
         }
@@ -76,8 +85,16 @@ public actor XcircuiteWorkspaceSession {
     }
 
     public func shutdown() async -> XcircuiteWorkspaceTermination {
-        guard !isClosed else { return .alreadyClosed }
-        isClosed = true
+        switch lifecycle {
+        case .closed:
+            return .alreadyClosed
+        case .closing:
+            return await withCheckedContinuation { continuation in
+                shutdownWaiters.append(continuation)
+            }
+        case .open:
+            lifecycle = .closing
+        }
         handles.removeAll(keepingCapacity: false)
 
         var cleanupFailures: [XcircuiteWorkspaceProviderCleanupFailure] = []
@@ -95,7 +112,14 @@ public actor XcircuiteWorkspaceSession {
             }
         }
         cleanupFailures.sort()
-        return cleanupFailures.isEmpty ? .closed : .cleanupFailed(cleanupFailures)
+        let result: XcircuiteWorkspaceTermination = cleanupFailures.isEmpty
+            ? .closed
+            : .cleanupFailed(cleanupFailures)
+        lifecycle = .closed
+        let waiters = shutdownWaiters
+        shutdownWaiters.removeAll(keepingCapacity: false)
+        for waiter in waiters { waiter.resume(returning: result) }
+        return result
     }
 
     public func resolveEditContext(
@@ -107,7 +131,7 @@ public actor XcircuiteWorkspaceSession {
         resolvedAt: Date = Date()
     ) async throws(XcircuiteWorkspaceEditScopeError)
         -> XcircuiteResolvedDesignEditContext {
-        guard !isClosed else { throw .sessionClosed }
+        guard lifecycle == .open else { throw .sessionClosed }
         guard let handle = handles[targetMountID],
               mountsByID[targetMountID] != nil else {
             throw .mountUnavailable(targetMountID)

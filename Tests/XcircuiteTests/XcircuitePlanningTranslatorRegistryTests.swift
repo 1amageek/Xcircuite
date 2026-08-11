@@ -212,7 +212,6 @@ struct XcircuitePlanningTranslatorRegistryTests {
             proposer: RegisteredPlanningActionProposer()
         )
         let registry = try XcircuiteOperationRegistry(
-            registrations: [],
             mutationRegistrations: [registration]
         )
         let draft = XcircuitePlanningProblemDraft(

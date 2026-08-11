@@ -526,7 +526,6 @@ struct Sky130AgentLoopAcceptanceFixture {
             $0.registration.key == operationKey ? replacement : $0
         }
         return try XcircuiteOperationRegistry(
-            registrations: [],
             stageRegistrations: try Sky130AcceptanceStageRegistrationSupport
                 .addingMissingRegistrations(
                     to: baseRegistry.stageRegistrations,
@@ -1530,7 +1529,6 @@ struct Sky130AgentLoopAcceptanceFixture {
             maximumArtifactByteCount: 16 * 1_024 * 1_024
         )
         return try XcircuiteOperationRegistry(
-            registrations: [],
             stageRegistrations: baseRegistry.stageRegistrations,
             mutationRegistrations: baseRegistry.mutationRegistrations,
             stageThenImportRegistrations: baseRegistry

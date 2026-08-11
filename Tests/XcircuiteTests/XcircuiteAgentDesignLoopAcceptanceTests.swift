@@ -66,6 +66,15 @@ struct XcircuiteAgentDesignLoopAcceptanceTests {
         #expect(!diagnosticCodes.contains("agent-loop-acceptance-stage-coverage-incomplete"))
     }
 
+    @Test(
+        "all canonical P0 database facets round-trip through exact candidate revisions",
+        .timeLimit(.minutes(2))
+    )
+    func canonicalP0DatabaseFacetRoundTrips() async throws {
+        try await Sky130DFTAgentLoopAcceptanceFixture()
+            .runCanonicalDomainDatabaseRoundTrips()
+    }
+
     private func combinedRegistry(
         _ first: XcircuiteOperationRegistry,
         _ second: XcircuiteOperationRegistry
@@ -83,7 +92,6 @@ struct XcircuiteAgentDesignLoopAcceptanceTests {
             stageRegistrationsByKey[key] = registration
         }
         return try XcircuiteOperationRegistry(
-            registrations: [],
             stageRegistrations: Array(stageRegistrationsByKey.values),
             mutationRegistrations: first.mutationRegistrations
                 + second.mutationRegistrations,

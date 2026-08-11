@@ -5,7 +5,6 @@ public enum XcircuiteOperationRegistryError: Error, Sendable, Hashable {
     case duplicateStageThenImportHandler(XcircuiteOperationKey)
     case stageRegistrationWithoutFactory(XcircuiteOperationKey)
     case mutationRegistrationWithoutHandler(XcircuiteOperationKey)
-    case unsupportedGenericRegistrationKind(XcircuiteOperationRegistrationKind)
     case invalidHandlerVersion(String)
     case invalidHandlerIdentity(String)
     case invalidInputSchemaID(String)
