@@ -22,7 +22,7 @@ struct PhysicalDesignFlowStageExecutorTests {
             stage: .floorplan,
             snapshot: PhysicalDesignSnapshot(
                 topCell: "adapter_top",
-                cells: [PhysicalDesignSnapshot.Cell(id: "U1", master: "BUF_X1")]
+                cells: [PhysicalDesignSnapshot.Cell(id: "U1", master: "BUF_X1", width: 1000, height: 1000)]
             )
         )
         let requestURL = root.appending(path: "request.json")
@@ -107,7 +107,7 @@ struct PhysicalDesignFlowStageExecutorTests {
             stage: .floorplan,
             snapshot: PhysicalDesignSnapshot(
                 topCell: "review_top",
-                cells: [PhysicalDesignSnapshot.Cell(id: "U1", master: "BUF_X1")]
+                cells: [PhysicalDesignSnapshot.Cell(id: "U1", master: "BUF_X1", width: 1000, height: 1000)]
             )
         )
         let requestURL = root.appending(path: "request.json")
@@ -198,6 +198,92 @@ struct PhysicalDesignFlowStageExecutorTests {
         #expect(resumed.result.status == .succeeded)
         #expect(resumed.result.stages.last?.gates.contains { $0.gateID == "approval" && $0.status == .passed } == true)
         #expect(resumed.summary.approvalCount == 1)
+    }
+
+    @Test("exact process sources survive host binding and canonical resume", arguments: ["retained", "replacement", "changed-source"])
+    func exactProcessHandoff(mode: String) async throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let root = try makeRoot(name: "physical-source-handoff")
+        defer { removeRoot(root) }
+        let runID = "source-handoff"
+        var template = try makeRequest(root: root, runID: runID, topDesignName: "source_top", stage: .floorplan,
+            snapshot: .init(topCell: "source_top", cells: [.init(id: "U1", master: "BUF_EXACT", width: 1000, height: 1000)]))
+        let technology = "VERSION 5.8 ; UNITS DATABASE MICRONS 1000 ; END UNITS LAYER metal TYPE ROUTING ; DIRECTION HORIZONTAL ; PITCH 0.2 ; OFFSET 0.1 ; WIDTH 0.1 ; SPACING 0.1 ; END metal SITE unit CLASS CORE ; SIZE 1 BY 1 ; SYMMETRY X Y ; END unit END LIBRARY"
+        let cells = "VERSION 5.8 ; UNITS DATABASE MICRONS 1000 ; END UNITS MACRO BUF_EXACT CLASS CORE ; SIZE 1 BY 1 ; SYMMETRY X Y ; SITE unit ; END BUF_EXACT END LIBRARY"
+        let tech = try PhysicalDesignArtifactBinding(flowBinding: writeFixture(Data(technology.utf8), path: "inputs/tech.lef", artifactID: "tech", kind: .technology, format: .lef, root: root))
+        let cell = try PhysicalDesignArtifactBinding(flowBinding: writeFixture(Data(cells.utf8), path: "inputs/cells.lef", artifactID: "cells", kind: .technology, format: .lef, root: root))
+        let process = PDKManifest(processID: "fixture-130nm", version: "1", assets: [
+            .init(assetID: "tech", role: .technology, path: "tech.lef", kind: .technology, format: .lef, sha256: tech.reference.digest.hexadecimalValue, byteCount: Int64(technology.utf8.count)),
+            .init(assetID: "cells", role: .cell, path: "cells.lef", kind: .technology, format: .lef, sha256: cell.reference.digest.hexadecimalValue, byteCount: Int64(cells.utf8.count))
+        ], layers: [.init(layerID: "metal", name: "metal", number: 2, purpose: .metal, isRoutingLayer: true)], crossViewMappings: [
+            .init(mappingID: "tech", view: .lef, assetID: "tech", layerIDs: ["metal"]),
+            .init(mappingID: "cells", view: .lef, assetID: "cells", physicalNames: ["BUF_EXACT"], layerIDs: ["metal"])
+        ])
+        let pdkFlow = try writeFixture(try PDKManifestCodec.encode(process), path: "inputs/process.json", artifactID: "process", kind: .technology, format: .json, root: root)
+        let pdk = try PhysicalDesignArtifactBinding(logicalID: "inputs/process.json", reference: pdkFlow.reference, availability: pdkFlow.availability)
+        template = PhysicalDesignRequest(runID: runID, inputBindings: [try template.requireBinding(for: template.design.artifact), template.constraints, pdk],
+            design: template.design, constraints: template.constraints, requestedModeIDs: template.requestedModeIDs,
+            pdk: .init(manifest: pdk.reference, manifestLocator: try pdkFlow.localLocator(), processID: "fixture-130nm", version: "1", digest: pdk.reference.digest.hexadecimalValue),
+            configuration: template.configuration, initialSnapshot: template.initialSnapshot, processAssets: ["tech": tech, "cells": cell])
+        template.configuration.rowHeight = 1000
+        template.configuration.siteWidth = 1000
+        template.configuration.preferredRoutingLayers = [2]
+        template.configuration.maximumRoutingLayer = 2
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        _ = try await prepareTestRun(runID: runID, store: store)
+        let workspace = try await store.loadManifest()
+        let context = FlowExecutionContext(workspaceID: try .init(rawValue: workspace.identity.projectID), runID: runID, infrastructure: store, toolRegistry: ToolRegistry(), healthResults: [:])
+        let requestURL = root.appending(path: "request.json")
+        try encoder.encode(template).write(to: requestURL)
+        let floorplan = try await PhysicalDesignFlowStageExecutor.local(stageID: "physical.floorplan", requestInput: .path(requestURL.path)).execute(
+            stage: .init(stageID: "physical.floorplan", displayName: "Floorplan"), context: context)
+        #expect(floorplan.status == .succeeded, "\(floorplan.diagnostics)")
+        let domainBinding = try #require(floorplan.artifacts.first { $0.artifactID == "physical.floorplan-domain-result" })
+        let domain = try decoder.decode(PhysicalDesignResult.self, from: await store.loadArtifactContent(for: domainBinding))
+        let revision = try #require(domain.payload.physicalDesign)
+        let originalSources = template.processAssets
+        template.stage = .placement
+        template.inputLayout = mode == "retained" ? revision : nil
+        if mode == "retained" {
+            template.initialSnapshot = nil
+            template.inputBindings.append(revision.layoutArtifact)
+            template.inputs.append(revision.layoutArtifact.reference)
+        }
+        if mode == "changed-source" {
+            let changed = try PhysicalDesignArtifactBinding(flowBinding: writeFixture(Data((cells + "\n# changed bytes").utf8), path: "inputs/changed.lef", artifactID: "changed-cells", kind: .technology, format: .lef, root: root))
+            template.processAssets["cells"] = changed
+            template.inputBindings = template.inputBindings.filter { $0 != cell } + [changed]
+            template.inputs = template.inputBindings.map(\.reference)
+        }
+        try encoder.encode(template).write(to: requestURL)
+        let placement = try await PhysicalDesignFlowStageExecutor.local(stageID: "physical.place", requestInput: .path(requestURL.path),
+            inputLayoutInput: mode == "retained" ? nil : .artifact(try revision.layoutArtifact.flowBinding())).execute(
+                stage: .init(stageID: "physical.place", displayName: "Place"), context: context)
+        if mode == "changed-source" {
+            #expect(placement.status == .blocked, "\(placement.diagnostics)")
+            #expect(!placement.artifacts.contains { $0.path.hasSuffix("revision.json") })
+        } else {
+            #expect(placement.status == .succeeded, "\(placement.diagnostics)")
+            let bound = try #require(placement.artifacts.first { $0.artifactID == "physical.place-request" })
+            let request = try decoder.decode(PhysicalDesignRequest.self, from: await store.loadArtifactContent(for: bound))
+            #expect(request.processAssets == originalSources && request.initialSnapshot == nil)
+            #expect(request.inputLayout?.layoutArtifact.reference == revision.layoutArtifact.reference)
+            #expect(request.inputLayout?.layoutArtifact.logicalID == revision.layoutArtifact.logicalID)
+            #expect(request.inputLayout?.layoutArtifact.path == revision.layoutArtifact.path)
+            #expect(request.inputs.contains(revision.layoutArtifact.reference))
+            #expect(revision.layoutArtifact.logicalID == "physical.floorplan.snapshot")
+            let resultBinding = try #require(placement.artifacts.first { $0.artifactID == "physical.place-domain-result" })
+            let result = try decoder.decode(PhysicalDesignResult.self, from: await store.loadArtifactContent(for: resultBinding))
+            let output = try #require(result.payload.physicalDesign)
+            let snapshot = try decoder.decode(PhysicalDesignSnapshot.self, from: await store.loadArtifactContent(for: output.layoutArtifact.flowBinding()))
+            #expect(snapshot.processAssets == originalSources.mapValues(\.reference))
+            #expect(snapshot.cells.first?.placed == true)
+            await expectVerified(placement.artifacts, using: store)
+        }
     }
 
     private func makeRequest(

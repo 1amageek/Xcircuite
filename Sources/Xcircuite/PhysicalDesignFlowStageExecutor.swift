@@ -269,7 +269,7 @@ public struct PhysicalDesignFlowStageExecutor: FlowStageExecutor {
             requestedModeIDs: template.requestedModeIDs,
             pdk: PDKReference(
                 manifest: pdkBinding.reference,
-                manifestLocator: try pdkBinding.flowBinding().localLocator(),
+                manifestLocator: try (pdkInput == nil ? template.pdk.manifestLocator : pdkBinding.flowBinding().localLocator()),
                 processID: template.pdk.processID,
                 version: template.pdk.version,
                 digest: pdkBinding.reference.digest.hexadecimalValue
@@ -277,10 +277,11 @@ public struct PhysicalDesignFlowStageExecutor: FlowStageExecutor {
             inputLayout: inputLayout,
             stage: template.stage,
             configuration: template.configuration,
-            initialSnapshot: template.initialSnapshot,
+            initialSnapshot: inputLayoutBinding == nil ? template.initialSnapshot : nil,
             executionIntent: template.executionIntent,
             clockTimingModel: template.clockTimingModel,
-            productionConfiguration: template.productionConfiguration
+            productionConfiguration: template.productionConfiguration,
+            processAssets: template.processAssets
         )
     }
 

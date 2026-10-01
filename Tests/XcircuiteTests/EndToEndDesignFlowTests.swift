@@ -142,7 +142,7 @@ struct EndToEndDesignFlowTests {
             stage: .floorplan,
             initialSnapshot: PhysicalDesignSnapshot(
                 topCell: "e2e_top",
-                cells: [PhysicalDesignSnapshot.Cell(id: "U1", master: "AND2_X1")]
+                cells: [PhysicalDesignSnapshot.Cell(id: "U1", master: "AND2_X1", width: 1000, height: 1000)]
             )
         )
         let physicalRequestBinding = try writeJSON(

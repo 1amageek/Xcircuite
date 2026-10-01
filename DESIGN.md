@@ -37,7 +37,15 @@ Project/mount resolution -> exact domain request -> injected engine
 
 Changing a domain input binding must update the exact request consumed by the
 engine and preserve every other required binding. `PhysicalDesignFlowStageExecutor`
-and `PEXFlowStageExecutor` own the corresponding adapters. Host success requires
+and `PEXFlowStageExecutor` own the corresponding adapters. Physical request
+rebinding preserves the complete asset-ID/binding map and exact retained sources.
+An explicitly selected layout replaces the template initial snapshot; an unchanged
+layout/template preserves its existing authority. The domain constructor retains
+layout and process bindings in provenance. A changed PDK/source identity remains
+subject to domain admission and cannot silently rebind a canonical snapshot.
+Unchanged native PDK availability retains its locator without interpreting its
+logical alias as a flow identifier. Produced output IDs are declared by the
+physical executor, independently of their storage paths. Host success requires
 the owning engine result and artifact-integrity gate; it does not establish
 process qualification. Required release observations and exact approval must be
 checked by their separate owners.
