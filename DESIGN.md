@@ -1,0 +1,69 @@
+# Xcircuite Host Composition
+
+## Purpose and Scope
+
+Parent: [LSI](../DESIGN.md). This Swift package owns the `.xcircuite` host runtime,
+input resolution, run ledger and domain composition. Its detailed host relationships
+are recorded in [platform architecture](../docs/platform-architecture.md).
+
+## Responsibilities and Boundaries
+
+Xcircuite binds exact domain requests, executes injected engine contracts and
+persists request/result/artifact records. It does not own domain algorithms,
+DesignDatabase storage, tool qualification policy or release authorization.
+The database/provider boundary is owned by the
+[workspace design](../DESIGN_WORKSPACE_ARCHITECTURE.md).
+
+## Related Designs
+
+| Design | Relationship | Contract used | Caution |
+|---|---|---|---|
+| [LSI](../DESIGN.md) | parent | System composition | Native closure is not proved by stage wiring |
+| [DesignDatabase](../DesignDatabase/DESIGN.md) | depends on | Exact immutable revision and plan | Storage stays in its public database stack |
+| [DesignFlowKernel](../DesignFlowKernel/DESIGN.md) | depends on | Lifecycle, gates, approval/resume | Domain completion and policy approval are separate |
+| [PhysicalDesignEngine](../PhysicalDesignEngine/DESIGN.md) | depends on | Request/result and exact bindings | Preserve technology and retained-layout inputs |
+| [PEXEngine](../PEXEngine/DESIGN.md) | depends on | Extraction request/result | Default external adapters are not native proof |
+| [ReleaseEngine](../ReleaseEngine/DESIGN.md) | depends on | Exact release authorization | A host status cannot promote trust |
+| [circuit-studio](../circuit-studio/DESIGN.md) | used by | Canonical ledger and domain results | UI must not replace canonical state |
+
+## Architecture
+
+```text
+Project/mount resolution -> exact domain request -> injected engine
+    -> retained result + verified artifacts -> flow gates -> ledger/review/resume
+```
+
+## Contracts and Invariants
+
+Changing a domain input binding must update the exact request consumed by the
+engine and preserve every other required binding. `PhysicalDesignFlowStageExecutor`
+and `PEXFlowStageExecutor` own the corresponding adapters. Host success requires
+the owning engine result and artifact-integrity gate; it does not establish
+process qualification. Required release observations and exact approval must be
+checked by their separate owners.
+
+## Runtime Flows
+
+Domain stage execution resolves inputs, records the bound request, executes the
+domain engine and retains result/artifacts/gates. Candidate repair must re-run
+affected gates before human review and same-run resume. End-to-end native closure
+and production approval remain verification obligations in the system task graph.
+
+## State, Ownership, and Lifecycle
+
+Project mounts and artifact availability belong to the host. Canonical design
+entities/revisions belong to DesignDatabase. Domain state belongs to engines.
+Review and resume refer to immutable artifacts and exact run identity.
+
+## Failure, Concurrency, and Constraints
+
+Input resolution, engine failure, cancellation, integrity mismatch and unavailable
+semantics cannot become a passing gate. Process cleanup belongs to the process
+boundary; host lifecycle and checkpoint persistence belong to the flow runtime.
+
+## Verification and Change Impact
+
+Use affected adapter and flow-runtime tests plus the cumulative exact-input
+native repair/review/release check. An engine schema/semantic change affects its
+request binder, artifact projections, fixtures and downstream consumers. Package
+tests cannot establish the unexecuted production profile.
