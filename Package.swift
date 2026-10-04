@@ -38,13 +38,13 @@ let package = Package(
         releasedDependency(named: "LogicDesignDatabaseIntegration", exactVersion: "26.812.0"),
         .package(url: "https://github.com/1amageek/PDKDesignDatabaseIntegration.git", revision: "41ee7caf8ab1ed70339f200bf7f28e1c78ebfece"),
         .package(url: "https://github.com/1amageek/StandardCellLibraryDesignDatabaseIntegration.git", revision: "a914ef40131daa73a29d2951265cbda168276474"),
-        releasedDependency(named: "CircuitDesignDatabaseIntegration", exactVersion: "26.812.0"),
+        .package(url: "https://github.com/1amageek/CircuitDesignDatabaseIntegration.git", revision: "282109fee5338c0aac9ceda0d536eeed2a877125"),
         .package(url: "https://github.com/1amageek/LayoutDesignDatabaseIntegration.git", revision: "8420076474598b8354ca67068abd8a5565e63b31"),
-        .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "e8db11a5503c6c8d2988be62171434a76a38f3ea"),
+        .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "004f5e930c52cdd6988b9d927b1e39263259fd26"),
         .package(url: "https://github.com/1amageek/ParasiticDesignDatabaseIntegration.git", revision: "d0571d10397ee766a406f89a671eb05fc5556ffc"),
         .package(url: "https://github.com/1amageek/TimingDesignDatabaseIntegration.git", revision: "e7e4c8ed32031e762807402389a4d02adc5358d1"),
         .package(url: "https://github.com/1amageek/DFTDesignDatabaseIntegration.git", revision: "7bda86d4f3cb6967cd61edb0fa5fc0c9d8f836df"),
-        .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "9b7964f5f541485fd11a4ee68707fbc4cd1ef9e7"),
+        .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "e8c709203a8c8cd754f84b293217b8f4c3cc41ca"),
         releasedDependency(
             named: "ToolQualification",
             exactVersion: "26.812.0"
@@ -56,10 +56,7 @@ let package = Package(
         .package(url: "https://github.com/1amageek/DRCEngine.git", revision: "0d4aeeaacff159560d81e1386d67aad22177fc7d"),
         .package(url: "https://github.com/1amageek/LVSEngine.git", revision: "71866eeb5a13b03f92c9c1654e5d90583488d8aa"),
         .package(url: "https://github.com/1amageek/PEXEngine.git", revision: "fe1895d30958127d6c59ee5d55567159f4cd40c6"),
-        releasedDependency(
-            named: "CoreSpice",
-            exactVersion: "26.812.0"
-        ),
+        .package(url: "https://github.com/1amageek/CoreSpice.git", revision: "8fbcee58575b37a01795e11110731cfc16566520"),
         .package(url: "https://github.com/1amageek/swift-mask-data.git", revision: "d62cc0d52bbe9fa66957d5e2a954765cc885cd4d"),
         .package(url: "https://github.com/1amageek/semiconductor-layout.git", revision: "688ffac1839a0705e907e8a5ed665f32e591b057"),
         releasedDependency(
@@ -75,9 +72,9 @@ let package = Package(
         .package(url: "https://github.com/1amageek/LogicEngine.git", revision: "674db325d2d140b2bc942a1062bcc304c6a85bf5"),
         .package(url: "https://github.com/1amageek/RTLVerificationEngine.git", revision: "9969df1c6856c863962eb80c2dea6d50960409b5"),
         .package(url: "https://github.com/1amageek/DFTEngine.git", revision: "0bc5eba2486f31b150d6ec64c106bf558cdac347"),
-        .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "fcb99693a77af70aa994153f79ea493d26bf3b20"),
-        .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "ec95c06c29949fa84dff1b774e013cb6d173c998"),
-        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "5559faae1659ca258ce517ebb24361d7b9e0793c"),
+        .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "f7d3b6b8d9bf8c54e151f14049ed512deb80ac12"),
+        .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "2f4affeddbc1af7ae05fd2a19b957554edbe0922"),
+        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "d63588704e835a13210d66df96cb45591891ae68"),
         databaseFrameworkDependency,
     ],
     targets: [
