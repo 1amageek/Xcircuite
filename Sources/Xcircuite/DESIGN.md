@@ -4,7 +4,7 @@
 
 Compose exact domain inputs with host flow execution. Parent:
 [Xcircuite package](../../DESIGN.md). Child: [TimingSTA](TimingSTA/DESIGN.md).
-Other existing host composition remains under the parent package contract.
+Child: [LayoutCommand](LayoutCommand/DESIGN.md). Other existing host composition remains under the parent package contract.
 
 ## Responsibilities and Boundaries
 
@@ -18,6 +18,7 @@ DesignFlowKernel owns flow lifecycle, approval and resume.
 |---|---|---|---|---|
 | [Package](../../DESIGN.md) | parent | Exact host input and artifact identity | Host composition | Stage wiring is not process qualification |
 | [TimingSTA](TimingSTA/DESIGN.md) | child | Explicit source/corner mapping | STA request composition | Global corners do not imply library support |
+| [LayoutCommand](LayoutCommand/DESIGN.md) | child | Exact producer artifact admission | Native layout flow composition | Logical IDs do not replace producer roles |
 
 ## Architecture
 

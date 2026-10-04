@@ -95,6 +95,7 @@ extension XcircuiteFlowRuntimeTests {
         let layoutManifestArtifact = try #require(layoutStage.artifacts.first {
             $0.logicalID == "layout-command-manifest"
         })
+        #expect(layoutResultArtifact.role.rawValue == "layout-command-result")
         #expect(layoutResultArtifact.producer == drcInputArtifact.producer)
         #expect(layoutManifestArtifact.producer == drcInputArtifact.producer)
         let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -103,6 +104,11 @@ extension XcircuiteFlowRuntimeTests {
             #expect(try binding.requireLocalRootID() == workspaceStore.artifactRootID)
             _ = try await workspaceStore.verify(binding)
         }
+        let runnerManifest = try JSONDecoder().decode(
+            EvidenceManifest.self,
+            from: try await workspaceStore.loadArtifactContent(for: layoutManifestArtifact)
+        )
+        #expect(runnerManifest.artifacts.contains(layoutResultArtifact.reference))
         let persistedLedger = try await workspaceStore.loadRunLedger(runID: "run-1")
         let persistedLayoutResult = try #require(persistedLedger.artifacts.first {
             $0.logicalID == "layout-command-result"
@@ -271,6 +277,35 @@ extension XcircuiteFlowRuntimeTests {
         #expect(result.diagnostics.contains {
             $0.code == "LAYOUT_COMMAND_EVIDENCE_ARTIFACT_MISSING"
         })
+    }
+
+    @Test(arguments: ["missing", "role", "content"])
+    func layoutCommandExecutorRejectsInvalidResultEvidence(failure: String) async throws {
+        let root = try makeTemporaryRoot("layout-result-evidence-\(failure)")
+        defer { removeTemporaryRoot(root) }
+        try await writeLayoutCommandRequest(root: root)
+        let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await workspaceStore.ensureWorkspace()
+        _ = try await prepareTestRun(runID: "run-1", store: workspaceStore)
+        let executor = LayoutCommandFlowStageExecutor(
+            stageID: "006-layout",
+            requestURL: root.appending(path: "layout-command-request.json"),
+            runner: InvalidResultEvidenceLayoutCommandRunner(failure: failure)
+        )
+        let result = try await executor.execute(
+            stage: FlowStageDefinition(stageID: "006-layout", displayName: "Layout command"),
+            context: FlowExecutionContext(
+                workspaceID: try await workspaceID(projectRoot: root),
+                runID: "run-1",
+                infrastructure: workspaceStore,
+                toolRegistry: ToolRegistry(),
+                healthResults: [:]
+            )
+        )
+        #expect(result.status == .failed)
+        #expect(result.artifacts.isEmpty)
+        #expect(result.gates.contains { $0.gateID == "layout-command" && $0.status == .failed })
+        #expect(result.diagnostics.contains { $0.code == "LAYOUT_COMMAND_EVIDENCE_ARTIFACT_MISSING" })
     }
 
     @Test func runtimeExpandsLayoutCommandViasIntoDRCExport() async throws {
@@ -1022,6 +1057,48 @@ extension XcircuiteFlowRuntimeTests {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(missingOutputArtifact).write(to: artifactManifestURL, options: [.atomic])
+            return result
+        }
+    }
+
+    private struct InvalidResultEvidenceLayoutCommandRunner: LayoutCommandRunning {
+        let failure: String
+
+        func run(request: LayoutCommandRequest, baseURL: URL) throws -> LayoutCommandResult {
+            let result = try LayoutCommandRunner().run(request: request, baseURL: baseURL)
+            let manifestPath = try #require(request.artifactManifestPath)
+            let resultPath = try #require(request.resultPath)
+            let resultURL = URL(filePath: resultPath)
+            if failure == "content" {
+                var bytes = try Data(contentsOf: resultURL)
+                bytes.append(0x20)
+                try bytes.write(to: resultURL, options: [.atomic])
+                return result
+            }
+            let manifestURL = URL(filePath: manifestPath)
+            let manifest = try JSONDecoder().decode(
+                EvidenceManifest.self, from: Data(contentsOf: manifestURL)
+            )
+            let references = try manifest.artifacts.compactMap { reference -> ArtifactReference? in
+                guard reference.descriptor.role.rawValue == "layout-command-result" else {
+                    return reference
+                }
+                if failure == "missing" { return nil }
+                return try ArtifactReference(
+                    digest: reference.digest,
+                    byteCount: reference.byteCount,
+                    descriptor: ArtifactDescriptor(
+                        role: try ArtifactRole(validatingRawValue: "result"),
+                        kind: reference.kind,
+                        format: reference.format
+                    )
+                )
+            }
+            let changed = EvidenceManifest(
+                id: manifest.id, schemaVersion: manifest.schemaVersion,
+                provenance: manifest.provenance, artifacts: references
+            )
+            try JSONEncoder().encode(changed).write(to: manifestURL, options: [.atomic])
             return result
         }
     }

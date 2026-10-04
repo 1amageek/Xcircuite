@@ -215,7 +215,7 @@ let package = Package(
                 .product(name: "SignoffEngine", package: "ReleaseEngine"),
                 .product(name: "TapeoutEngine", package: "ReleaseEngine"),
             ],
-            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md"]
+            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md", "LayoutCommand/DESIGN.md"]
         ),
         .target(
             name: "XcircuiteFlowCLISupport",

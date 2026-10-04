@@ -284,7 +284,7 @@ public struct LayoutCommandFlowStageExecutor: FlowStageExecutor {
             for: expectedPaths.resultURL,
             projectRoot: projectRoot,
             artifactID: "layout-command-result",
-            role: try ArtifactRole(validatingRawValue: "result"),
+            role: try ArtifactRole(validatingRawValue: "layout-command-result"),
             kind: .report,
             format: .json,
             producer: manifest.provenance.producer
@@ -532,7 +532,7 @@ public struct LayoutCommandFlowStageExecutor: FlowStageExecutor {
                 for: expectedPaths.resultURL,
                 projectRoot: projectRoot,
                 artifactID: "layout-command-result",
-                role: try ArtifactRole(validatingRawValue: "result"),
+                role: try ArtifactRole(validatingRawValue: "layout-command-result"),
                 kind: .report,
                 format: .json,
                 producer: runnerEvidence.provenance.producer
