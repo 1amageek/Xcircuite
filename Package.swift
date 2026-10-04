@@ -73,7 +73,7 @@ let package = Package(
         .package(url: "https://github.com/1amageek/RTLVerificationEngine.git", revision: "d3c96326fb585d6650f8bc38aeee2d62335ae296"),
         .package(url: "https://github.com/1amageek/DFTEngine.git", revision: "83c32c0428e562c7435116962ef58b8d4287df19"),
         .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "4255fbaaaca6c0cb654f7b7894af1767d6937022"),
-        .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "3efd4839eb1c470f21509ee61ff6dfe7afd76de7"),
+        .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "c75dc426a9047d2121e169cbfc3a292d4bebea86"),
         .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "0584ebb8b2382d2dac192629533a8ea0afe618c4"),
         databaseFrameworkDependency,
     ],
