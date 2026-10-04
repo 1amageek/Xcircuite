@@ -40,11 +40,11 @@ let package = Package(
         .package(url: "https://github.com/1amageek/StandardCellLibraryDesignDatabaseIntegration.git", revision: "688209602f705a4d31ccfd8c9e88b537f4402886"),
         releasedDependency(named: "CircuitDesignDatabaseIntegration", exactVersion: "26.812.0"),
         .package(url: "https://github.com/1amageek/LayoutDesignDatabaseIntegration.git", revision: "bb171e32756d9fa013f669ae5698081018d98d19"),
-        .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "2e391bce5c6818551d560c4fd3e90470286d0072"),
+        .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "8fb1107dc329783d77d0a6c6c01b014f593bbf78"),
         .package(url: "https://github.com/1amageek/ParasiticDesignDatabaseIntegration.git", revision: "692ee7661e5c9af0a260d90cff6ad725114744a1"),
         .package(url: "https://github.com/1amageek/TimingDesignDatabaseIntegration.git", revision: "7285e606c2c24ee4a66d4b7f090c0db715706a58"),
         .package(url: "https://github.com/1amageek/DFTDesignDatabaseIntegration.git", revision: "2ebb39ceeac2340b61867395c5fbdf75b2c16b3c"),
-        .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "d157cb81554eb4f35e8411db4c99cdf5da533205"),
+        .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "799ec6d068c20317f7f9f7d24d13213e239c13a6"),
         releasedDependency(
             named: "ToolQualification",
             exactVersion: "26.812.0"
@@ -74,9 +74,9 @@ let package = Package(
         .package(url: "https://github.com/1amageek/LogicEngine.git", revision: "5f1bec56b2fb01a74d5a39dfcfadc10a226a581c"),
         .package(url: "https://github.com/1amageek/RTLVerificationEngine.git", revision: "3694abe9b89468772327a93b5ecc5aec425f54a2"),
         .package(url: "https://github.com/1amageek/DFTEngine.git", revision: "18624279b741aa0131eb3628e8c2a7747cf1502a"),
-        .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "ae22147cde7b10a003a5b8d3963a7d70c2567994"),
-        .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "4d06d0e2569ffd815660b3027581667501dd3964"),
-        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "65cb3c4902ae7e12d49e142104f5919728dd4307"),
+        .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "bc9f03f28788567eeb264d42b06f691b755df53c"),
+        .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "337dccb604592640fa9a804bb0cb6e1af9fedf9a"),
+        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "fe7f2e9fcc156c12242e9bcda5f5b9e8bc2d45fe"),
         databaseFrameworkDependency,
     ],
     targets: [
