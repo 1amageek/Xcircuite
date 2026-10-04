@@ -925,3 +925,30 @@ digest, and byte count directly.
 Timing STA and signal-integrity readers pass canonical input references to
 `LocalArtifactVerifier`. Invalid locations, missing files, byte-count
 mismatches, and digest mismatches fail before TimingEngine receives bytes.
+
+## Physical stage import and candidate protection
+
+Physical design stage registrations use `stage-import.physical.v1` context and
+canonical `physical.implementation` mutation admission. Context names exact gate,
+PDK and library facet bindings, the retained result/request/snapshot/DEF/manifest
+logical IDs and explicit source, geometry and DEF byte limits. Original artifacts
+and execution observations remain retained. A bounded native source-bound exporter
+must reproduce the producer DEF bytes before the canonical projection is compiled.
+The canonical input DEF purpose has the producer content ID; purpose mapping names
+both descriptors without replacing producer identity. Only placementProof,
+routingEvidence and repairProofs are separated from the canonical state.
+
+Physical candidates require `physical.review`, `pex.extract`, `timing.sta`,
+`drc.native` and `signoff.lvs` evidence, human review and approval. Actual consumed
+inputs and exact candidate/graph/commit receipt must bind each stage attestation.
+Caller tool trust policy and validated qualification records remain separate.
+
+`execute-candidate-plan --physical-retention-intent <path>` accepts bounded schema-v1
+caller JSON containing targetMountID, operationID, claimID, reason and evidenceDigest.
+The digest must name the retained candidate plan. The host assembles the public
+retaining request using the committed receipt revision, persists the mutation
+artifacts first, then invokes authenticated retention and persists raw intent,
+request/outcome and ledger action. Physical terminal output uses `protectionStatus`
+with `protected` only for an exact active applied receipt; rejected, unknown,
+in-progress or failed retention is `unprotected`. Existing explicit retention-status
+reconciliation consumes the same retained operation/request, never another revision.

@@ -4,6 +4,7 @@ import DFTDesignDatabaseSchema
 import DesignDatabaseCore
 import LayoutDesignDatabaseSchema
 import LayoutIO
+import PhysicalDesignDatabaseSchema
 
 public enum XcircuiteStageImportRegistrations {
     public static let domainID = "design-database-stage-import"
@@ -32,6 +33,8 @@ public enum XcircuiteStageImportRegistrations {
                     spec: spec,
                     inputReader: inputReader
                 )
+            case .physicalDesign:
+                return try physicalRegistration(spec: spec, inputReader: inputReader)
             default:
                 return nil
             }
@@ -94,6 +97,25 @@ public enum XcircuiteStageImportRegistrations {
                 verificationGateIDs: requirements.map(\.requirementID)
             )
         )
+    }
+
+    private static func physicalRegistration(
+        spec: XcircuiteFlowStageExecutorSpec,
+        inputReader: any XcircuiteMutationInputReading
+    ) throws -> XcircuiteStageThenImportRegistration {
+        let facetID = try PhysicalDatabaseFacet.implementation.designFacetID
+        let requirements = try verificationRequirements(for: facetID)
+        let key = XcircuiteOperationKey(domainID: domainID, operationID: spec.stageID)
+        return XcircuiteStageThenImportRegistration(
+            domainID: key.domainID,
+            handlerVersion: "flow-runtime-schema-7+physical-db-adapter-\(PhysicalDesignDatabaseSchema.adapterVersion)",
+            handlerIdentity: "Xcircuite.PhysicalDesignFlowStageExecutor+PhysicalDatabaseMutationPlanCompiler",
+            spec: spec, inputSchemaID: XcircuitePhysicalDesignImportPlanner.inputSchemaID,
+            targetFacetIDs: [facetID], requiredVerification: requirements,
+            importPlanner: XcircuitePhysicalDesignImportPlanner(inputReader: inputReader),
+            proposer: XcircuiteCanonicalMutationActionProposer(operationKey: key,
+                inputSchemaID: XcircuitePhysicalDesignImportPlanner.inputSchemaID,
+                verificationGateIDs: requirements.map(\.requirementID)))
     }
 
     private static func verificationRequirements(

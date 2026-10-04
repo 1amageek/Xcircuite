@@ -6,6 +6,7 @@ Compose exact domain inputs with host flow execution. Parent:
 [Xcircuite package](../../DESIGN.md). Child: [TimingSTA](TimingSTA/DESIGN.md).
 Child: [PEX](PEX/DESIGN.md). Child: [LayoutCommand](LayoutCommand/DESIGN.md).
 Child: [ElectricalStandardLayout](ElectricalStandardLayout/DESIGN.md).
+Child: [PhysicalStageImport](PhysicalStageImport/DESIGN.md).
 Other existing host composition remains under the parent package contract.
 
 ## Responsibilities and Boundaries
@@ -23,6 +24,7 @@ DesignFlowKernel owns flow lifecycle, approval and resume.
 | [PEX](PEX/DESIGN.md) | child | Exact native input capture and PEX stage execution | Native flow composition | Native configuration expected identity is separately bound |
 | [LayoutCommand](LayoutCommand/DESIGN.md) | child | Exact producer artifact admission | Native layout flow composition | Logical IDs do not replace producer roles |
 | [ElectricalStandardLayout](ElectricalStandardLayout/DESIGN.md) | child | Actual route width and lossless square-cap projection | Electrical preparation | Unknown dimensions cannot be supplied by configuration |
+| [PhysicalStageImport](PhysicalStageImport/DESIGN.md) | child | Exact physical import and explicit candidate retention | Canonical candidate composition | Raw observations and qualification remain external |
 
 ## Architecture
 

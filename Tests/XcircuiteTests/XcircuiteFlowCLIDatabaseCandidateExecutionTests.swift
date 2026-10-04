@@ -3250,3 +3250,151 @@ private struct DatabaseCLITestDesignExporter: XcircuiteDesignExporting {
         )
     }
 }
+
+
+extension XcircuiteFlowCLIDatabaseCandidateExecutionTests {
+    @Test("physical hook retains the committed candidate with caller evidence", arguments: [false, true])
+    func physicalRetentionUsesAppliedCandidate(reconcile: Bool) async throws {
+        let fixture = try physicalRetentionFixture(grants: [.retain, .inspectOwnOperationOutcome],
+            behavior: reconcile ? .unknownThenApplied : .applied)
+        let outcome = await XcircuitePhysicalCandidateRetentionHook().retain(commit: fixture.commit,
+            intent: fixture.intent, retainedPlanArtifact: fixture.plan, using: fixture.handle)
+        #expect(outcome.isProtected)
+        #expect(outcome.request?.revision == fixture.candidate)
+        #expect(outcome.request?.evidenceDigest == fixture.plan.digest)
+        #expect(outcome.execution?.reconciliationCheckCount == (reconcile ? 1 : 0))
+        #expect(await fixture.handle.retentionSubmissionCount() == 1)
+        let decoded = try JSONDecoder().decode(XcircuitePhysicalCandidateRetentionOutcome.self,
+            from: JSONEncoder().encode(outcome))
+        #expect(decoded == outcome)
+        #expect(decoded.isProtected)
+    }
+
+    @Test("physical retention requires the authenticated retain grant")
+    func physicalRetentionDoesNotInventGrants() async throws {
+        let fixture = try physicalRetentionFixture(grants: [.inspectOwnOperationOutcome])
+        let outcome = await XcircuitePhysicalCandidateRetentionHook().retain(commit: fixture.commit,
+            intent: fixture.intent, retainedPlanArtifact: fixture.plan, using: fixture.handle)
+        #expect(outcome.failure == .missingAuthorizationGrant(.retain))
+        #expect(!outcome.isProtected)
+        #expect(outcome.request?.revision == fixture.candidate)
+        #expect(await fixture.handle.retentionSubmissionCount() == 0)
+    }
+
+    @Test("physical intent mismatch is rejected before retention submission", arguments: ["mount", "evidence", "subject"])
+    func physicalRetentionRejectsAuthorityMismatch(mode: String) async throws {
+        let fixture = try physicalRetentionFixture(grants: [.retain, .inspectOwnOperationOutcome],
+            differentCommitSubject: mode == "subject")
+        let intent = XcircuitePhysicalCandidateRetentionIntent(
+            targetMountID: mode == "mount" ? try XcircuiteDatabaseMountID(rawValue: "another") : fixture.intent.targetMountID,
+            operationID: fixture.intent.operationID, claimID: fixture.intent.claimID,
+            reason: fixture.intent.reason,
+            evidenceDigest: mode == "evidence" ? try digest("e") : fixture.intent.evidenceDigest)
+        let outcome = await XcircuitePhysicalCandidateRetentionHook().retain(commit: fixture.commit,
+            intent: intent, retainedPlanArtifact: fixture.plan, using: fixture.handle)
+        #expect(!outcome.isProtected)
+        #expect(outcome.failure == (mode == "mount" ? .mountMismatch : mode == "evidence" ? .evidenceMismatch : .commitScopeMismatch))
+        #expect(await fixture.handle.retentionSubmissionCount() == 0)
+    }
+
+    @Test("unresolved or changed physical retention observations are never protected", arguments: ["in-progress", "unknown", "tampered-request"])
+    func physicalRetentionRejectsFalseProtection(mode: String) async throws {
+        let fixture = try physicalRetentionFixture(grants: [.retain, .inspectOwnOperationOutcome])
+        let valid = await XcircuitePhysicalCandidateRetentionHook().retain(commit: fixture.commit,
+            intent: fixture.intent, retainedPlanArtifact: fixture.plan, using: fixture.handle)
+        let request = try #require(valid.request)
+        let execution = try #require(valid.execution)
+        guard case .applied(let receipt) = execution.status else { Issue.record("Missing active receipt"); return }
+        let modifiedRequest = DesignRevisionRetentionRequest(operationID: request.operationID,
+            claimID: request.claimID, revision: request.revision, reason: request.reason,
+            evidenceDigest: request.evidenceDigest,
+            requestDigest: mode == "tampered-request" ? try digest("e") : request.requestDigest)
+        let status: DesignRevisionRetentionStatus = mode == "in-progress" ? .inProgress
+            : mode == "unknown" ? .outcomeUnknown(DesignRevisionRetentionUnknown(
+                operation: receipt.operation, requestDigest: request.requestDigest)) : execution.status
+        let observation = XcircuitePhysicalCandidateRetentionOutcome(intent: valid.intent,
+            candidateRevision: valid.candidateRevision, request: modifiedRequest,
+            execution: XcircuiteRevisionRetentionExecution(operationKind: .retain,
+                initialSubmission: execution.initialSubmission, status: status, reconciliationCheckCount: 0))
+        #expect(!observation.isProtected)
+        let decoded = try JSONDecoder().decode(XcircuitePhysicalCandidateRetentionOutcome.self,
+            from: JSONEncoder().encode(observation))
+        #expect(!decoded.isProtected)
+    }
+
+    @Test("failed physical retention preserves raw intent, mutation evidence and failed ledger action")
+    func physicalRetentionFailureIsRetained() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "physical-retention-" + UUID().uuidString)
+        defer { remove(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let runID = "physical-retention"
+        _ = try await prepareTestRun(runID: runID, store: store)
+        let planBytes = Data("retained-candidate-plan".utf8)
+        let plan = try await store.persistArtifact(content: planBytes, logicalID: "plan",
+            relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", runID, "database-candidates", "fixture-plan.json"]),
+            descriptor: ArtifactDescriptor(role: .output, kind: .report, format: .json), runID: runID, producer: nil, mode: .immutable)
+        let fixture = try physicalRetentionFixture(grants: [.inspectOwnOperationOutcome], plan: plan.reference)
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let commit = try await store.persistArtifact(content: encoder.encode(fixture.commit), logicalID: "commit",
+            relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", runID, "database-candidates", "fixture-commit.json"]),
+            descriptor: ArtifactDescriptor(role: .output, kind: .report, format: .json), runID: runID, producer: nil, mode: .immutable)
+        let observation = await XcircuitePhysicalCandidateRetentionHook().retain(commit: fixture.commit,
+            intent: fixture.intent, retainedPlanArtifact: plan.reference, using: fixture.handle)
+        let raw = try encoder.encode(fixture.intent)
+        let actor = FlowRunActor(kind: .cli, identifier: "physical-test")
+        let persistence = XcircuitePhysicalCandidateRetentionStore(workspaceStore: store)
+        let retained = try await persistence.persist(observation, rawIntent: raw, runID: runID,
+            candidatePlanArtifact: plan, commitExecutionArtifact: commit, actor: actor)
+        let retry = try await persistence.persist(observation, rawIntent: raw, runID: runID,
+            candidatePlanArtifact: plan, commitExecutionArtifact: commit, actor: actor)
+        #expect(retry == retained)
+        #expect(try await store.loadArtifactContent(for: retained.intent) == raw)
+        #expect(try await store.loadArtifactContent(for: plan) == planBytes)
+        let decoded = try await store.readJSON(XcircuitePhysicalCandidateRetentionOutcome.self, from: retained.outcome)
+        #expect(decoded.failure == .missingAuthorizationGrant(.retain))
+        #expect(!decoded.isProtected)
+        let actions = try await store.loadRunActions(runID: runID).filter { $0.actionKind == "planning.retain-physical-candidate" }
+        #expect(actions.count == 1)
+        #expect(actions.first?.status == .failed)
+        #expect(actions.first?.inputs == [plan.reference, commit.reference, retained.intent.reference])
+    }
+
+    private func physicalRetentionFixture(grants: [DesignDatabaseAuthorizationGrant],
+        behavior: DatabaseCLIRetentionBehavior = .applied, differentCommitSubject: Bool = false,
+        plan suppliedPlan: ArtifactReference? = nil) throws
+        -> (commit: XcircuiteCandidateCommitExecution, intent: XcircuitePhysicalCandidateRetentionIntent,
+            plan: ArtifactReference, candidate: DesignRevisionReference, handle: DatabaseCandidateCLIHandle) {
+        let database = try DesignDatabaseID(high: 744, low: 1)
+        let subject = try DesignAuthorizationSubjectScopeID(high: 744, low: 2)
+        let base = DesignRevisionReference(databaseID: database, revisionID: DesignRevisionID(high: 744, low: 3))
+        let candidate = DesignRevisionReference(databaseID: database, revisionID: DesignRevisionID(high: 744, low: 4))
+        let mount = try XcircuiteDatabaseMountID(rawValue: "physical")
+        let operationID = try DesignDatabaseOperationID(rawValue: "physical-import")
+        let hash = try digest("a")
+        let plan = try suppliedPlan ?? fixtureArtifactBinding(artifactID: "physical-plan", path: "plan.json",
+            kind: .report, format: .json, sha256: hash.hexadecimalValue, byteCount: 1, role: .output).reference
+        let scope = try XcircuiteDesignEditScope(targetMountID: mount, databaseID: database, baseRevision: base,
+            dependencyRootDigest: hash, semanticGraphDigest: hash, resolutionEvidenceDigest: hash,
+            operationID: operationID, budget: XcircuiteDesignEditBudget(maximumPayloadByteCount: 4096,
+                maximumPrimitiveMutationCount: 8, maximumValidationWorkUnitCount: 64))
+        let receipt = DesignCommitReceipt(operation: DesignDatabaseOperationReference(databaseID: database,
+            authorizationSubjectScopeID: differentCommitSubject ? try DesignAuthorizationSubjectScopeID(high: 744, low: 9) : subject,
+            operationID: operationID), requestDigest: hash, planDigest: hash, baseRevision: base,
+            candidateRevision: candidate, stateDigest: hash, changeSetDigest: hash,
+            designSchemaBundleDigest: hash, dependencyRootDigest: hash, semanticDependencyGraphDigest: hash,
+            facetRoots: [], outcomeDigest: hash)
+        let commit = XcircuiteCandidateCommitExecution(runID: "physical-retention", candidatePlanID: "physical-plan",
+            operationKey: .init(domainID: "design-database-stage-import", operationID: "physical.floorplan"),
+            handlerVersion: "test", editScope: scope, mutationPlanDigest: hash, requestDigest: hash,
+            commitResult: .committed(receipt), verificationRequirements: [], reconciliationCheckCount: 0)
+        let intent = XcircuitePhysicalCandidateRetentionIntent(targetMountID: mount,
+            operationID: try DesignDatabaseOperationID(rawValue: "retain-physical"),
+            claimID: try DesignRevisionRetentionID(rawValue: "physical-candidate"),
+            reason: try DesignRevisionRetentionReason(rawValue: "physical-repair-review"), evidenceDigest: plan.digest)
+        let handle = try DatabaseCandidateCLIHandle(databaseID: database, subjectScopeID: subject,
+            baseRevision: base, candidateRevision: candidate, schemaDigest: hash,
+            dependencyDigest: hash, graphDigest: hash, grants: grants, retentionBehavior: behavior)
+        return (commit, intent, plan, candidate, handle)
+    }
+}

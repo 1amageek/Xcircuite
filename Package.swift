@@ -132,6 +132,10 @@ let package = Package(
                     package: "LayoutDesignDatabaseIntegration"
                 ),
                 .product(
+                    name: "PhysicalDesignDatabaseSchema",
+                    package: "PhysicalDesignDatabaseIntegration"
+                ),
+                .product(
                     name: "PhysicalDesignDatabaseRuntimeAdapter",
                     package: "PhysicalDesignDatabaseIntegration"
                 ),
@@ -211,7 +215,7 @@ let package = Package(
                 .product(name: "SignoffEngine", package: "ReleaseEngine"),
                 .product(name: "TapeoutEngine", package: "ReleaseEngine"),
             ],
-            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md", "PEX/DESIGN.md", "LayoutCommand/DESIGN.md", "ElectricalStandardLayout/DESIGN.md"]
+            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md", "PEX/DESIGN.md", "LayoutCommand/DESIGN.md", "ElectricalStandardLayout/DESIGN.md", "PhysicalStageImport/DESIGN.md"]
         ),
         .target(
             name: "XcircuiteFlowCLISupport",
@@ -231,7 +235,8 @@ let package = Package(
                 .product(name: "DesignDatabaseService", package: "DesignDatabase"),
                 .product(name: "DesignFlowKernel", package: "DesignFlowKernel"),
                 .product(name: "ReleaseCore", package: "ReleaseEngine"),
-            ]
+            ],
+            exclude: ["DESIGN.md"]
         ),
         .executableTarget(
             name: "XcircuiteFlowCLI",

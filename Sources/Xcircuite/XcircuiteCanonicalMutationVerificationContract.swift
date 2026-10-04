@@ -78,35 +78,20 @@ public struct XcircuiteCanonicalMutationVerificationContract:
             ]
         case "layout.physical":
             return [
-                Self(
-                    stageID: "drc.native",
-                    evidenceType: "layout-drc-evidence",
-                    canonicalResultLogicalID: "drc-execution-result",
-                    attestationLogicalID: "drc.native-candidate-attestation"
-                ),
+                drcContract,
                 lvsContract,
             ]
         case "physical.implementation":
-            return [Self(
-                stageID: "physical.review",
-                evidenceType: "physical-review-evidence",
-                canonicalResultLogicalID: "physical-design-review-packet",
-                attestationLogicalID: "physical.review-candidate-attestation"
-            )]
+            return [
+                Self(stageID: "physical.review", evidenceType: "physical-review-evidence",
+                     canonicalResultLogicalID: "physical-design-review-packet",
+                     attestationLogicalID: "physical.review-candidate-attestation"),
+                pexContract, timingContract, drcContract, lvsContract,
+            ]
         case "parasitic.corner-bound":
-            return [Self(
-                stageID: "pex.extract",
-                evidenceType: "pex-correlation-evidence",
-                canonicalResultLogicalID: "pex-run-result",
-                attestationLogicalID: "pex.extract-candidate-attestation"
-            )]
+            return [pexContract]
         case "timing.design":
-            return [Self(
-                stageID: "timing.sta",
-                evidenceType: "timing-sta-evidence",
-                canonicalResultLogicalID: "timing-sta-result",
-                attestationLogicalID: "timing.sta-candidate-attestation"
-            )]
+            return [timingContract]
         case "dft.design":
             return [Self(
                 stageID: "dft.oracle-correlation",
@@ -118,6 +103,24 @@ public struct XcircuiteCanonicalMutationVerificationContract:
             throw .unsupportedFacet(facetID)
         }
     }
+
+    private static let pexContract = Self(
+        stageID: "pex.extract", evidenceType: "pex-correlation-evidence",
+        canonicalResultLogicalID: "pex-run-result",
+        attestationLogicalID: "pex.extract-candidate-attestation"
+    )
+
+    private static let timingContract = Self(
+        stageID: "timing.sta", evidenceType: "timing-sta-evidence",
+        canonicalResultLogicalID: "timing-sta-result",
+        attestationLogicalID: "timing.sta-candidate-attestation"
+    )
+
+    private static let drcContract = Self(
+        stageID: "drc.native", evidenceType: "layout-drc-evidence",
+        canonicalResultLogicalID: "drc-execution-result",
+        attestationLogicalID: "drc.native-candidate-attestation"
+    )
 
     private static let lvsContract = Self(
         stageID: "signoff.lvs",

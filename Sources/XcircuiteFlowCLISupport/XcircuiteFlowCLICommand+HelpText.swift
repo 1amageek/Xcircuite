@@ -784,7 +784,7 @@ extension XcircuiteFlowCLICommand {
     public static var executeCandidatePlanHelpText: String {
         """
         Usage:
-          xcircuite-flow execute-candidate-plan --project-root <path> --run-id <id> (--candidate-plan-artifact-id <id> | --candidate-plan-path <path>) --runtime-config <path> [--database-host-config <path>] [--import-source-run-id <id>] [--actor <id>] [--pretty]
+          xcircuite-flow execute-candidate-plan --project-root <path> --run-id <id> (--candidate-plan-artifact-id <id> | --candidate-plan-path <path>) --runtime-config <path> [--database-host-config <path>] [--import-source-run-id <id>] [--physical-retention-intent <path>] [--actor <id>] [--pretty]
 
         Legacy workspace-file mutation is unavailable. Candidate execution requires
         a schema v2 plan and a database-bound host runtime that supplies the exact
@@ -793,6 +793,14 @@ extension XcircuiteFlowCLICommand {
         operation requires --import-source-run-id and resolves its unique
         succeeded stage result and every referenced artifact from that immutable
         terminal source run before compiling the database plan.
+        Physical implementation mutations also require --physical-retention-intent.
+        Its schema-v1 JSON supplies targetMountID, operationID, claimID, reason and
+        evidenceDigest naming the retained candidate-plan bytes. The authenticated
+        mount must grant retain and inspect-own-operation-outcome. After commit
+        persistence, the exact receipt revision is retained; raw intent, request,
+        typed outcome and action lineage are saved before shutdown. Physical output
+        reports protectionStatus separately from mutation success. Rejected or
+        unresolved retention remains unprotected and preserves the mutation evidence.
         An injected host executes and retains the mutation plan, reconciled commit
         outcome, exact import evidence, and run-action lineage; a standalone
         standalone process composes that host from --database-host-config. If neither

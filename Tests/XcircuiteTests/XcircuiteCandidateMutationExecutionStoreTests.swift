@@ -240,7 +240,7 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
             status: .succeeded,
             artifacts: [importedArtifact]
         )
-        let stageResultArtifact = try await persistStageResult(
+        let stageResultArtifact = try await persistTestStageResult(
             stageResult,
             runID: sourceRunID,
             store: store
@@ -328,7 +328,7 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
             status: .succeeded,
             artifacts: [foreignArtifact]
         )
-        _ = try await persistStageResult(
+        _ = try await persistTestStageResult(
             stageResult,
             runID: runID,
             store: store
@@ -369,7 +369,7 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
             status: .succeeded,
             artifacts: []
         )
-        _ = try await persistStageResult(
+        _ = try await persistTestStageResult(
             stageResult,
             runID: runID,
             store: store
@@ -387,33 +387,6 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
                 maximumReferencedArtifactByteCount: 0
             )
         }
-    }
-
-    private func persistStageResult(
-        _ result: FlowStageResult,
-        runID: String,
-        store: XcircuiteWorkspaceStore
-    ) async throws -> FlowArtifactBinding {
-        try await store.persistArtifact(
-            content: JSONEncoder().encode(result),
-            logicalID: "\(result.stageID)-result",
-            relativePath: ArtifactRelativePath(segments: [
-                ".xcircuite",
-                "runs",
-                runID,
-                "stages",
-                result.stageID,
-                "result.json",
-            ]),
-            descriptor: ArtifactDescriptor(
-                role: .output,
-                kind: .other,
-                format: .json
-            ),
-            runID: runID,
-            producer: nil,
-            mode: .immutable
-        )
     }
 
     private func persistCandidatePlan(

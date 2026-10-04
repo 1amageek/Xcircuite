@@ -541,6 +541,7 @@ extension XcircuiteFlowCLICommand {
         var candidatePlanArtifactID: String?
         var candidatePlanPath: String?
         var runtimeConfig: URL?
+        var physicalRetentionIntentPath: URL?
         var actor = "xcircuite-flow"
         var pretty = false
 
@@ -558,6 +559,8 @@ extension XcircuiteFlowCLICommand {
                 candidatePlanPath = try parser.requiredValue(after: argument)
             case "--runtime-config":
                 runtimeConfig = URL(filePath: try parser.requiredValue(after: argument))
+            case "--physical-retention-intent":
+                physicalRetentionIntentPath = URL(filePath: try parser.requiredValue(after: argument))
             case "--actor":
                 actor = try parser.requiredValue(after: argument)
             case "--pretty":
@@ -624,6 +627,32 @@ extension XcircuiteFlowCLICommand {
             let operationRegistry = try runtimeSpec.makeOperationRegistry(
                 mutationInputReader: workspaceStore
             )
+            let targetFacets = operationRegistry.mutationRegistration(for: candidatePlan.operationKey)?.targetFacetIDs
+                ?? operationRegistry.stageThenImportRegistration(for: candidatePlan.operationKey)?.targetFacetIDs ?? []
+            let isPhysical = targetFacets.contains(where: { $0.rawValue == "physical.implementation" })
+            let physicalIntent: XcircuitePhysicalCandidateRetentionIntent?
+            let rawPhysicalIntent: Data?
+            if isPhysical {
+                guard let physicalRetentionIntentPath else {
+                    throw XcircuiteFlowCLIError.missingOption("--physical-retention-intent")
+                }
+                let content = try readPhysicalRetentionIntent(at: physicalRetentionIntentPath,
+                    maximumByteCount: candidatePlan.editScope.budget.maximumPayloadByteCount)
+                let intent = try JSONDecoder().decode(XcircuitePhysicalCandidateRetentionIntent.self, from: content)
+                guard intent.schemaVersion == XcircuitePhysicalCandidateRetentionIntent.currentSchemaVersion,
+                      intent.targetMountID == candidatePlan.editScope.targetMountID,
+                      intent.evidenceDigest == candidatePlanBinding.reference.digest else {
+                    throw XcircuiteFlowCLIError.invalidValue(option: "--physical-retention-intent",
+                        value: "Expected the exact mount and retained candidate-plan evidence digest.")
+                }
+                physicalIntent = intent; rawPhysicalIntent = content
+            } else {
+                guard physicalRetentionIntentPath == nil else {
+                    throw XcircuiteFlowCLIError.invalidValue(option: "--physical-retention-intent",
+                        value: "Retention intent is specific to physical implementation mutations.")
+                }
+                physicalIntent = nil; rawPhysicalIntent = nil
+            }
             let manifest = try await workspaceStore.loadManifest()
             let session = try await databaseHost.openWorkspace(
                 projectRoot: projectRoot,
@@ -677,6 +706,19 @@ extension XcircuiteFlowCLICommand {
                     candidatePlanArtifact: candidatePlanBinding,
                     actor: executionActor
                 )
+                if let physicalIntent, let rawPhysicalIntent {
+                    let retention = await XcircuitePhysicalCandidateRetentionHook().retain(
+                        commit: execution.commitExecution, intent: physicalIntent,
+                        retainedPlanArtifact: candidatePlanBinding.reference, using: database)
+                    let retentionArtifacts = try await XcircuitePhysicalCandidateRetentionStore(
+                        workspaceStore: workspaceStore).persist(retention, rawIntent: rawPhysicalIntent,
+                            runID: runID, candidatePlanArtifact: candidatePlanBinding,
+                            commitExecutionArtifact: artifacts.commitExecution, actor: executionActor)
+                    try await requireCleanShutdown(session)
+                    return try encode(XcircuiteFlowCLIPhysicalCandidateExecutionOutput(
+                        actor: executionActor, execution: execution, artifacts: artifacts,
+                        retention: retention, retentionArtifacts: retentionArtifacts), pretty: pretty)
+                }
                 try await requireCleanShutdown(session)
                 return try encode(
                     XcircuiteFlowCLICandidateExecutionOutput(
@@ -705,6 +747,34 @@ extension XcircuiteFlowCLICommand {
                 String(describing: error)
             )
         }
+    }
+
+    private static func readPhysicalRetentionIntent(at url: URL, maximumByteCount: UInt64) throws -> Data {
+        guard maximumByteCount < UInt64(Int.max) else {
+            throw XcircuiteFlowCLIError.invalidValue(option: "--physical-retention-intent",
+                value: "The candidate payload bound cannot be represented by this host.")
+        }
+        let file = try FileHandle(forReadingFrom: url)
+        var bytes = Data()
+        do {
+            // A short read is not EOF. Stop after the bound plus one refusing sentinel.
+            let readLimit = Int(maximumByteCount) + 1
+            while bytes.count < readLimit {
+                let part = try file.read(upToCount: readLimit - bytes.count) ?? Data()
+                if part.isEmpty { break }
+                bytes.append(part)
+            }
+        } catch {
+            do { try file.close() }
+            catch { throw XcircuiteFlowCLIError.databaseBoundCandidateExecutionFailed("Retention intent read and close failed.") }
+            throw error
+        }
+        try file.close()
+        guard UInt64(bytes.count) <= maximumByteCount else {
+            throw XcircuiteFlowCLIError.invalidValue(option: "--physical-retention-intent",
+                value: "Retention intent exceeds the exact candidate payload budget.")
+        }
+        return bytes
     }
 
     private static func requireCleanShutdown(

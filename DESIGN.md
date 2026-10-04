@@ -31,6 +31,9 @@ The database/provider boundary is owned by the
 | [ReleaseEngine](../ReleaseEngine/DESIGN.md) | depends on | Exact release authorization | A host status cannot promote trust |
 | [circuit-studio](../circuit-studio/DESIGN.md) | used by | Canonical ledger and domain results | UI must not replace canonical state |
 
+[Flow CLI support](Sources/XcircuiteFlowCLISupport/DESIGN.md) is a child module
+that owns authenticated command and terminal-outcome composition.
+
 ## Architecture
 
 ```text

@@ -286,10 +286,23 @@ private struct LayoutStageImportPlannerFixture {
     let bytesByReference: [ArtifactReference: [UInt8]]
 
     init(sourcePDKRootOverride: ContentDigest? = nil) throws {
+        let technologyBytes = Data("VERSION 5.8 ; LAYER M1 TYPE ROUTING ; DIRECTION HORIZONTAL ; WIDTH 0.1 ; SPACING 0.1 ; END M1 END LIBRARY".utf8)
+        let technologyArtifact = try fixtureArtifactReference(
+            path: "inputs/technology.lef",
+            kind: ArtifactKind(rawValue: "pdk.technology"),
+            format: .lef,
+            sha256: fixtureSHA256(data: technologyBytes),
+            byteCount: UInt64(technologyBytes.count)
+        )
         let manifest = PDKManifest(
             processID: "layout-import-process",
             version: "1.0.0",
-            assets: [],
+            assets: [
+                PDKAssetReference(assetID: "technology", role: .lef,
+                    path: "technology.lef", kind: .technology, format: .lef,
+                    sha256: technologyArtifact.digest.hexadecimalValue,
+                    byteCount: Int64(technologyBytes.count)),
+            ],
             layers: [
                 PDKLayerDefinition(
                     layerID: "metal1",
@@ -299,9 +312,22 @@ private struct LayoutStageImportPlannerFixture {
                     isRoutingLayer: true,
                     aliases: ["MET1"]
                 ),
+            ],
+            devices: [
+                PDKDeviceDefinition(deviceID: "interconnect", modelName: "interconnect",
+                    terminals: [PDKDeviceTerminal(name: "P", role: .input, order: 0)]),
+            ],
+            corners: [
+                PDKCornerDefinition(cornerID: "tt", pvt: PDKPVTCondition(
+                    process: PDKProcessCorner(name: "tt", nominal: true),
+                    voltage: 1.8, temperatureCelsius: 25)),
+            ],
+            crossViewMappings: [
+                PDKCrossViewMapping(mappingID: "technology", view: .lef,
+                    assetID: "technology", layerIDs: ["metal1"]),
             ]
         )
-        let manifestBytes = Data("layout-import-pdk-manifest".utf8)
+        let manifestBytes = try PDKManifestCodec.encode(manifest)
         let manifestArtifact = try fixtureArtifactReference(
             path: "inputs/pdk-manifest.json",
             kind: ArtifactKind(rawValue: "pdk.technology"),
@@ -312,7 +338,7 @@ private struct LayoutStageImportPlannerFixture {
         let pdk = try PDKDatabaseProcessState(
             manifest: manifest,
             manifestArtifact: manifestArtifact,
-            assetArtifacts: [:]
+            assetArtifacts: ["technology": technologyArtifact]
         )
         let pdkDocument = try PDKDatabaseCanonicalDocument(state: pdk)
         let pdkFacetID = try PDKDatabaseFacet.process.designFacetID
@@ -611,7 +637,7 @@ private struct DFTStageImportPlannerFixture {
     }
 }
 
-private actor StageImportSnapshot: DesignReadSnapshot {
+actor StageImportSnapshot: DesignReadSnapshot {
     nonisolated let revision: DesignRevisionReference
     nonisolated let parents: [DesignRevisionReference] = []
     nonisolated let stateDigest: ContentDigest

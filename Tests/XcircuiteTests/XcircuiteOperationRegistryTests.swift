@@ -165,7 +165,11 @@ struct XcircuiteOperationRegistryTests {
             ],
             "parasitic.corner-bound": ["pex.extract|pex-run-result"],
             "pdk.process": ["pdk.validate|pdk.validate-domain-result"],
-            "physical.implementation": ["physical.review|physical-design-review-packet"],
+            "physical.implementation": [
+                "physical.review|physical-design-review-packet",
+                "pex.extract|pex-run-result", "timing.sta|timing-sta-result",
+                "drc.native|drc-execution-result", "signoff.lvs|lvs-execution-result",
+            ],
             "standard-cell.library": ["pdk.inspect-standard-view|pdk.inspect-standard-view-domain-result"],
             "timing.design": ["timing.sta|timing-sta-result"],
         ])
