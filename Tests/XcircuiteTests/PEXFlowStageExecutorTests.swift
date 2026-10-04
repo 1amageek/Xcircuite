@@ -288,13 +288,13 @@ struct PEXFlowStageExecutorTests {
             $0.domain == "pex"
                 && $0.stageID == "009-pex"
                 && $0.artifactID == "pex-summary"
-                && $0.path == pexSummary.path
+                && $0.path == pexSummary.availabilityDescription
         } == true)
         #expect(bundle.coverageRefs?.contains {
             $0.domain == "pex"
                 && $0.stageID == "010-post-layout-comparison"
                 && $0.artifactID == "post-layout-comparison"
-                && $0.path == comparison.path
+                && $0.path == comparison.availabilityDescription
         } == true)
     }
 
@@ -692,43 +692,44 @@ struct PEXFlowStageExecutorTests {
             root: externalRoot
         )
 
-        await #expect(throws: FlowExecutionError.artifactIntegrityFailure(
-            stageID: "009-pex",
-            artifactID: "raw-tt",
-            artifactPath: ".xcircuite/runs/run-pex/stages/009-pex/raw/raw/tt/tt.spef",
-            issues: ["invalidLocation"]
-        )) {
-            try await makeOrchestrator(root: root).run(
-                request: FlowOperationRequest(
-                    workspaceID: try await workspaceID(projectRoot: root),
-                    runID: "run-pex",
-                    intent: "Run PEX",
-                    stages: [
-                        FlowStageDefinition(stageID: "009-pex", displayName: "PEX"),
-                    ]
-                ),
-                toolRegistry: ToolRegistry(),
-                healthResults: [:],
-                executors: [
-                    PEXFlowStageExecutor(
-                        stageID: "009-pex",
-                        toolID: "pex-test-fixture",
-                        request: PEXRunRequest(
-                            layoutURL: layoutURL,
-                            layoutFormat: .gds,
-                            sourceNetlistURL: netlistURL,
-                            sourceNetlistFormat: .spice,
-                            topCell: "TESTCELL",
-                            corners: [PEXCorner(id: "tt")],
-                            technology: .inline(makeTestTech()),
-                            backendSelection: PEXBackendSelection(backendID: "test-fixture"),
-                            options: .default
-                        ),
-                        engine: EscapingArtifactPEXEngine(externalArtifactURL: externalArtifactURL)
-                    ),
+        let result = try await makeOrchestrator(root: root).run(
+            request: FlowOperationRequest(
+                workspaceID: try await workspaceID(projectRoot: root),
+                runID: "run-pex",
+                intent: "Run PEX",
+                stages: [
+                    FlowStageDefinition(stageID: "009-pex", displayName: "PEX"),
                 ]
-            )
-        }
+            ),
+            toolRegistry: ToolRegistry(),
+            healthResults: [:],
+            executors: [
+                PEXFlowStageExecutor(
+                    stageID: "009-pex",
+                    toolID: "pex-test-fixture",
+                    request: PEXRunRequest(
+                        layoutURL: layoutURL,
+                        layoutFormat: .gds,
+                        sourceNetlistURL: netlistURL,
+                        sourceNetlistFormat: .spice,
+                        topCell: "TESTCELL",
+                        corners: [PEXCorner(id: "tt")],
+                        technology: .inline(makeTestTech()),
+                        backendSelection: PEXBackendSelection(backendID: "test-fixture"),
+                        options: .default
+                    ),
+                    engine: EscapingArtifactPEXEngine(externalArtifactURL: externalArtifactURL)
+                ),
+            ]
+        )
+        #expect(result.status == .failed)
+        let stage = try #require(result.stages.first)
+        #expect(stage.status == .failed)
+        #expect(stage.gates.contains { $0.gateID == "pex" && $0.status == .failed })
+        #expect(stage.diagnostics.contains { $0.code == "PEX_ARTIFACT_OUTPUT_OUTSIDE_PROJECT" })
+        #expect(stage.artifacts.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path:
+            ".xcircuite/runs/run-pex/stages/009-pex/pex-summary-envelope.json").path))
     }
 
     @Test func pexExecutorRejectsExternalManifestBeforeReadingSummarySource() async throws {
@@ -786,9 +787,7 @@ struct PEXFlowStageExecutorTests {
                 TechnologyLayer(
                     name: "M1",
                     order: 0,
-                    thickness: 0.1,
-                    material: "copper",
-                    resistivity: 1.7e-8
+                    material: "copper"
                 ),
             ],
             logicalToPhysicalLayerMap: [:],

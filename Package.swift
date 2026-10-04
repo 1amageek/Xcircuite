@@ -36,15 +36,15 @@ let package = Package(
             exactVersion: "26.812.1"
         ),
         releasedDependency(named: "LogicDesignDatabaseIntegration", exactVersion: "26.812.0"),
-        .package(url: "https://github.com/1amageek/PDKDesignDatabaseIntegration.git", revision: "2999c238abf072466f021ba97dc5cc157b128a9d"),
-        .package(url: "https://github.com/1amageek/StandardCellLibraryDesignDatabaseIntegration.git", revision: "8efd484f3d013a53d5597492c82a9fb97daa10f2"),
+        .package(url: "https://github.com/1amageek/PDKDesignDatabaseIntegration.git", revision: "a4c12119198951b71787a81a42042c334c3e9522"),
+        .package(url: "https://github.com/1amageek/StandardCellLibraryDesignDatabaseIntegration.git", revision: "688209602f705a4d31ccfd8c9e88b537f4402886"),
         releasedDependency(named: "CircuitDesignDatabaseIntegration", exactVersion: "26.812.0"),
-        .package(url: "https://github.com/1amageek/LayoutDesignDatabaseIntegration.git", revision: "321038ba2ff7ba979244741ceb2fb52f60ddf4d1"),
-        .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "054cdae463068a26b7d0f967a87ba314f6ac32f6"),
-        .package(url: "https://github.com/1amageek/ParasiticDesignDatabaseIntegration.git", revision: "0a1454c7a16620c52dad5804e525c1547ce41a2d"),
-        .package(url: "https://github.com/1amageek/TimingDesignDatabaseIntegration.git", revision: "697acf125836520f00f1379d04dc4a7521e1d1b4"),
-        .package(url: "https://github.com/1amageek/DFTDesignDatabaseIntegration.git", revision: "837fb504946a3effd1bbcda9deb016687fdaafe9"),
-        .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "27095740263322ff677d38e43a8fd5505506f1d4"),
+        .package(url: "https://github.com/1amageek/LayoutDesignDatabaseIntegration.git", revision: "bb171e32756d9fa013f669ae5698081018d98d19"),
+        .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "2e391bce5c6818551d560c4fd3e90470286d0072"),
+        .package(url: "https://github.com/1amageek/ParasiticDesignDatabaseIntegration.git", revision: "692ee7661e5c9af0a260d90cff6ad725114744a1"),
+        .package(url: "https://github.com/1amageek/TimingDesignDatabaseIntegration.git", revision: "7285e606c2c24ee4a66d4b7f090c0db715706a58"),
+        .package(url: "https://github.com/1amageek/DFTDesignDatabaseIntegration.git", revision: "2ebb39ceeac2340b61867395c5fbdf75b2c16b3c"),
+        .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "d157cb81554eb4f35e8411db4c99cdf5da533205"),
         releasedDependency(
             named: "ToolQualification",
             exactVersion: "26.812.0"
@@ -53,33 +53,30 @@ let package = Package(
             named: "DesignFlowKernel",
             exactVersion: "26.812.0"
         ),
-        .package(url: "https://github.com/1amageek/DRCEngine.git", revision: "9a25e3a52e0a3be5c906c34500f4a056feb73126"),
-        .package(url: "https://github.com/1amageek/LVSEngine.git", revision: "21c67a1be283f0ddc0df08e23ad8739b7ec60a4c"),
-        releasedDependency(
-            named: "PEXEngine",
-            exactVersion: "26.812.0"
-        ),
+        .package(url: "https://github.com/1amageek/DRCEngine.git", revision: "f8292fcd1ee97952eb2dff3bd8aab8ccc882a3f9"),
+        .package(url: "https://github.com/1amageek/LVSEngine.git", revision: "90e55e6654cebfd7f7321683beea1ebbcb116cbb"),
+        .package(url: "https://github.com/1amageek/PEXEngine.git", revision: "4f13cf392cca8dad608bc37d38de8da1838caa95"),
         releasedDependency(
             named: "CoreSpice",
             exactVersion: "26.812.0"
         ),
-        .package(url: "https://github.com/1amageek/semiconductor-layout.git", revision: "7ca3dc4ac2fd821a5cabc321597ffd7fe8138b46"),
+        .package(url: "https://github.com/1amageek/semiconductor-layout.git", revision: "23037c0b5c7cb92c671c03f9436ae3feca1321a1"),
         releasedDependency(
             named: "SignoffToolSupport",
             exactVersion: "26.812.0"
         ),
-        .package(url: "https://github.com/1amageek/PDKKit.git", revision: "9b42202a120b2174d0d0e88aa5edbcef53f81405"),
+        .package(url: "https://github.com/1amageek/PDKKit.git", revision: "b59fbe296850ecd788765fa3cd7418328106d75c"),
         releasedDependency(
             named: "LogicDesign",
             exactVersion: "26.812.0"
         ),
-        .package(url: "https://github.com/1amageek/TimingEngine.git", revision: "fc21d6abe40e2888e595bcb58ed76f2733497e1d"),
-        .package(url: "https://github.com/1amageek/LogicEngine.git", revision: "0f8874bae8ef76564460eab0c8662a4b37ed0a3a"),
-        .package(url: "https://github.com/1amageek/RTLVerificationEngine.git", revision: "dc1a8a3cdb32366c8efd918fd3f5ed1965887b11"),
-        .package(url: "https://github.com/1amageek/DFTEngine.git", revision: "b3a76a8ebd5aa17b5a03ceaa3c30dde704e3da1e"),
-        .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "825da6e63a002a3499ccd50d1db9775579e9a7ad"),
-        .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "8573207a1acdbe38af55e521b81e2ea3edf6b524"),
-        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "18e42711d69626b7695a52170af96c9132bd57bb"),
+        .package(url: "https://github.com/1amageek/TimingEngine.git", revision: "40de45cc2280384fd963acb1c2a5b12511be97da"),
+        .package(url: "https://github.com/1amageek/LogicEngine.git", revision: "5f1bec56b2fb01a74d5a39dfcfadc10a226a581c"),
+        .package(url: "https://github.com/1amageek/RTLVerificationEngine.git", revision: "3694abe9b89468772327a93b5ecc5aec425f54a2"),
+        .package(url: "https://github.com/1amageek/DFTEngine.git", revision: "18624279b741aa0131eb3628e8c2a7747cf1502a"),
+        .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "ae22147cde7b10a003a5b8d3963a7d70c2567994"),
+        .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "4d06d0e2569ffd815660b3027581667501dd3964"),
+        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "65cb3c4902ae7e12d49e142104f5919728dd4307"),
         databaseFrameworkDependency,
     ],
     targets: [
@@ -215,7 +212,7 @@ let package = Package(
                 .product(name: "SignoffEngine", package: "ReleaseEngine"),
                 .product(name: "TapeoutEngine", package: "ReleaseEngine"),
             ],
-            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md", "LayoutCommand/DESIGN.md"]
+            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md", "PEX/DESIGN.md", "LayoutCommand/DESIGN.md"]
         ),
         .target(
             name: "XcircuiteFlowCLISupport",
@@ -270,6 +267,7 @@ let package = Package(
                 .product(name: "DRCEngine", package: "DRCEngine"),
                 .product(name: "LVSEngine", package: "LVSEngine"),
                 .product(name: "PEXEngine", package: "PEXEngine"),
+                .product(name: "PEXNative", package: "PEXEngine"),
                 .product(name: "CoreSpice", package: "CoreSpice"),
                 .product(name: "DesignFlowKernel", package: "DesignFlowKernel"),
                 .product(name: "ToolQualification", package: "ToolQualification"),

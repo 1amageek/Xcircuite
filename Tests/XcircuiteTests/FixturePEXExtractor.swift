@@ -68,12 +68,12 @@ struct FixturePEXExtractor: PEXExtracting {
         let outputURL = context.rawOutputDirectory.appending(path: "\(context.corner.id.value).spef")
         try Data(spef.utf8).write(to: outputURL, options: .atomic)
         let executionIdentity = try fixturePEXExecutionIdentity()
-        return PEXAdapterExecutionResult(
-            rawOutput: PEXRawOutput(
+        return try PEXAdapterExecutionResult(
+            output: .raw(PEXRawOutput(
                 format: .spef,
                 fileURLs: [outputURL],
                 metadata: ["generator": backendID]
-            ),
+            )),
             generatedArtifacts: [
                 PEXGeneratedArtifact(
                     kind: .rawOutput,

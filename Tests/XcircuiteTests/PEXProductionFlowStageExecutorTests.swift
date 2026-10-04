@@ -63,9 +63,7 @@ struct PEXProductionFlowStageExecutorTests {
                 TechnologyLayer(
                     name: "M1",
                     order: 0,
-                    thickness: 0.1,
-                    material: "copper",
-                    resistivity: 1.7e-8
+                    material: "copper"
                 ),
             ],
             logicalToPhysicalLayerMap: [:],

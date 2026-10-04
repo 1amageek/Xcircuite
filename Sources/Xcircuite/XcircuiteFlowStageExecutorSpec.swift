@@ -780,6 +780,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         public var technology: XcircuitePEXTechnologySpec?
         public var technologyByCorner: [String: XcircuitePEXTechnologySpec]
         public var processProfile: PEXProcessProfileReference?
+        public var nativeInput: XcircuitePEXNativeInputSpec?
         public var backendSelection: PEXBackendSelection
         public var options: PEXRunOptions?
         public var tool: XcircuiteFlowToolSpec
@@ -797,6 +798,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             technology: XcircuitePEXTechnologySpec? = nil,
             technologyByCorner: [String: XcircuitePEXTechnologySpec] = [:],
             processProfile: PEXProcessProfileReference? = nil,
+            nativeInput: XcircuitePEXNativeInputSpec? = nil,
             backendSelection: PEXBackendSelection,
             options: PEXRunOptions? = nil,
             tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
@@ -813,6 +815,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             self.technology = technology
             self.technologyByCorner = technologyByCorner
             self.processProfile = processProfile
+            self.nativeInput = nativeInput
             self.backendSelection = backendSelection
             self.options = options
             self.tool = tool
@@ -831,6 +834,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             case technology
             case technologyByCorner
             case processProfile
+            case nativeInput
             case backendSelection
             case options
             case tool
@@ -853,6 +857,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                 forKey: .technologyByCorner
             ) ?? [:]
             processProfile = try container.decodeIfPresent(PEXProcessProfileReference.self, forKey: .processProfile)
+            nativeInput = try container.decodeIfPresent(XcircuitePEXNativeInputSpec.self, forKey: .nativeInput)
             backendSelection = try container.decode(PEXBackendSelection.self, forKey: .backendSelection)
             options = try container.decodeIfPresent(PEXRunOptions.self, forKey: .options)
             tool = try container.decode(XcircuiteFlowToolSpec.self, forKey: .tool)
@@ -872,6 +877,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             try container.encodeIfPresent(technology, forKey: .technology)
             try container.encode(technologyByCorner, forKey: .technologyByCorner)
             try container.encodeIfPresent(processProfile, forKey: .processProfile)
+            try container.encodeIfPresent(nativeInput, forKey: .nativeInput)
             try container.encode(backendSelection, forKey: .backendSelection)
             try container.encodeIfPresent(options, forKey: .options)
             try container.encode(tool, forKey: .tool)
@@ -1279,6 +1285,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                 technology: try spec.resolvedTechnology(toolchainProfile: toolchainProfile),
                 technologyByCorner: try spec.resolvedTechnologyByCorner(toolchainProfile: toolchainProfile),
                 processProfile: try spec.resolvedProcessProfile(projectRoot: projectRoot),
+                nativeInput: spec.nativeInput,
                 backendSelection: spec.backendSelection,
                 options: spec.options ?? .default,
                 engine: DefaultPEXEngine.withDefaults()

@@ -1,3 +1,4 @@
+import CircuiteFoundation
 import Foundation
 import DesignFlowKernel
 import PEXEngine
@@ -75,5 +76,28 @@ public enum XcircuitePEXTechnologySpec: Sendable, Hashable, Codable {
         case .inline(let technology):
             .inline(technology)
         }
+    }
+
+    func captureNativeInput(context: FlowExecutionContext, stageID: String, artifactID: String) async throws
+        -> (input: TechnologyInput, artifact: FlowArtifactBinding?, consumedReference: ArtifactReference?) {
+        if case .inline(let technology) = self { return (.inline(technology), nil, nil) }
+        let reference: XcircuiteFlowInputReference
+        switch self {
+        case .jsonFile(let path): reference = .path(path)
+        case .input(let input): reference = input
+        case .inline: throw PEXError.invalidInput("Unexpected inline technology capture")
+        }
+        let root = try context.xcircuiteProjectRoot()
+        let binding = try await reference.resolveArtifactReference(
+            projectRoot: root, runDirectory: context.xcircuiteRunDirectory(), infrastructure: context.infrastructure,
+            artifactID: artifactID, kind: .technology, format: .json
+        )
+        let data = try Data(contentsOf: binding.localLocator().location.resolvedFileURL(relativeTo: root), options: [.mappedIfSafe])
+        try PEXNativeFlowInputCapture.requireIdentity(data, expected: binding.reference.id)
+        let captured = try await context.persistArtifact(
+            data, artifactID: artifactID, stageID: stageID, directory: "inputs", fileName: "\(artifactID).json",
+            role: .input, kind: .technology, format: .json, mode: .immutable
+        )
+        return (.jsonFile(try captured.localLocator().location.resolvedFileURL(relativeTo: root)), captured, binding.reference)
     }
 }

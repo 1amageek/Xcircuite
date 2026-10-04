@@ -15,6 +15,8 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
     private let technology: XcircuitePEXTechnologySpec
     private let technologyByCorner: [String: XcircuitePEXTechnologySpec]
     private let processProfile: PEXProcessProfileReference?
+    private let nativeInput: XcircuitePEXNativeInputSpec?
+    private let directNativeInput: PEXNativeInputReference?
     private let backendSelection: PEXBackendSelection
     private let options: PEXRunOptions
     private let engine: any PEXEngine.PEXRunning
@@ -37,6 +39,8 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         self.technology = Self.technologySpec(from: request.technology)
         self.technologyByCorner = request.technologyByCorner.mapValues { Self.technologySpec(from: $0) }
         self.processProfile = request.processProfile
+        self.nativeInput = nil
+        self.directNativeInput = request.nativeInput
         self.backendSelection = request.backendSelection
         self.options = request.options
         self.engine = engine
@@ -54,7 +58,8 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         technology: XcircuitePEXTechnologySpec,
         technologyByCorner: [String: XcircuitePEXTechnologySpec] = [:],
         processProfile: PEXProcessProfileReference? = nil,
-        backendSelection: PEXBackendSelection = PEXBackendSelection(backendID: "magic"),
+        nativeInput: XcircuitePEXNativeInputSpec? = nil,
+        backendSelection: PEXBackendSelection,
         options: PEXRunOptions = .default
     ) -> PEXFlowStageExecutor {
         PEXFlowStageExecutor(
@@ -71,6 +76,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             technology: technology,
             technologyByCorner: technologyByCorner,
             processProfile: processProfile,
+            nativeInput: nativeInput,
             backendSelection: backendSelection,
             options: options,
             engine: DefaultPEXEngine.withDefaults()
@@ -89,6 +95,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         technology: XcircuitePEXTechnologySpec,
         technologyByCorner: [String: XcircuitePEXTechnologySpec] = [:],
         processProfile: PEXProcessProfileReference? = nil,
+        nativeInput: XcircuitePEXNativeInputSpec? = nil,
         backendSelection: PEXBackendSelection,
         options: PEXRunOptions = .default,
         engine: any PEXEngine.PEXRunning
@@ -104,6 +111,8 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         self.technology = technology
         self.technologyByCorner = technologyByCorner
         self.processProfile = processProfile
+        self.nativeInput = nativeInput
+        self.directNativeInput = nil
         self.backendSelection = backendSelection
         self.options = options
         self.engine = engine
@@ -124,13 +133,14 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             try FileManager.default.createDirectory(at: rawDirectory, withIntermediateDirectories: true)
             try await context.checkCancellation()
 
-            let request = try await preparedRequest(
+            let prepared = try await preparedRequest(
                 context: context,
                 workingDirectory: rawDirectory
             )
+            let request = prepared.request
             try await XcircuiteCandidateStageInputConsumer()
                 .recordConsumptionIfRequired(
-                    of: request.executionInputArtifacts,
+                    of: prepared.consumedReferences,
                     stageID: stage.stageID,
                     context: context
                 )
@@ -182,6 +192,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
                     summaryURL: nil,
                     context: context
                 )
+                artifacts.append(contentsOf: prepared.inputArtifacts)
                 artifacts.append(requestArtifact)
                 artifacts.append(resultArtifact)
                 let flowArtifactGate = StageArtifactManifestCoverageGateBuilder().pexGate(
@@ -233,6 +244,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
                 summaryURL: persistedSummary.url,
                 context: context
             )
+            artifacts.append(contentsOf: prepared.inputArtifacts)
             artifacts.append(requestArtifact)
             artifacts.append(resultArtifact)
             let overallGateStatus = gateStatus(
@@ -321,6 +333,12 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             )
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
+        } catch XcircuiteCandidateStageInputConsumptionError.consumedInputsMismatch {
+            return failureResult(
+                stageID: stage.stageID,
+                code: "PEX_CANDIDATE_INPUTS_MISMATCH",
+                message: "PEX consumed original inputs do not match the exact declared candidate input descriptors and order."
+            )
         } catch let error as PEXError {
             return pexErrorResult(stageID: stage.stageID, error: error)
         } catch let error as XcircuiteRuntimeError {
@@ -459,7 +477,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
     private func preparedRequest(
         context: FlowExecutionContext,
         workingDirectory: URL
-    ) async throws -> PEXRunRequest {
+    ) async throws -> (request: PEXRunRequest, inputArtifacts: [FlowArtifactBinding], consumedReferences: [ArtifactReference]) {
         let projectRoot = try context.xcircuiteProjectRoot()
         let runDirectory = try context.xcircuiteRunDirectory()
         let layoutReference = try await layoutInput.resolveArtifactReference(
@@ -478,29 +496,71 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             kind: .netlist,
             format: try artifactFormat(for: sourceNetlistFormat)
         )
-        return PEXRunRequest(
+        let capturedNative: (reference: PEXNativeInputReference, artifacts: [FlowArtifactBinding], consumedReferences: [ArtifactReference])?
+        if let nativeInput {
+            capturedNative = try await nativeInput.capture(context: context, stageID: stageID)
+        } else if let directNativeInput {
+            capturedNative = try await PEXNativeFlowInputCapture.capture(directNativeInput, context: context, stageID: stageID)
+        } else {
+            capturedNative = nil
+        }
+        var inputs = capturedNative?.artifacts ?? []
+        var consumed = [layoutReference.reference, sourceNetlistReference.reference] + (capturedNative?.consumedReferences ?? [])
+        let resolvedTechnology: TechnologyInput
+        var cornerTechnologies: [String: TechnologyInput] = [:]
+        if backendSelection.backendID == "native" {
+            let captured = try await technology.captureNativeInput(context: context, stageID: stageID, artifactID: "pex-technology-input")
+            resolvedTechnology = captured.input
+            if let artifact = captured.artifact { inputs.append(artifact) }
+            if let reference = captured.consumedReference { consumed.append(reference) }
+            for (index, cornerID) in technologyByCorner.keys.sorted().enumerated() {
+                guard let spec = technologyByCorner[cornerID] else { continue }
+                let corner = try await spec.captureNativeInput(context: context, stageID: stageID, artifactID: "pex-technology-corner-\(index)-input")
+                cornerTechnologies[cornerID] = corner.input
+                if let artifact = corner.artifact { inputs.append(artifact) }
+                if let reference = corner.consumedReference { consumed.append(reference) }
+            }
+        } else {
+            resolvedTechnology = try await technology.makeTechnologyInput(
+                projectRoot: projectRoot, runDirectory: runDirectory, infrastructure: context.infrastructure
+            )
+            cornerTechnologies = try await resolvedTechnologyByCorner(
+                projectRoot: projectRoot, runDirectory: runDirectory, infrastructure: context.infrastructure
+            )
+        }
+        let request = PEXRunRequest(
             layoutURL: try layoutReference.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             layoutFormat: layoutFormat,
             sourceNetlistURL: try sourceNetlistReference.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
             sourceNetlistFormat: sourceNetlistFormat,
             topCell: topCell,
             corners: corners,
-            technology: try await technology.makeTechnologyInput(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            ),
-            technologyByCorner: try await resolvedTechnologyByCorner(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            ),
+            technology: resolvedTechnology,
+            technologyByCorner: cornerTechnologies,
+            nativeInput: capturedNative?.reference,
             processProfile: processProfile,
             backendSelection: backendSelection,
             options: options,
             workingDirectory: workingDirectory,
-            executionInputArtifacts: [layoutReference.reference, sourceNetlistReference.reference]
+            executionInputArtifacts: try uniqueReferences([layoutReference.reference, sourceNetlistReference.reference] + inputs.map(\.reference))
         )
+        return (request, inputs, try uniqueReferences(consumed))
+    }
+
+    private func uniqueReferences(_ references: [ArtifactReference]) throws -> [ArtifactReference] {
+        var byID: [ArtifactID: ArtifactReference] = [:]
+        var result: [ArtifactReference] = []
+        for reference in references {
+            if let existing = byID[reference.id] {
+                guard existing == reference else {
+                    throw PEXError.invalidInput("Reused PEX input content has conflicting artifact descriptors")
+                }
+            } else {
+                byID[reference.id] = reference
+                result.append(reference)
+            }
+        }
+        return result
     }
 
     private func artifactFormat(for format: LayoutFormat) throws -> ArtifactFormat {
@@ -548,6 +608,11 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
     }
 
     private func validate(stage: FlowStageDefinition) throws {
+        try PEXNativeFlowInputCapture.validateSelection(
+            backendID: backendSelection.backendID, corners: corners,
+            hasNativeInput: nativeInput != nil || directNativeInput != nil
+        )
+        try nativeInput?.validate()
         guard stage.stageID == stageID else {
             throw XcircuiteRuntimeError.stageMismatch(expected: stageID, actual: stage.stageID)
         }
@@ -603,6 +668,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
                     stageID: stageID,
                     directory: "canonical",
                     fileName: url.lastPathComponent,
+                    role: .primary,
                     kind: .parasitics,
                     format: .spef,
                     producer: reference.producer,
@@ -627,6 +693,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             for: url,
             projectRoot: try context.xcircuiteProjectRoot(),
             artifactID: artifact.id.rawValue,
+            role: artifact.descriptor.role,
             kind: artifact.descriptor.kind,
             format: artifact.descriptor.format,
             producer: artifact.producer

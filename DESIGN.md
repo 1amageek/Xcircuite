@@ -26,7 +26,7 @@ The database/provider boundary is owned by the
 | [Timing integration](../TimingDesignDatabaseIntegration/DESIGN.md) | depends on | Exact timing facet schema and runtime adapter | Adopt the same TimingEngine revision |
 | [DFT integration](../DFTDesignDatabaseIntegration/DESIGN.md) | depends on | Exact DFT facet schema and runtime adapter | Timing integration revision must match the host |
 | [TimingEngine](../TimingEngine/DESIGN.md) | depends on | Exact process/corner Liberty admission | Library corner support cannot be inferred from selected global corners |
-| [PEXEngine](../PEXEngine/DESIGN.md) | depends on | Extraction request/result | Default external adapters are not native proof |
+| [PEXEngine](../PEXEngine/DESIGN.md) | depends on | Actual native extraction request/result and capture/retry | Exact revision adoption requires real backend evidence |
 | [ReleaseEngine](../ReleaseEngine/DESIGN.md) | depends on | Exact release authorization | A host status cannot promote trust |
 | [circuit-studio](../circuit-studio/DESIGN.md) | used by | Canonical ledger and domain results | UI must not replace canonical state |
 
@@ -61,6 +61,8 @@ coverage/ambiguity validation; invalid mappings cannot invoke the domain engine
 or produce successful timing observations.
 
 ## Runtime Flows
+
+[PEX](Sources/Xcircuite/PEX/DESIGN.md) owns explicit native reference-document and configuration identities, bounded immutable capture, and preservation of Core native/calibration contracts. Runtime composition supplies the selected backend explicitly and cannot silently select an external extractor.
 
 Domain stage execution resolves inputs, records the bound request, executes the
 domain engine and retains result/artifacts/gates. Candidate repair must re-run

@@ -143,6 +143,10 @@ private extension XcircuiteFlowStageExecutorSpec {
             try spec.validateTechnologyInput(toolchainProfile: toolchainProfile)
             try spec.validateTechnologyByCornerInput(toolchainProfile: toolchainProfile)
             try spec.validateBackendSelection()
+            try PEXNativeFlowInputCapture.validateSelection(
+                backendID: spec.backendSelection.backendID, corners: spec.corners, hasNativeInput: spec.nativeInput != nil
+            )
+            try spec.nativeInput?.validate()
         case .postLayoutComparison(let spec):
             try spec.validatePreLayoutWaveformInputs()
             try spec.validatePostLayoutWaveformInputs()
