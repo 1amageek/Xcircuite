@@ -54,6 +54,14 @@ public enum SignoffToolDescriptors {
         selection: PEXBackendSelection
     ) -> ToolDescriptor {
         let normalizedBackendID = selection.backendID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let executableAssets: [ToolAsset]
+        if let path = selection.executablePath,
+           !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let build = selection.expectedProducer?.build {
+            executableAssets = [ToolAsset(path: path, kind: .executable, sha256: build)]
+        } else {
+            executableAssets = []
+        }
         return ToolDescriptor(
             toolID: pexToolID(backendID: normalizedBackendID),
             displayName: "PEX Backend \(normalizedBackendID)",
@@ -69,7 +77,8 @@ public enum SignoffToolDescriptors {
             trustProfile: ToolTrustProfile(level: .unknown),
             environment: ToolEnvironment(
                 executablePath: selection.executablePath ?? "unresolved",
-                platform: "macOS"
+                platform: "macOS",
+                requiredAssets: executableAssets
             )
         )
     }

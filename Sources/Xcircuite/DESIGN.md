@@ -43,6 +43,15 @@ is not authority for host artifacts. Both signoff and corpus factories use this
 explicit host root. Developer callers inject the same public reader into source
 extraction; no location or digest is inferred from an artifact name.
 
+For external PEX selections with an explicit nonblank executable path and an
+expected producer build, the descriptor retains that path and executable SHA-256
+as an executable ToolAsset in its environment. Qualification record attachment
+compares this declared image identity through the existing exact environment
+comparison; a record for another build cannot qualify the current selection.
+This performs no executable I/O. PEXEngine remains responsible for executable
+admission and measured producer comparison. In-process and unresolved selections
+do not acquire invented executable assets or additional qualification claims.
+
 ## Runtime Flows
 
 Runtime spec declares inputs and constructs stage executors. Each adapter resolves
@@ -64,3 +73,9 @@ remain observable. Adapters do not invent source mappings or unverified defaults
 Component tests own exact request/result behavior. Runtime-spec input and executor
 coverage tests verify composition and serialization. A component input change
 requires updating its explicit runtime fixtures and typed callers.
+
+[XcircuiteQualificationExecutableBindingTests](../../Tests/XcircuiteTests/XcircuiteQualificationExecutableBindingTests.swift)
+checks old-image record admission followed by typed rejection when the same path
+and version request a different actual image digest. Existing qualification record
+integration tests cover record attachment and unqualified binding behavior. These
+are trust binding fixtures, not independent process or foundry qualification.
