@@ -408,14 +408,15 @@ private extension XcircuiteFlowStageExecutorSpec {
 
     func validateTimingSTAInputs(_ inputs: TimingSTAFlowInputs, stageID: String) throws {
         try validateInput(inputs.design, stageID: stageID, field: "inputs.design")
-        guard !inputs.libraries.isEmpty else {
-            throw XcircuiteFlowRuntimeSpecError.missingExecutorInput(
-                stageID: stageID,
-                field: "inputs.libraries"
+        do {
+            try inputs.validateCornerMapping()
+        } catch let error as TimingSTAInputError {
+            throw XcircuiteFlowRuntimeSpecError.invalidExecutorConfiguration(
+                stageID: stageID, reason: error.localizedDescription
             )
         }
         for (index, input) in inputs.libraries.enumerated() {
-            try validateInput(input, stageID: stageID, field: "inputs.libraries[\(index)]")
+            try validateInput(input.input, stageID: stageID, field: "inputs.libraries[\(index)].input")
         }
         try validateInput(inputs.constraints, stageID: stageID, field: "inputs.constraints")
         try validateInput(inputs.pdkManifest, stageID: stageID, field: "inputs.pdkManifest")
@@ -430,10 +431,10 @@ private extension XcircuiteFlowStageExecutorSpec {
             modeIDs: inputs.modeIDs,
             stageID: stageID
         )
-        guard !inputs.cornerIDs.isEmpty, !inputs.analysisKinds.isEmpty else {
+        guard !inputs.analysisKinds.isEmpty else {
             throw XcircuiteFlowRuntimeSpecError.missingExecutorInput(
                 stageID: stageID,
-                field: "inputs.cornerIDs and inputs.analysisKinds"
+                field: "inputs.analysisKinds"
             )
         }
         if inputs.requiresPostLayoutInputs, inputs.parasitics == nil {

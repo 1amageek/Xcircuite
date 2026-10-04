@@ -386,7 +386,7 @@ extension XcircuiteFlowRuntimeTests {
                 )),
                 .timingSTA(.init(inputs: TimingSTAFlowInputs(
                     design: producedDesign,
-                    libraries: [.path("timing/cells.lib")],
+                    libraries: [.init(input: .path("timing/cells.lib"), cornerIDs: ["tt"])],
                     constraints: .path("timing/top.sdc"),
                     pdkManifest: .path("pdk/manifest.json"),
                     parasitics: producedParasitics,
@@ -454,7 +454,8 @@ extension XcircuiteFlowRuntimeTests {
                     topDesignName: "top",
                     processID: "fixture-process",
                     pdkVersion: "1",
-                    pdkDigest: String(repeating: "0", count: 64)
+                    pdkDigest: String(repeating: "0", count: 64),
+                    cornerIDs: []
                 ))),
             ]
         )

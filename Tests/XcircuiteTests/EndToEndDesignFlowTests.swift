@@ -201,7 +201,7 @@ struct EndToEndDesignFlowTests {
 
         let staInputs = TimingSTAFlowInputs(
             design: .artifact(staDesignBinding),
-            libraries: [.artifact(timingLibraryBinding)],
+            libraries: [.init(input: .artifact(timingLibraryBinding), cornerIDs: ["typical"])],
             constraints: .artifact(constraintsBinding),
             pdkManifest: .artifact(pdkBinding),
             parasitics: .stageArtifact(.init(

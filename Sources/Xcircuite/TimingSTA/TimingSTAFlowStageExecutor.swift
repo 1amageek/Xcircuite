@@ -71,6 +71,18 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
             )
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
+        } catch let error as TimingSTAInputError {
+            let diagnostic = FlowDiagnostic(
+                severity: .error,
+                code: "TIMING_STA_INPUT_INVALID",
+                message: error.localizedDescription
+            )
+            return FlowStageResult(
+                stageID: stageID,
+                status: .blocked,
+                diagnostics: [diagnostic],
+                gates: [FlowGateResult(gateID: stageID, status: .blocked, diagnostics: [diagnostic])]
+            )
         } catch {
             let diagnostic = FlowDiagnostic(
                 severity: .error,
@@ -92,9 +104,7 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
         }
         try FlowIdentifierValidator().validate(stageID, kind: .stageID)
         try FlowIdentifierValidator().validate(toolID, kind: .toolID)
-        guard !inputs.libraries.isEmpty else {
-            throw XcircuiteRuntimeError.invalidInputReference("Timing STA requires at least one timing library input.")
-        }
+        try inputs.validateCornerMapping()
     }
 
     private func makeRequest(context: FlowExecutionContext) async throws -> STARequest {
@@ -109,14 +119,14 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
         libraries.reserveCapacity(inputs.libraries.count)
         for (index, input) in inputs.libraries.enumerated() {
             let reference = try await reference(
-                input: input,
+                input: input.input,
                 context: context,
                 artifactID: "timing-library-\(index)",
                 kind: .timingLibrary,
                 formatFallback: .liberty
             )
             libraries.append(
-                TimingLibraryReference(artifact: reference, cornerIDs: inputs.cornerIDs)
+                TimingLibraryReference(artifact: reference, cornerIDs: input.cornerIDs)
             )
         }
         let constraints = try await reference(

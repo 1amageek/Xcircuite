@@ -193,7 +193,7 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
                 stageID: "timing.sta",
                 inputs: TimingSTAFlowInputs(
                     design: timingDesign,
-                    libraries: [.path("timing/cells.lib")],
+                    libraries: [.init(input: .path("timing/cells.lib"), cornerIDs: ["tt"])],
                     constraints: timingConstraints,
                     pdkManifest: timingPDK,
                     topDesignName: "top",

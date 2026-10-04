@@ -100,13 +100,14 @@ enum Sky130AcceptanceStageRegistrationSupport {
                 stageID: stageID,
                 inputs: TimingSTAFlowInputs(
                     design: .path("inputs/timing-design.json"),
-                    libraries: [.path("inputs/standard-cells.lib")],
+                    libraries: [.init(input: .path("inputs/standard-cells.lib"), cornerIDs: ["typical"])],
                     constraints: .path("inputs/timing-constraints.json"),
                     pdkManifest: .path("inputs/pdk.json"),
                     topDesignName: "top",
                     processID: "sky130a",
                     pdkVersion: "open-reference-v1",
-                    pdkDigest: String(repeating: "0", count: 64)
+                    pdkDigest: String(repeating: "0", count: 64),
+                    cornerIDs: ["typical"]
                 )
             ))
         case "electrical-signoff":

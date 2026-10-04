@@ -91,7 +91,7 @@
               "stageID" : "logic.lower"
             }
           },
-          "libraries" : [ { "kind" : "path", "value" : "timing/cells.lib" } ],
+          "libraries" : [ { "input" : { "kind" : "path", "value" : "timing/cells.lib" }, "cornerIDs" : [ "tt" ] } ],
           "modeIDs" : [ "functional" ],
           "parasitics" : {
             "kind" : "stageArtifact",

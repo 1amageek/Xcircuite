@@ -42,8 +42,8 @@ let package = Package(
         .package(url: "https://github.com/1amageek/LayoutDesignDatabaseIntegration.git", revision: "321038ba2ff7ba979244741ceb2fb52f60ddf4d1"),
         .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "054cdae463068a26b7d0f967a87ba314f6ac32f6"),
         .package(url: "https://github.com/1amageek/ParasiticDesignDatabaseIntegration.git", revision: "0a1454c7a16620c52dad5804e525c1547ce41a2d"),
-        .package(url: "https://github.com/1amageek/TimingDesignDatabaseIntegration.git", revision: "bd11c27e979c73aa193124fdc1ae1e1c31f757d8"),
-        .package(url: "https://github.com/1amageek/DFTDesignDatabaseIntegration.git", revision: "ab1eb208bd1f98c64971eab2b01845eb42b3a659"),
+        .package(url: "https://github.com/1amageek/TimingDesignDatabaseIntegration.git", revision: "697acf125836520f00f1379d04dc4a7521e1d1b4"),
+        .package(url: "https://github.com/1amageek/DFTDesignDatabaseIntegration.git", revision: "837fb504946a3effd1bbcda9deb016687fdaafe9"),
         .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "27095740263322ff677d38e43a8fd5505506f1d4"),
         releasedDependency(
             named: "ToolQualification",
@@ -73,10 +73,10 @@ let package = Package(
             named: "LogicDesign",
             exactVersion: "26.812.0"
         ),
-        .package(url: "https://github.com/1amageek/TimingEngine.git", revision: "c009525b407781e28b5d8c667e8d47b4b08c311b"),
-        .package(url: "https://github.com/1amageek/LogicEngine.git", revision: "66244803781da2d1d28a0d77e42e1240741cf8c4"),
-        .package(url: "https://github.com/1amageek/RTLVerificationEngine.git", revision: "76e28dc320bbd4c182c92d6aa983a2b4f24a20c9"),
-        .package(url: "https://github.com/1amageek/DFTEngine.git", revision: "a6e57414c81050ba00a41c13f96e2e2dcf256966"),
+        .package(url: "https://github.com/1amageek/TimingEngine.git", revision: "fc21d6abe40e2888e595bcb58ed76f2733497e1d"),
+        .package(url: "https://github.com/1amageek/LogicEngine.git", revision: "0f8874bae8ef76564460eab0c8662a4b37ed0a3a"),
+        .package(url: "https://github.com/1amageek/RTLVerificationEngine.git", revision: "dc1a8a3cdb32366c8efd918fd3f5ed1965887b11"),
+        .package(url: "https://github.com/1amageek/DFTEngine.git", revision: "b3a76a8ebd5aa17b5a03ceaa3c30dde704e3da1e"),
         .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "825da6e63a002a3499ccd50d1db9775579e9a7ad"),
         .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "8573207a1acdbe38af55e521b81e2ea3edf6b524"),
         .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "18e42711d69626b7695a52170af96c9132bd57bb"),
@@ -214,7 +214,8 @@ let package = Package(
                 .product(name: "ReleaseCore", package: "ReleaseEngine"),
                 .product(name: "SignoffEngine", package: "ReleaseEngine"),
                 .product(name: "TapeoutEngine", package: "ReleaseEngine"),
-            ]
+            ],
+            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md"]
         ),
         .target(
             name: "XcircuiteFlowCLISupport",

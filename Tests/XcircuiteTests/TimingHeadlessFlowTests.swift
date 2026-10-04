@@ -1,25 +1,106 @@
 import DesignFlowKernel
 import Foundation
+import STAEngine
+import TimingCore
 import Testing
 import ToolQualification
 @testable import Xcircuite
 
 @Suite("Timing headless flow")
 struct TimingHeadlessFlowTests {
+    @Test("host passes exact per-library corners to real native STA and retains distinct results", .timeLimit(.minutes(1)))
+    func nativeSTAUsesExactLibraryCorners() async throws {
+        let projectRoot = try makeProjectRoot(name: "timing-multi-corner")
+        _ = try writeSTAInputs(to: projectRoot)
+        let library = try String(contentsOf: projectRoot.appending(path: "library.lib"), encoding: .utf8)
+        try library.replacingOccurrences(of: "values (\"1.0\")", with: "values (\"3.0\")")
+            .write(to: projectRoot.appending(path: "slow.lib"), atomically: true, encoding: .utf8)
+        let pdkDigest = try TimingSTAHostProcessFixture.writeManifest(
+            to: projectRoot, libraries: ["typical": "library.lib", "slow": "slow.lib"]
+        )
+        let context = try await makeContext(projectRoot: projectRoot, runID: "sta-multi-corner")
+        let designBinding = try StageArtifactReferenceBuilder().reference(
+            for: projectRoot.appending(path: "design.json"), projectRoot: projectRoot,
+            artifactID: "original-native-design", role: .input, kind: .netlist, format: .json
+        )
+        let typicalBinding = try StageArtifactReferenceBuilder().reference(
+            for: projectRoot.appending(path: "library.lib"), projectRoot: projectRoot,
+            artifactID: "original-typical-library", role: .input, kind: .timingLibrary, format: .liberty
+        )
+        let inputs = TimingSTAFlowInputs(
+            design: .artifact(designBinding),
+            libraries: [
+                .init(input: .artifact(typicalBinding), cornerIDs: ["typical"]),
+                .init(input: .path("slow.lib"), cornerIDs: ["slow"])
+            ],
+            constraints: .path("constraints.sdc"), pdkManifest: .path("pdk.json"),
+            topDesignName: "top", processID: "fixture-process", pdkVersion: "1", pdkDigest: pdkDigest,
+            modeIDs: ["functional"], cornerIDs: ["typical", "slow"], analysisKinds: [.setup]
+        )
+        let result = try await TimingSTAFlowStageExecutor(inputs: inputs).execute(
+            stage: FlowStageDefinition(stageID: "timing.sta", displayName: "Timing STA"), context: context
+        )
+        #expect(result.status == .succeeded)
+        #expect(result.gates.first?.status == .passed)
+        let requestBinding = try #require(result.artifacts.first { $0.artifactID == "timing-sta-request" })
+        let resultBinding = try #require(result.artifacts.first { $0.artifactID == "timing-sta-result" })
+        #expect(await context.infrastructure.verifyArtifact(requestBinding).isVerified)
+        #expect(await context.infrastructure.verifyArtifact(resultBinding).isVerified)
+        let request = try JSONDecoder().decode(STARequest.self, from: await context.infrastructure.loadArtifactContent(for: requestBinding))
+        let execution = try JSONDecoder().decode(STAExecutionResult.self, from: await context.infrastructure.loadArtifactContent(for: resultBinding))
+        #expect(request.libraries.map(\.cornerIDs) == [["typical"], ["slow"]])
+        #expect(request.requestedCornerIDs == ["typical", "slow"])
+        #expect(request.design.reference == designBinding.reference)
+        #expect(request.libraries[0].artifact.reference == typicalBinding.reference)
+        #expect(execution.inputBindings == request.artifactBindings)
+        let selection = try #require(execution.payload.processSelection)
+        #expect(selection.manifest == request.pdkManifest.reference)
+        #expect(selection.processID == "fixture-process")
+        #expect(selection.pdkVersion == "1")
+        #expect(selection.corners.map(\.cornerID) == ["typical", "slow"])
+        #expect(execution.payload.analyzedCorners == ["typical", "slow"])
+        #expect(selection.librariesByCorner["typical"] == request.libraries[0].artifact.reference)
+        #expect(selection.librariesByCorner["slow"] == request.libraries[1].artifact.reference)
+        #expect(abs(try #require(execution.payload.endpoints.first { $0.cornerID == "typical" }?.setupSlack) - 6e-9) < 1e-20)
+        #expect(abs(try #require(execution.payload.endpoints.first { $0.cornerID == "slow" }?.setupSlack) - 4e-9) < 1e-20)
+    }
+
+    @Test("ambiguous or incomplete host mapping blocks before artifact resolution and publication", .timeLimit(.minutes(1)), arguments: ["ambiguous", "unmapped"])
+    func invalidMappingBlocksBeforeDispatch(_ failure: String) async throws {
+        let projectRoot = try makeProjectRoot(name: "timing-invalid-mapping")
+        let context = try await makeContext(projectRoot: projectRoot, runID: "invalid-mapping")
+        var inputs = TimingSTAFlowInputs(
+            design: .path("missing.json"),
+            libraries: [.init(input: .path("missing.lib"), cornerIDs: ["typical"])],
+            constraints: .path("missing.sdc"), pdkManifest: .path("missing-pdk.json"),
+            topDesignName: "top", processID: "fixture-process", pdkVersion: "1",
+            pdkDigest: String(repeating: "0", count: 64), cornerIDs: ["typical"]
+        )
+        if failure == "ambiguous" { inputs.libraries.append(inputs.libraries[0]) }
+        else { inputs.cornerIDs = ["slow"] }
+        let result = try await TimingSTAFlowStageExecutor(inputs: inputs).execute(
+            stage: FlowStageDefinition(stageID: "timing.sta", displayName: "Timing STA"), context: context
+        )
+        #expect(result.status == .blocked)
+        #expect(result.gates.first?.status == .blocked)
+        #expect(result.diagnostics.first?.code == "TIMING_STA_INPUT_INVALID")
+        #expect(result.artifacts.isEmpty)
+    }
+
     @Test("STA stage persists a digest-bound raw result", .timeLimit(.minutes(1)))
     func staStagePersistsResult() async throws {
         let projectRoot = try makeProjectRoot(name: "timing-sta-headless")
-        try writeSTAInputs(to: projectRoot)
+        let pdkDigest = try writeSTAInputs(to: projectRoot)
         let context = try await makeContext(projectRoot: projectRoot, runID: "sta-headless")
         let inputs = TimingSTAFlowInputs(
             design: .path("design.json"),
-            libraries: [.path("library.lib")],
+            libraries: [.init(input: .path("library.lib"), cornerIDs: ["typical"])],
             constraints: .path("constraints.sdc"),
             pdkManifest: .path("pdk.json"),
             topDesignName: "top",
             processID: "fixture-process",
             pdkVersion: "1",
-            pdkDigest: String(repeating: "0", count: 64),
+            pdkDigest: pdkDigest,
             modeIDs: ["functional"],
             cornerIDs: ["typical"],
             analysisKinds: [.setup]
@@ -37,17 +118,17 @@ struct TimingHeadlessFlowTests {
     @Test("Timing STA artifact is reviewable and survives approval resume", .timeLimit(.minutes(1)))
     func staArtifactSurvivesReviewAndResume() async throws {
         let projectRoot = try makeProjectRoot(name: "timing-review-resume")
-        try writeSTAInputs(to: projectRoot)
+        let pdkDigest = try writeSTAInputs(to: projectRoot)
         let runID = "timing-review-resume"
         let inputs = TimingSTAFlowInputs(
             design: .path("design.json"),
-            libraries: [.path("library.lib")],
+            libraries: [.init(input: .path("library.lib"), cornerIDs: ["typical"])],
             constraints: .path("constraints.sdc"),
             pdkManifest: .path("pdk.json"),
             topDesignName: "top",
             processID: "fixture-process",
             pdkVersion: "1",
-            pdkDigest: String(repeating: "0", count: 64),
+            pdkDigest: pdkDigest,
             modeIDs: ["functional"],
             cornerIDs: ["typical"],
             analysisKinds: [.setup]
@@ -136,7 +217,7 @@ struct TimingHeadlessFlowTests {
     @Test("SI stage persists a reviewable result and fails its gate on violations", .timeLimit(.minutes(1)))
     func signalIntegrityStagePersistsResult() async throws {
         let projectRoot = try makeProjectRoot(name: "timing-si-headless")
-        try writeSTAInputs(to: projectRoot)
+        let pdkDigest = try writeSTAInputs(to: projectRoot)
         try """
         *SPEF "IEEE 1481-1998"
         *CAP_UNIT 1 PF
@@ -160,7 +241,7 @@ struct TimingHeadlessFlowTests {
             topDesignName: "top",
             processID: "fixture-process",
             pdkVersion: "1",
-            pdkDigest: String(repeating: "0", count: 64),
+            pdkDigest: pdkDigest,
             modeIDs: ["functional"],
             maxDeltaDelay: 1e-12
         )
@@ -199,7 +280,7 @@ struct TimingHeadlessFlowTests {
         return try FlowWorkspaceID(rawValue: manifest.identity.projectID)
     }
 
-    private func writeSTAInputs(to projectRoot: URL) throws {
+    private func writeSTAInputs(to projectRoot: URL) throws -> String {
         try """
         {"schemaVersion":1,"topDesignName":"top","ports":[{"name":"in","direction":"input"},{"name":"out","direction":"output"}],"instances":[{"name":"U1","cell":"INV","connections":{"A":"in","Y":"out"}}],"nets":[]}
         """.write(to: projectRoot.appending(path: "design.json"), atomically: true, encoding: .utf8)
@@ -226,7 +307,7 @@ struct TimingHeadlessFlowTests {
         set_input_delay 1ns -clock clk [get_ports in]
         set_output_delay 2ns -clock clk [get_ports out]
         """.write(to: projectRoot.appending(path: "constraints.sdc"), atomically: true, encoding: .utf8)
-        try "{}".write(to: projectRoot.appending(path: "pdk.json"), atomically: true, encoding: .utf8)
+        return try TimingSTAHostProcessFixture.writeManifest(to: projectRoot, libraries: ["typical": "library.lib"])
     }
 
     private func fileExists(_ binding: FlowArtifactBinding, projectRoot: URL) -> Bool {

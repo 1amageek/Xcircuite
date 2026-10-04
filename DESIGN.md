@@ -5,6 +5,7 @@
 Parent: [LSI](../DESIGN.md). This Swift package owns the `.xcircuite` host runtime,
 input resolution, run ledger and domain composition. Its detailed host relationships
 are recorded in [platform architecture](../docs/platform-architecture.md).
+Module: [Xcircuite](Sources/Xcircuite/DESIGN.md).
 
 ## Responsibilities and Boundaries
 
@@ -22,6 +23,9 @@ The database/provider boundary is owned by the
 | [DesignDatabase](../DesignDatabase/DESIGN.md) | depends on | Exact immutable revision and plan | Storage stays in its public database stack |
 | [DesignFlowKernel](../DesignFlowKernel/DESIGN.md) | depends on | Lifecycle, gates, approval/resume | Domain completion and policy approval are separate |
 | [PhysicalDesignEngine](../PhysicalDesignEngine/DESIGN.md) | depends on | Request/result and exact bindings | Preserve technology and retained-layout inputs |
+| [Timing integration](../TimingDesignDatabaseIntegration/DESIGN.md) | depends on | Exact timing facet schema and runtime adapter | Adopt the same TimingEngine revision |
+| [DFT integration](../DFTDesignDatabaseIntegration/DESIGN.md) | depends on | Exact DFT facet schema and runtime adapter | Timing integration revision must match the host |
+| [TimingEngine](../TimingEngine/DESIGN.md) | depends on | Exact process/corner Liberty admission | Library corner support cannot be inferred from selected global corners |
 | [PEXEngine](../PEXEngine/DESIGN.md) | depends on | Extraction request/result | Default external adapters are not native proof |
 | [ReleaseEngine](../ReleaseEngine/DESIGN.md) | depends on | Exact release authorization | A host status cannot promote trust |
 | [circuit-studio](../circuit-studio/DESIGN.md) | used by | Canonical ledger and domain results | UI must not replace canonical state |
@@ -49,6 +53,12 @@ physical executor, independently of their storage paths. Host success requires
 the owning engine result and artifact-integrity gate; it does not establish
 process qualification. Required release observations and exact approval must be
 checked by their separate owners.
+
+[TimingSTA](Sources/Xcircuite/TimingSTA/DESIGN.md) owns explicit per-library
+corner mappings and request propagation. Selected corners and source mappings
+are separate inputs. Runtime specs and direct stage execution use its same
+coverage/ambiguity validation; invalid mappings cannot invoke the domain engine
+or produce successful timing observations.
 
 ## Runtime Flows
 
