@@ -52,6 +52,15 @@ This performs no executable I/O. PEXEngine remains responsible for executable
 admission and measured producer comparison. In-process and unresolved selections
 do not acquire invented executable assets or additional qualification claims.
 
+Native simulation resolves SPICEAnalysisOptions once per parsed invocation. Its
+loweringConfiguration, deviceRegistry and validated operatingConditions compose
+one admission; initial binding, every DC sweep rebind and seeded Monte Carlo
+lower/bind use that same resolved policy and conditions. Level54 preparation
+budgets are explicit deck intent, never model parameters or host defaults. Parsed
+noise intent is carried by those factories before topology preparation. Missing
+BSIM4 policy and lower numerical failures propagate as typed errors; failed
+admission cannot publish a successful waveform or execution record.
+
 ## Runtime Flows
 
 Runtime spec declares inputs and constructs stage executors. Each adapter resolves
@@ -79,3 +88,9 @@ checks old-image record admission followed by typed rejection when the same path
 and version request a different actual image digest. Existing qualification record
 integration tests cover record attachment and unqualified binding behavior. These
 are trust binding fixtures, not independent process or foundry qualification.
+
+[BSIM4SimulationCompositionTests](../../Tests/XcircuiteTests/BSIM4SimulationCompositionTests.swift)
+checks explicit Level54 OP/DC/Monte Carlo composition, typed missing preparation
+policy, source temperature and actual output noise. CoreSpice owns model equations
+and preparation; these tests prove the host public composition, not foundry
+qualification. Changes to those factories require rechecking all host bind paths.

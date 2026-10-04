@@ -84,9 +84,11 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         let csvExporter = SimulationWaveformCSVExporter()
         let netlist = try await SPICEIO.parse(netlistSource, fileName: fileName).get()
         let options = try SPICEAnalysisOptions.resolve(from: netlist)
+        let registry = options.deviceRegistry()
+        let operatingConditions = try options.operatingConditions()
         let ir = try SPICEIO.lower(netlist, configuration: options.loweringConfiguration())
         let plan = try StandardCompiler().compile(ir: ir)
-        let devices = try bind(plan: plan)
+        let devices = try bind(plan: plan, registry: registry, operatingConditions: operatingConditions)
 
         let solver = SparseLUSolver()
         let cancellation = CancellationToken()
@@ -145,7 +147,7 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             var results: [DCResult] = []
             results.reserveCapacity(values.count)
             for value in values {
-                let devices = try bind(plan: plan, overrideSource: (sourceName, value))
+                let devices = try bind(plan: plan, registry: registry, operatingConditions: operatingConditions, overrideSource: (sourceName, value))
                 let result = try await DCAnalysis(config: options.convergence).run(
                     plan: plan,
                     devices: devices,
@@ -277,6 +279,8 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
                 spec: spec,
                 netlist: netlist,
                 options: options,
+                registry: registry,
+                operatingConditions: operatingConditions,
                 cancellation: cancellation
             )
             return SimulationAnalysisOutput(
@@ -424,6 +428,8 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         spec: MonteCarloSpec,
         netlist: ParsedNetlist,
         options: SPICEAnalysisOptions,
+        registry: DeviceRegistry,
+        operatingConditions: OperatingConditions,
         cancellation: CancellationToken
     ) async throws -> ParametricWaveformData {
         guard spec.iterations > 0 else {
@@ -440,12 +446,14 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             let seed = baseSeed &+ UInt64(index)
             let ir = try SPICEIO.lower(netlist, configuration: options.loweringConfiguration(randomSeed: seed))
             let plan = try StandardCompiler().compile(ir: ir)
-            let devices = try bind(plan: plan)
+            let devices = try bind(plan: plan, registry: registry, operatingConditions: operatingConditions)
             let waveform = try await runMonteCarloInnerAnalysis(
                 spec.analysis,
                 plan: plan,
                 devices: devices,
                 options: options,
+                registry: registry,
+                operatingConditions: operatingConditions,
                 cancellation: cancellation
             )
             runs.append(ParametricWaveformData.Run(
@@ -468,6 +476,8 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         plan: ExecutionPlan,
         devices: [any BoundDevice],
         options: SPICEAnalysisOptions,
+        registry: DeviceRegistry,
+        operatingConditions: OperatingConditions,
         cancellation: CancellationToken
     ) async throws -> WaveformData {
         let solver = SparseLUSolver()
@@ -535,7 +545,7 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             var results: [DCResult] = []
             results.reserveCapacity(values.count)
             for value in values {
-                let devices = try bind(plan: plan, overrideSource: (sourceName, value))
+                let devices = try bind(plan: plan, registry: registry, operatingConditions: operatingConditions, overrideSource: (sourceName, value))
                 let result = try await DCAnalysis(config: options.convergence).run(
                     plan: plan,
                     devices: devices,
@@ -665,14 +675,16 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
 
     private func bind(
         plan: ExecutionPlan,
+        registry: DeviceRegistry,
+        operatingConditions: OperatingConditions,
         overrideSource: (String, Double)? = nil
     ) throws -> [any BoundDevice] {
-        let registry = DeviceRegistry.standard()
         let structure = plan.matrixStructure
         var context = BindingContext(
             variableMap: plan.topology.variableMap,
             matrixDimension: plan.topology.dimension,
             branchNames: plan.ir.branchNames,
+            operatingConditions: operatingConditions,
             stampIndexResolver: { row, col in structure.index(row: row, col: col) }
         )
         var devices: [any BoundDevice] = []
