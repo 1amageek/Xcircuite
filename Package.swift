@@ -38,7 +38,7 @@ let package = Package(
         releasedDependency(named: "LogicDesignDatabaseIntegration", exactVersion: "26.812.0"),
         .package(url: "https://github.com/1amageek/PDKDesignDatabaseIntegration.git", revision: "41ee7caf8ab1ed70339f200bf7f28e1c78ebfece"),
         .package(url: "https://github.com/1amageek/StandardCellLibraryDesignDatabaseIntegration.git", revision: "a914ef40131daa73a29d2951265cbda168276474"),
-        .package(url: "https://github.com/1amageek/CircuitDesignDatabaseIntegration.git", revision: "282109fee5338c0aac9ceda0d536eeed2a877125"),
+        .package(url: "https://github.com/1amageek/CircuitDesignDatabaseIntegration.git", revision: "37fa4a754fe5f736958368461ae3fc4915535326"),
         .package(url: "https://github.com/1amageek/LayoutDesignDatabaseIntegration.git", revision: "8420076474598b8354ca67068abd8a5565e63b31"),
         .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "004f5e930c52cdd6988b9d927b1e39263259fd26"),
         .package(url: "https://github.com/1amageek/ParasiticDesignDatabaseIntegration.git", revision: "d0571d10397ee766a406f89a671eb05fc5556ffc"),
