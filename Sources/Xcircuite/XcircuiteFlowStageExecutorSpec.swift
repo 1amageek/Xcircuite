@@ -505,6 +505,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         public var technologyInput: XcircuiteFlowInputReference
         public var technologyFormat: LayoutFileFormat
         public var technologyLayerMappingInput: XcircuiteFlowInputReference?
+        public var standardCellLibraryInput: XcircuiteFlowInputReference?
         public var connectivityInput: XcircuiteFlowInputReference?
         public var connectivityFormat: LayoutFileFormat
         public var topCellName: String?
@@ -517,6 +518,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             technologyInput: XcircuiteFlowInputReference,
             technologyFormat: LayoutFileFormat = .lef,
             technologyLayerMappingInput: XcircuiteFlowInputReference? = nil,
+            standardCellLibraryInput: XcircuiteFlowInputReference? = nil,
             connectivityInput: XcircuiteFlowInputReference? = nil,
             connectivityFormat: LayoutFileFormat = .def,
             topCellName: String? = nil,
@@ -528,6 +530,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             self.technologyInput = technologyInput
             self.technologyFormat = technologyFormat
             self.technologyLayerMappingInput = technologyLayerMappingInput
+            self.standardCellLibraryInput = standardCellLibraryInput
             self.connectivityInput = connectivityInput
             self.connectivityFormat = connectivityFormat
             self.topCellName = topCellName
@@ -1469,6 +1472,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                 technologyInput: spec.technologyInput,
                 technologyFormat: spec.technologyFormat,
                 technologyLayerMappingInput: spec.technologyLayerMappingInput,
+                standardCellLibraryInput: spec.standardCellLibraryInput,
                 connectivityInput: spec.connectivityInput,
                 connectivityFormat: spec.connectivityFormat,
                 topCellName: spec.topCellName

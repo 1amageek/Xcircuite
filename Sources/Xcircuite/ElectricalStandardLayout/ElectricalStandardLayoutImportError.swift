@@ -11,6 +11,7 @@ public enum ElectricalStandardLayoutImportError: Error, Sendable, Hashable, Coda
     case malformedGeometry(String)
     case unsupportedRouteGeometry(String)
     case missingPreferredRouteWidth(String)
+    case pinAccessUnavailable(String)
     case artifactOutsideProject(String)
 
     public var errorDescription: String? {
@@ -35,6 +36,8 @@ public enum ElectricalStandardLayoutImportError: Error, Sendable, Hashable, Coda
             return "Standard route geometry is unsupported: \(message)."
         case let .missingPreferredRouteWidth(layer):
             return "Default DEF routing requires actual source LEF preferred WIDTH for layer \(layer)."
+        case let .pinAccessUnavailable(message):
+            return "Standard source pin access is unavailable: \(message)."
         case let .artifactOutsideProject(path):
             return "Standard layout input is outside the project root: \(path)."
         }

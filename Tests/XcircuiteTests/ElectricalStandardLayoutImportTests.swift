@@ -271,6 +271,80 @@ struct ElectricalStandardLayoutImportTests {
         #expect(result.diagnostics.first?.message.contains("preferred WIDTH") == true)
     }
 
+    @Test("distinct technology and cell purposes preserve one exact source identity", .timeLimit(.minutes(1)))
+    func exactContentCanServeDistinctPurposes() async throws {
+        let root = URL(filePath: NSTemporaryDirectory()).appending(path: "shared-lef-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { do { try FileManager.default.removeItem(at: root) } catch { Issue.record("Fixture cleanup failed: \(error)") } }
+        try materializeStandardLayoutFixtures(named: ["layout.def", "technology.lef", "layer-map.json"], in: root)
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let context = try await makeContext(runID: "shared-source", store: store)
+        let shared = try await store.makeArtifactBinding(forProjectRelativePath: "technology.lef", logicalID: "selected-lef",
+            role: .input, kind: .technology, format: .lef)
+        let specification = XcircuiteFlowStageExecutorSpec.electricalStandardLayoutImport(.init(
+            layoutInput: .path("layout.def"), layoutFormat: .def, technologyInput: .artifact(shared),
+            technologyLayerMappingInput: .path("layer-map.json"), standardCellLibraryInput: .artifact(shared)))
+        let decoded = try JSONDecoder().decode(XcircuiteFlowStageExecutorSpec.self, from: JSONEncoder().encode(specification))
+        #expect(decoded == specification)
+        let executor = try decoded.makeExecutor(projectRoot: root)
+        let result = try await executor.execute(stage: .init(stageID: executor.stageID, displayName: "Import"), context: context)
+        #expect(result.status == .succeeded, "\(result.diagnostics)")
+        let output = try #require(result.artifacts.first { $0.logicalID == "electrical-standard-layout-input-manifest" })
+        let manifest = try JSONDecoder().decode(ElectricalSignoffInputArtifactManifest.self, from: await store.loadArtifactContent(for: output))
+        try manifest.validate()
+        let purposes = manifest.inputArtifacts.filter { $0.reference == shared.reference }
+        #expect(purposes.count == 2)
+        #expect(Set(purposes.map(\.logicalID)) == ["electrical-standard-technology-input", "electrical-standard-cell-library-input"])
+        #expect(purposes.allSatisfy { $0.availability == shared.availability && $0.producer == shared.producer })
+    }
+
+    @Test("connected DEF cells require exact retained master and pin sources", .timeLimit(.minutes(1)),
+          arguments: ["missing", "master", "pin", "digest"])
+    func rejectsUnboundCellSources(scenario: String) async throws {
+        let root = URL(filePath: NSTemporaryDirectory()).appending(path: "unbound-cell-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { do { try FileManager.default.removeItem(at: root) } catch { Issue.record("Fixture cleanup failed: \(error)") } }
+        let def = """
+        VERSION 5.8 ; DESIGN top ; UNITS DISTANCE MICRONS 1000 ;
+        COMPONENTS 1 ; - X M + PLACED ( 0 0 ) N ; END COMPONENTS
+        NETS 1 ; - N ( X A ) + ROUTED M1 ( 100 200 ) ( 900 200 ) ; END NETS
+        END DESIGN
+        """
+        try Data(def.utf8).write(to: root.appending(path: "layout.def"))
+        try materializeStandardLayoutFixtures(named: ["technology.lef", "layer-map.json"], in: root)
+        let cells = """
+        VERSION 5.8 ; UNITS DATABASE MICRONS 1000 ; END UNITS
+        MACRO M CLASS CORE ; SIZE 1 BY 1 ;
+          PIN Z DIRECTION INPUT ; USE SIGNAL ; PORT LAYER M1 ; RECT 0 0 0.4 0.4 ; END END Z
+        END M END LIBRARY
+        """
+        try Data(cells.utf8).write(to: root.appending(path: "cells.lef"))
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let context = try await makeContext(runID: "source-rejection", store: store)
+        let input: XcircuiteFlowInputReference?
+        if scenario == "missing" { input = nil }
+        else if scenario == "master" { input = .path("technology.lef") }
+        else if scenario == "digest" {
+            let expected = try await store.makeArtifactBinding(forProjectRelativePath: "cells.lef", logicalID: "selected-cells",
+                role: .input, kind: .technology, format: .lef)
+            try Data((cells + "\n# altered\n").utf8).write(to: root.appending(path: "cells.lef"))
+            input = .artifact(expected)
+        } else { input = .path("cells.lef") }
+        let executor = ElectricalStandardLayoutImportFlowStageExecutor(layoutInput: .path("layout.def"), layoutFormat: .def,
+            technologyInput: .path("technology.lef"), technologyLayerMappingInput: .path("layer-map.json"),
+            standardCellLibraryInput: input, topCellName: "top")
+        let result = try await executor.execute(stage: .init(stageID: executor.stageID, displayName: "Import"), context: context)
+        let expectedCodes = ["missing": "ELECTRICAL_STANDARD_CELL_LIBRARY_REQUIRED",
+            "master": "ELECTRICAL_STANDARD_CELL_MASTER_UNRESOLVED", "pin": "ELECTRICAL_STANDARD_TERMINAL_UNRESOLVED",
+            "digest": "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED"]
+        #expect(result.status == (scenario == "digest" ? .failed : .blocked))
+        #expect(result.diagnostics.first?.code == expectedCodes[scenario])
+        #expect(result.gates.first?.status == (scenario == "digest" ? .failed : .blocked))
+        #expect(result.artifacts.isEmpty)
+        let ledger = try await store.loadRunLedger(runID: "source-rejection")
+        #expect(!ledger.artifacts.contains { $0.logicalID == "electrical-standard-physical-snapshot" })
+    }
+
     private func makeContext(
         runID: String,
         store: XcircuiteWorkspaceStore
@@ -306,6 +380,10 @@ struct ElectricalStandardLayoutImportTests {
     VERSION 5.8 ;
     DESIGN top ;
     UNITS DISTANCE MICRONS 1000 ;
+    PINS 1 ;
+      - VDD + NET VDD + DIRECTION INPUT + USE POWER
+        + LAYER M1 ( -50 -50 ) ( 50 50 ) + PLACED ( 100 200 ) N ;
+    END PINS
     NETS 1 ;
       - VDD ( PIN VDD ) + USE POWER + ROUTED M1 ( 100 200 ) ( 900 200 ) ;
     END NETS

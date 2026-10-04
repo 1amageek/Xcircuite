@@ -332,6 +332,13 @@ private extension XcircuiteFlowStageExecutorSpec {
                 }
             }
         case .electricalStandardLayoutImport(let spec):
+            if let standardCellLibraryInput = spec.standardCellLibraryInput {
+                try validateElectricalInput(standardCellLibraryInput, stageID: spec.stageID, field: "standardCellLibraryInput")
+                guard spec.layoutFormat == .def || (spec.connectivityInput != nil && spec.connectivityFormat == .def) else {
+                    throw XcircuiteFlowRuntimeSpecError.invalidExecutorConfiguration(stageID: spec.stageID,
+                        reason: "standardCellLibraryInput requires a DEF input")
+                }
+            }
             try validateElectricalInput(spec.layoutInput, stageID: spec.stageID, field: "layoutInput")
             try validateElectricalInput(spec.technologyInput, stageID: spec.stageID, field: "technologyInput")
             if let technologyLayerMappingInput = spec.technologyLayerMappingInput {

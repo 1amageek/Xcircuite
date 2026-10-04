@@ -1,6 +1,9 @@
 import Foundation
+import DEF
+import LayoutIR
 import LayoutCore
 import LayoutTech
+import LayoutVerify
 import PhysicalDesignCore
 
 public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
@@ -17,7 +20,8 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         topCellName: String? = nil,
         sourceFormat: String,
         connectivityDocument: LayoutDocument? = nil,
-        connectivitySourceFormat: String? = nil
+        connectivitySourceFormat: String? = nil,
+        captureLimits: LayoutConductorCaptureLimits = .default
     ) throws -> PhysicalDesignSnapshot {
         let geometryCell = try resolveTopCell(document, requestedName: topCellName)
         let electricalCell = try resolveTopCell(
@@ -43,14 +47,17 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
             throw ElectricalStandardLayoutImportError.malformedGeometry("geometry and connectivity database scales differ")
         }
         let netContext = makeNetContext(electricalCell)
-        let pins = makePins(topCell: electricalCell, netContext: netContext, scale: dbuPerMicron)
-        let nets = makeNets(topCell: electricalCell, pins: pins, netContext: netContext)
         let routes = try makeRoutes(
             topCell: electricalCell,
             netContext: netContext,
             technology: technology,
-            scale: dbuPerMicron
+            scale: dbuPerMicron, sourceFormat: connectivitySourceFormat ?? sourceFormat
         )
+        let admitted = try makePins(document: connectivityDocument ?? document, topCell: electricalCell,
+            netContext: netContext, routes: routes, technology: technology, scale: dbuPerMicron,
+            limits: captureLimits)
+        let pins = admitted.pins
+        let nets = makeNets(topCell: electricalCell, pins: pins, netContext: netContext)
         let vias = try makeVias(
             topCell: electricalCell,
             netContext: netContext,
@@ -61,7 +68,7 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
             throw ElectricalStandardLayoutImportError.missingElectricalConnectivity
         }
 
-        let cells = makeCells(document: document, topCell: geometryCell, scale: dbuPerMicron)
+        let cells = try makeCells(document: connectivityDocument ?? document, topCell: electricalCell, scale: dbuPerMicron)
         let bounds = boundingBox(
             geometryCell: geometryCell,
             electricalCell: electricalCell,
@@ -90,6 +97,7 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
                 "sourceUnitsPerMicron": String(unitsPerMicron),
                 "standardFormatSemantics": "layout-geometry-and-routed-connectivity",
                 "connectivitySourceFormat": connectivitySourceFormat ?? sourceFormat,
+                "sourcePinAccess": String(decoding: try JSONEncoder().encode(admitted.access), as: UTF8.self),
             ]
         )
     }
@@ -98,8 +106,11 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         _ document: LayoutDocument,
         requestedName: String?
     ) throws -> LayoutCell {
-        if let requestedName,
-           let namedCell = document.cells.first(where: { $0.name == requestedName }) {
+        if let requestedName {
+            let matches = document.cells.filter { $0.name == requestedName }
+            guard matches.count == 1, let namedCell = matches.first else {
+                throw ElectricalStandardLayoutImportError.invalidTopCell
+            }
             return namedCell
         }
         if let topCellID = document.topCellID,
@@ -118,21 +129,181 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         return NetContext(nameByID: nameByID, idByName: idByName)
     }
 
+    private struct EndpointKey: Hashable {
+        let net: String
+        let layer: Int
+        let x: Int64
+        let y: Int64
+    }
+
+    private struct WireEndpoint {
+        let key: EndpointKey
+        let routeID: String
+        let segmentID: String
+        let ordinal: Int
+    }
+
+    private struct PinAccess: Codable {
+        let pinID: String
+        let cellID: String?
+        let master: String
+        let pin: String
+        let net: String
+        let port: LayoutRect
+        let pose: [LayoutTransform]
+        let sourceWireID: String
+        let sourceSegmentID: String
+        let sourceEndpointOrdinal: Int
+        let wireLayer: Int
+        let portLayer: Int
+        let contactedViaIDs: [String]
+        let contactedViaMasters: [String]
+    }
+
     private func makePins(
-        topCell: LayoutCell,
-        netContext: NetContext,
-        scale: Double
-    ) -> [PhysicalDesignSnapshot.Pin] {
-        topCell.pins.map { pin in
-            PhysicalDesignSnapshot.Pin(
-                id: pin.id.uuidString,
-                name: pin.name,
-                x: coordinate(pin.position.x, scale: scale),
-                y: coordinate(pin.position.y, scale: scale),
-                netID: pin.netID.flatMap { netContext.nameByID[$0] },
-                direction: direction(for: pin.role)
-            )
-        }.sorted { $0.id < $1.id }
+        document: LayoutDocument, topCell: LayoutCell, netContext: NetContext,
+        routes: [PhysicalDesignSnapshot.Route], technology: LayoutTechDatabase,
+        scale: Double, limits: LayoutConductorCaptureLimits
+    ) throws -> (pins: [PhysicalDesignSnapshot.Pin], access: [PinAccess]) {
+        guard !topCell.pins.isEmpty || !topCell.instances.isEmpty else { return ([], []) }
+        let routeLayers = Set(routes.flatMap(\.segments).map(\.layer))
+        let layers = Set(technology.layers.filter { routeLayers.contains($0.gdsLayer) }.map(\.id))
+            .union(document.cells.flatMap(\.pins).map(\.layer))
+        let capture: LayoutConductorSnapshot
+        do {
+            capture = try LayoutConnectivityExtractor().captureConductors(document: document,
+                tech: technology, conductiveLayers: layers, cellID: topCell.id, limits: limits)
+        } catch LayoutConductorCaptureError.cancelled {
+            throw CancellationError()
+        }
+        var degree: [EndpointKey: Int] = [:]
+        var endpoints: [WireEndpoint] = []
+        let sourceWireIDs = Set(topCell.shapes.compactMap { shape -> String? in
+            guard case let .path(path) = shape.geometry, path.points.count == 2,
+                  shape.properties["def.pin.name"] == nil else { return nil }
+            return shape.id.uuidString
+        })
+        for route in routes where sourceWireIDs.contains(route.id) {
+            for segment in route.segments {
+                for (ordinal, point) in [(0, (segment.x1, segment.y1)), (1, (segment.x2, segment.y2))] {
+                    let key = EndpointKey(net: route.netID, layer: segment.layer, x: point.0, y: point.1)
+                    degree[key, default: 0] += 1
+                    endpoints.append(.init(key: key, routeID: route.id, segmentID: segment.id, ordinal: ordinal))
+                }
+            }
+        }
+        let terminalsByNet = Dictionary(grouping: endpoints.filter { degree[$0.key] == 1 }, by: { $0.key.net })
+        var remainingProbes = limits.maximumContactProbes
+        var pins: [PhysicalDesignSnapshot.Pin] = []
+        var records: [PinAccess] = []
+        for capturedPin in capture.pins {
+            if Task.isCancelled { throw CancellationError() }
+            let sourcePin = capture.hierarchy.pins[capturedPin.sourcePinIndex]
+            let occurrence = capture.hierarchy.occurrences[capturedPin.occurrenceIndex]
+            let cellID: String?
+            let master: String
+            if capturedPin.occurrenceIndex == 0 {
+                guard sourcePin.netID != nil else { continue }
+                cellID = nil
+                master = topCell.name
+            } else {
+                guard occurrence.terminalNetIDs[sourcePin.name] != nil else { continue }
+                // FIXME(INCOMPLETE_IMPLEMENTATION): Production standard electrical preparation
+                // supports direct single occurrences only. Nested/array instance identities
+                // require an exact gate-design occurrence mapping before successful signoff.
+                guard occurrence.path.count == 1, let step = occurrence.path.first,
+                      step.row == 0, step.column == 0,
+                      let instance = topCell.instances.first(where: { $0.id == step.instanceID }),
+                      instance.occurrenceTransforms().count == 1,
+                      let sourceMaster = document.cell(withID: occurrence.sourceCellID) else {
+                    throw ElectricalStandardLayoutImportError.pinAccessUnavailable("nested or array terminal \(sourcePin.name)")
+                }
+                cellID = instance.name
+                master = sourceMaster.name
+            }
+            guard let declared = capturedPin.declaredNet, declared.occurrenceIndex == 0,
+                  let net = netContext.nameByID[declared.netID],
+                  let direction = sourcePin.direction,
+                  let portLayer = technology.layerDefinition(for: sourcePin.layer)?.gdsLayer,
+                  let port = exactPortRectangle(capture.hierarchy.pinGeometries[capturedPin.sourcePinIndex]) else {
+                throw ElectricalStandardLayoutImportError.pinAccessUnavailable("missing source net, direction or rectangular port for \(cellID ?? "top"):\(sourcePin.name)")
+            }
+            guard capturedPin.componentIndices.count == 1,
+                  let componentIndex = capturedPin.componentIndices.first,
+                  !capture.shortComponentIndices.contains(componentIndex),
+                  capture.components[componentIndex].declaredNets == [declared],
+                  !capturedPin.footprintIndices.isEmpty else {
+                throw ElectricalStandardLayoutImportError.pinAccessUnavailable("unconnected or conflicting port \(cellID ?? "top"):\(sourcePin.name)")
+            }
+            let component = capture.components[componentIndex]
+            var wireIDs: Set<String> = []
+            for index in component.footprintIndices {
+                guard remainingProbes > 0 else {
+                    throw ElectricalStandardLayoutImportError.pinAccessUnavailable("component contact probe budget exhausted")
+                }
+                remainingProbes -= 1
+                let footprint = capture.footprints[index]
+                if footprint.occurrenceIndex == 0, case .shape = footprint.source {
+                    wireIDs.insert(footprint.sourceID.uuidString)
+                }
+            }
+            var candidates: [WireEndpoint] = []
+            for endpoint in terminalsByNet[net] ?? [] {
+                guard remainingProbes > 0 else {
+                    throw ElectricalStandardLayoutImportError.pinAccessUnavailable("terminal contact probe budget exhausted")
+                }
+                remainingProbes -= 1
+                let x = Double(endpoint.key.x) / scale, y = Double(endpoint.key.y) / scale
+                if wireIDs.contains(endpoint.routeID), x >= port.minX, x <= port.maxX,
+                   y >= port.minY, y <= port.maxY { candidates.append(endpoint) }
+            }
+            guard candidates.count == 1, let endpoint = candidates.first else {
+                throw ElectricalStandardLayoutImportError.pinAccessUnavailable("expected one source terminal for \(cellID ?? "top"):\(sourcePin.name), found \(candidates.count)")
+            }
+            let id = "\(cellID ?? "top"):\(sourcePin.name):\(sourcePin.id.uuidString)"
+            pins.append(.init(id: id, cellID: cellID, name: sourcePin.name,
+                x: endpoint.key.x, y: endpoint.key.y, netID: net,
+                direction: direction.rawValue, accessLayer: portLayer))
+            let viaIndices = Set(capturedPin.footprintIndices.compactMap { index -> Int? in
+                let footprint = capture.footprints[index]
+                if case let .via(sourceIndex) = footprint.source { return sourceIndex }
+                return nil
+            })
+            let vias = viaIndices.map { capture.hierarchy.vias[$0] }
+            records.append(.init(pinID: id, cellID: cellID, master: master, pin: sourcePin.name,
+                net: net, port: port, pose: occurrence.transforms, sourceWireID: endpoint.routeID,
+                sourceSegmentID: endpoint.segmentID, sourceEndpointOrdinal: endpoint.ordinal,
+                wireLayer: endpoint.key.layer, portLayer: portLayer,
+                contactedViaIDs: Set(vias.map { $0.id.uuidString }).sorted(),
+                contactedViaMasters: Set(vias.map(\.viaDefinitionID)).sorted()))
+        }
+        return (pins.sorted { $0.id < $1.id }, records.sorted { $0.pinID < $1.pinID })
+    }
+
+    private func exactPortRectangle(_ geometry: LayoutGeometry) -> LayoutRect? {
+        switch geometry {
+        case let .rect(rect):
+            return rect
+        case let .polygon(polygon):
+            let points = polygon.points
+            guard points.count == 4, Set(points).count == 4,
+                  let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
+                  let minY = points.map(\.y).min(), let maxY = points.map(\.y).max(),
+                  minX < maxX, minY < maxY else { return nil }
+            let corners: Set<LayoutPoint> = [
+                .init(x: minX, y: minY), .init(x: maxX, y: minY),
+                .init(x: maxX, y: maxY), .init(x: minX, y: maxY)
+            ]
+            guard Set(points) == corners else { return nil }
+            for index in points.indices {
+                let a = points[index], b = points[(index + 1) % 4]
+                guard (a.x == b.x) != (a.y == b.y) else { return nil }
+            }
+            return .init(origin: .init(x: minX, y: minY),
+                         size: .init(width: maxX - minX, height: maxY - minY))
+        case .path:
+            return nil
+        }
     }
 
     private func makeNets(
@@ -140,12 +311,8 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         pins: [PhysicalDesignSnapshot.Pin],
         netContext: NetContext
     ) -> [PhysicalDesignSnapshot.Net] {
-        let pinIDByName = Dictionary(grouping: pins, by: { $0.name })
         return topCell.nets.map { net in
-            let pinIDs = topCell.pins
-                .filter { $0.netID == net.id }
-                .map { $0.id.uuidString }
-                + (netContext.nameByID[net.id].flatMap { pinIDByName[$0] } ?? []).map(\.id)
+            let pinIDs = pins.filter { $0.netID == net.name }.map(\.id)
             return PhysicalDesignSnapshot.Net(
                 id: net.name,
                 pinIDs: Array(Set(pinIDs)).sorted()
@@ -157,10 +324,12 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         topCell: LayoutCell,
         netContext: NetContext,
         technology: LayoutTechDatabase,
-        scale: Double
+        scale: Double, sourceFormat: String
     ) throws -> [PhysicalDesignSnapshot.Route] {
         var routes: [PhysicalDesignSnapshot.Route] = []
         for shape in topCell.shapes {
+            guard shape.properties["def.pin.name"] == nil else { continue }
+            if sourceFormat == "def", shape.properties["def.route.kind"] == nil { continue }
             guard let netID = resolvedNetName(shape: shape, netContext: netContext),
                   let layer = technology.layerDefinition(for: shape.layer)?.gdsLayer else {
                 continue
@@ -300,25 +469,42 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
     }
 
     private func makeCells(
-        document: LayoutDocument,
-        topCell: LayoutCell,
-        scale: Double
-    ) -> [PhysicalDesignSnapshot.Cell] {
-        topCell.instances.flatMap { instance -> [PhysicalDesignSnapshot.Cell] in
-            guard let master = document.cell(withID: instance.cellID) else { return [] }
-            let masterBounds = bounds(of: master)
-            return instance.occurrenceTransforms().enumerated().map { index, transform in
-                let identifier = instance.occurrenceTransforms().count == 1
-                    ? instance.name
-                    : "\(instance.name)#\(index)"
+        document: LayoutDocument, topCell: LayoutCell, scale: Double
+    ) throws -> [PhysicalDesignSnapshot.Cell] {
+        try topCell.instances.flatMap { instance -> [PhysicalDesignSnapshot.Cell] in
+            guard let master = document.cell(withID: instance.cellID) else {
+                throw ElectricalStandardLayoutImportError.malformedGeometry("missing master for \(instance.name)")
+            }
+            let frame: LayoutRect
+            if master.properties["lef.macro.widthMicrometers"] != nil || master.properties["lef.macro.heightMicrometers"] != nil {
+                guard let widthText = master.properties["lef.macro.widthMicrometers"],
+               let heightText = master.properties["lef.macro.heightMicrometers"],
+               let width = Double(widthText), let height = Double(heightText),
+               width.isFinite, height.isFinite, width > 0, height > 0 else {
+                    throw ElectricalStandardLayoutImportError.malformedGeometry("invalid source SIZE for \(master.name)")
+                }
+                frame = .init(origin: .zero, size: .init(width: width, height: height))
+            } else {
+                let boxes = master.shapes.map { LayoutGeometryAnalysis.boundingBox(for: $0.geometry) }
+                guard let first = boxes.first else {
+                    throw ElectricalStandardLayoutImportError.malformedGeometry("master \(master.name) has no source frame")
+                }
+                frame = boxes.dropFirst().reduce(first) { $0.union($1) }
+            }
+            let transforms = instance.occurrenceTransforms()
+            return try transforms.enumerated().map { index, transform in
+                let bounds = LayoutGeometryAnalysis.boundingBox(for: LayoutGeometry.rect(frame).transformed(by: transform))
                 return PhysicalDesignSnapshot.Cell(
-                    id: identifier,
+                    id: transforms.count == 1 ? instance.name : "\(instance.name)#\(index)",
                     master: master.name,
-                    x: coordinate(transform.translation.x + masterBounds.minX, scale: scale),
-                    y: coordinate(transform.translation.y + masterBounds.minY, scale: scale),
-                    width: coordinate(masterBounds.size.width * transform.magnification, scale: scale),
-                    height: coordinate(masterBounds.size.height * transform.magnification, scale: scale),
-                    placed: true
+                    x: try databaseValue(bounds.minX, scale: scale, field: "cell x"),
+                    y: try databaseValue(bounds.minY, scale: scale, field: "cell y"),
+                    width: try databaseValue(bounds.size.width, scale: scale, field: "cell width"),
+                    height: try databaseValue(bounds.size.height, scale: scale, field: "cell height"),
+                    placed: true,
+                    orientation: try DEFIRConverter.transformToOrientation(.init(
+                        mirrorX: transform.mirrorX != transform.mirrorY, magnification: transform.magnification,
+                        angle: transform.rotationDegrees + (transform.mirrorX ? 180 : 0)))
                 )
             }
         }.sorted { $0.id < $1.id }
@@ -372,15 +558,6 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         )
     }
 
-    private func bounds(of cell: LayoutCell) -> LayoutRect {
-        let boxes = cell.shapes.map { LayoutGeometryAnalysis.boundingBox(for: $0.geometry) }
-            + cell.pins.map { LayoutRect(origin: $0.position, size: $0.size) }
-        guard let first = boxes.first else {
-            return LayoutRect(origin: .zero, size: LayoutSize(width: 1, height: 1))
-        }
-        return boxes.dropFirst().reduce(first) { $0.union($1) }
-    }
-
     private func resolvedNetName(shape: LayoutShape, netContext: NetContext) -> String? {
         if let netID = shape.netID {
             return netContext.nameByID[netID]
@@ -393,13 +570,6 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
 
     private func coordinate(_ value: Double, scale: Double) -> Int64 {
         Int64((value * scale).rounded())
-    }
-
-    private func direction(for role: LayoutPinRole) -> String {
-        switch role {
-        case .gate, .source, .drain, .bulk, .power, .ground, .signal:
-            return "input"
-        }
     }
 
     private func isGroundNet(_ name: String) -> Bool {

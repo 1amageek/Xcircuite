@@ -27,8 +27,10 @@ The electrical engine owns topology, resistance, current and electrical findings
 ## Architecture
 
 ```text
-Exact standard source + source technology + explicit layer map
-    -> decoded actual route geometry -> width/cap/grid admission
+Exact standard source + source technology + explicit layer map + selected cell LEF
+    -> actual route geometry and source-bound ports
+    -> unique existing terminal endpoint / positive port contact
+    -> width/cap/grid and pin identity admission
     -> canonical physical snapshot + verified input manifest
     -> native topology -> retained signoff result -> gate / ledger / resume
 ```
@@ -53,6 +55,44 @@ Exact standard source + source technology + explicit layer map
 - Named fixed vias retain their definition ID, position, net and connection
   layers. Transformed contacts that cannot be represented by the canonical via
   model are unsupported, rather than flattened to a different footprint.
+- `standardCellLibraryInput` is an explicit retained LEF binding. All inputs are
+  decoded from bytes read by the existing workspace bounded, digest-verified
+  artifact reader. Purpose bindings may reuse exact content without storage copies.
+  DEF, selected cell LEF, technology and mapping remain manifest authority.
+  Purpose aliases change only logical IDs; content reference, descriptor,
+  availability and producer remain intact. `sourcePinAccessInputIdentities` and
+  `sourcePinAccessInputManifestLogicalID` link pin-access records to these inputs.
+  Injected technology has one caller-owned authority and cannot compete with a
+  simultaneously retained technology source.
+- Layout I/O owns connected DEF master/pin/pose/net resolution against selected LEF.
+  The declared connectivity DEF, when present, owns the electrical component and
+  pin identities. Its supported single-rectangle port profile and explicit direction are required;
+  missing/ambiguous source bindings fail atomically. Macro SIZE is placement-frame
+  authority, never a fabricated conductor or empty-master bounding box.
+- Electrical access requires exactly one existing root wire terminal endpoint on
+  the declared net, inside the transformed actual port rectangle, with public
+  native positive pin incidence and the same actual electrical component as its
+  source wire. Declared via pad/cut/landing contacts may establish that component;
+  conflicting net claims or captured shorts reject admission. A terminal has degree one in the same-net
+  source wire endpoint graph on its layer. The source port layer remains access-layer authority; the contacted wire layer
+  and incident via/master references are retained separately. Source shape/endpoint ordinal, exact
+  instance/master/pin, normalized pose, port rectangle and net are retained as
+  snapshot metadata. Centers, nearest points and fabricated endpoints are not
+  access authority. Zero/multiple supported endpoints block preparation.
+  Public hierarchy capture represents transformed rectangles as polygons. The
+  host admits this representation only when its four distinct vertices are the
+  exact four rectangle corners and all consecutive edges are axis aligned;
+  arbitrary polygon envelopes never supply port authority.
+- Direct component pins retain exact DEF instance name as `cellID` and exact pin
+  name. Arrays/nested occurrences lack proven canonical identity mapping and are
+  typed unsupported. Source direction is preserved; role cannot supply direction.
+- Source route/contact footprint comparison excludes the newly imported real LEF
+  pin-metal surfaces. Their exact port geometry and positive incidence are checked
+  separately; pin metal does not change retained source wire width. Comparisons
+  convert captured bands through their public coordinate units onto one exact
+  common integer lattice. Native signoff must preserve the distinct positive
+  source wire endpoints through the lower topology extractor contract; merging
+  them into self edges cannot establish the independent resistance/IR oracle.
 - Original source references and descriptors survive input-manifest retention.
   Domain execution and retained results use the verified canonical snapshot;
   standard interchange does not replace the routing engine's resume authority.
@@ -85,19 +125,30 @@ inputs, persistence and run lifetime. No shared mutable state is introduced.
 Unsupported geometry, unknown source dimensions and invalid numeric conversion
 are typed import failures and block preparation without successful artifacts.
 Lower standard conversion failures retain their concrete reason in the failed
-preparation diagnostic. Cancellation remains flow cancellation. Unqualified canonical physical width
+preparation diagnostic. Cancellation remains flow cancellation; native task cancellation propagates as
+`CancellationError`. Unqualified canonical physical width
 remains a typed electrical failure and cannot become a passing signoff gate.
-Projection work is linear in admitted shapes and path points; no large-design
+Wire endpoint indexing is linear in admitted source segments. Candidate work uses
+caller conductor capture limits and a checked aggregate probe budget; exhaustion
+is typed unavailable. Projection work is linear in admitted shapes and path points; no large-design
 performance or process qualification is claimed.
 
 ## Verification and Change Impact
 
 [ElectricalStandardLayoutImportTests](../../../Tests/XcircuiteTests/ElectricalStandardLayoutImportTests.swift)
 owns stage input bindings and blocked preparation.
+[ElectricalStandardPinAccessTests](../../../Tests/XcircuiteTests/ElectricalStandardPinAccessTests.swift)
+owns source endpoint selection and missing/multiple/conflicting/direction refusal.
 [ElectricalRouteWidthTests](../../../Tests/XcircuiteTests/ElectricalRouteWidthTests.swift)
 owns actual native standard-footprint composition and width-dependent signoff.
 Actual native routing retained JSON/DEF must be decoded through this component
 and reproduce per-segment width, square-cap footprint and named contact identity.
+The final composition fixture compares the native pad/cut regions and actual
+contact edges of the decoded DEF against geometry reconstructed from the original
+retained native routing result. Region equality alone cannot establish contact
+identity. The source-bound normal-wire LEF width, omitted default extensions and
+standalone named vias are consumed through the public standard decoder; no
+endpoint or via footprint is fabricated at the host boundary.
 Independent synthetic sheet-law fixtures declare a canonical load cell and pin
 ownership, then use the actual projected route width and endpoints to compare
 R/IR/current density through native topology, host result artifacts and ledger
@@ -105,3 +156,10 @@ provenance. This does not qualify hierarchical device-pin extraction.
 Unknown width, unsupported cap/polygon and numeric grid/range failures must remain
 observable. Changes to source conversion or material semantics require rechecking
 this boundary and its direct electrical consumers.
+
+The actual native DEF fixture binds the selected standard-cell LEF used by native
+routing, checks source access endpoints and scoped identities, and executes native
+electrical signoff with explicit sheet material/load rules. Retained topology,
+R/J/IR, exact inputs, preparation/signoff artifacts and ledger prove this bounded
+composition. Missing LEF, pin binding, direction or unique access produces no
+successful snapshot. General macro ports and via resistance remain unqualified.

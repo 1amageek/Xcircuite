@@ -6,6 +6,7 @@ import LayoutIO
 import LayoutTech
 import LEF
 import PhysicalDesignCore
+import TechIR
 
 public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor {
     public let stageID: String
@@ -17,6 +18,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
     private let layoutInput: XcircuiteFlowInputReference
     private let technologyInput: XcircuiteFlowInputReference?
     private let technologyLayerMappingInput: XcircuiteFlowInputReference?
+    private let standardCellLibraryInput: XcircuiteFlowInputReference?
     private let connectivityInput: XcircuiteFlowInputReference?
     private let injectedTechnology: LayoutTechDatabase?
 
@@ -28,6 +30,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         technologyInput: XcircuiteFlowInputReference? = nil,
         technologyFormat: LayoutFileFormat = .lef,
         technologyLayerMappingInput: XcircuiteFlowInputReference? = nil,
+        standardCellLibraryInput: XcircuiteFlowInputReference? = nil,
         connectivityInput: XcircuiteFlowInputReference? = nil,
         connectivityFormat: LayoutFileFormat = .def,
         topCellName: String? = nil,
@@ -42,6 +45,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         self.topCellName = topCellName
         self.layoutInput = layoutInput
         self.technologyInput = technologyInput
+        self.standardCellLibraryInput = standardCellLibraryInput
         self.connectivityInput = connectivityInput
         self.injectedTechnology = technology
     }
@@ -53,60 +57,36 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         do {
             try await context.checkCancellation()
             try validate(stage: stage, context: context)
-            let layoutURL = try await layoutInput.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            )
+            let layoutBinding = try await inputReference(layoutInput,
+                artifactID: "electrical-standard-layout-input", kind: .layout,
+                format: artifactFormat(for: layoutFormat), context: context)
+            let layoutBytes = try await context.infrastructure.loadArtifactContent(for: layoutBinding)
             let loadedTechnology = try await loadTechnology(context: context)
             let technology = loadedTechnology.database
-            var inputArtifacts = [try await inputReference(
-                layoutInput,
-                artifactID: "electrical-standard-layout-input",
-                kind: .layout,
-                format: artifactFormat(for: layoutFormat),
-                context: context
-            )]
-            if let technologyInput {
-                inputArtifacts.append(try await inputReference(
-                    technologyInput,
-                    artifactID: "electrical-standard-technology-input",
-                    kind: .technology,
-                    format: artifactFormat(for: technologyFormat),
-                    context: context
-                ))
+            var inputArtifacts = [layoutBinding] + loadedTechnology.bindings
+            let library: LEFDocument?
+            if let standardCellLibraryInput {
+                guard layoutFormat == .def || connectivityInput != nil && connectivityFormat == .def else {
+                    throw ElectricalStandardLayoutImportError.unsupportedLayoutFormat("unused standard cell LEF")
+                }
+                let binding = try await inputReference(standardCellLibraryInput,
+                    artifactID: "electrical-standard-cell-library-input", kind: .technology,
+                    format: .lef, context: context)
+                library = try LEFLibraryReader.read(await context.infrastructure.loadArtifactContent(for: binding))
+                inputArtifacts.append(binding)
+            } else {
+                library = nil
             }
-            if let technologyLayerMappingInput {
-                inputArtifacts.append(try await inputReference(
-                    technologyLayerMappingInput,
-                    artifactID: "electrical-standard-technology-layer-mapping-input",
-                    kind: .technology,
-                    format: .json,
-                    context: context
-                ))
-            }
-            let document = try MaskDataFormatConverter(tech: technology).importDocument(
-                from: layoutURL,
-                format: layoutFormat
-            )
+            let converter = MaskDataFormatConverter(tech: technology, standardCellLibrary: library)
+            let document = try converter.importFromData(layoutBytes, format: layoutFormat)
             let connectivityDocument: LayoutDocument?
             if let connectivityInput {
-                let connectivityURL = try await connectivityInput.resolveExisting(
-                    projectRoot: try context.xcircuiteProjectRoot(),
-                    runDirectory: try context.xcircuiteRunDirectory(),
-                    infrastructure: context.infrastructure
-                )
-                connectivityDocument = try MaskDataFormatConverter(tech: technology).importDocument(
-                    from: connectivityURL,
-                    format: connectivityFormat
-                )
-                inputArtifacts.append(try await inputReference(
-                    connectivityInput,
-                    artifactID: "electrical-standard-connectivity-input",
-                    kind: .layout,
-                    format: artifactFormat(for: connectivityFormat),
-                    context: context
-                ))
+                let binding = try await inputReference(connectivityInput,
+                    artifactID: "electrical-standard-connectivity-input", kind: .layout,
+                    format: artifactFormat(for: connectivityFormat), context: context)
+                let bytes = try await context.infrastructure.loadArtifactContent(for: binding)
+                connectivityDocument = try converter.importFromData(bytes, format: connectivityFormat)
+                inputArtifacts.append(binding)
             } else {
                 connectivityDocument = nil
             }
@@ -116,7 +96,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
             if let connectivityDocument, connectivityFormat == .def {
                 try validateDefaultRouteWidths(connectivityDocument, source: loadedTechnology.sourceLEF)
             }
-            let snapshot = try ElectricalStandardLayoutSnapshotBuilder().build(
+            var snapshot = try ElectricalStandardLayoutSnapshotBuilder().build(
                 document: document,
                 technology: technology,
                 topCellName: topCellName,
@@ -124,6 +104,15 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 connectivityDocument: connectivityDocument,
                 connectivitySourceFormat: connectivityInput == nil ? nil : connectivityFormat.rawValue
             )
+            snapshot.metadata["sourcePinAccessInputManifestLogicalID"] = "electrical-standard-layout-input-manifest"
+            snapshot.metadata["sourcePinAccessInputIdentities"] = String(decoding: try JSONEncoder().encode(
+                inputArtifacts.map(\.reference)), as: UTF8.self)
+            let inputManifest = try ElectricalSignoffInputArtifactManifest(
+                runID: context.runID,
+                stageID: stage.stageID,
+                inputArtifacts: inputArtifacts
+            )
+            try inputManifest.validate()
             try await context.checkCancellation()
             let reference = try await context.persistJSONArtifact(
                 snapshot,
@@ -133,12 +122,6 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 kind: ArtifactKind.layout,
                 mode: .replaceable
             )
-            let inputManifest = try ElectricalSignoffInputArtifactManifest(
-                runID: context.runID,
-                stageID: stage.stageID,
-                inputArtifacts: inputArtifacts
-            )
-            try inputManifest.validate()
             let manifestReference = try await context.persistJSONArtifact(
                 inputManifest,
                 artifactID: "electrical-standard-layout-input-manifest",
@@ -159,10 +142,25 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 gates: [gate],
                 artifacts: [manifestReference, reference]
             )
+        } catch let cancellationError as CancellationError {
+            throw cancellationError
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
+        } catch let error as LayoutIOError {
+            let code: String
+            switch error {
+            case .missingStandardCellLibrary: code = "ELECTRICAL_STANDARD_CELL_LIBRARY_REQUIRED"
+            case .unresolvedCellMaster: code = "ELECTRICAL_STANDARD_CELL_MASTER_UNRESOLVED"
+            case .unresolvedTerminal: code = "ELECTRICAL_STANDARD_TERMINAL_UNRESOLVED"
+            case .unsupportedSourcePin: code = "ELECTRICAL_STANDARD_PIN_UNSUPPORTED"
+            default: return failureResult(stageID: stage.stageID, code: "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED", message: error.localizedDescription)
+            }
+            return blockedResult(stageID: stage.stageID, code: code, message: error.localizedDescription)
         } catch let error as ElectricalStandardLayoutImportError {
-            return blockedResult(stageID: stage.stageID, code: "ELECTRICAL_STANDARD_LAYOUT_IMPORT_BLOCKED", message: error.localizedDescription)
+            let code: String
+            if case .pinAccessUnavailable = error { code = "ELECTRICAL_SOURCE_PIN_ACCESS_UNAVAILABLE" }
+            else { code = "ELECTRICAL_STANDARD_LAYOUT_IMPORT_BLOCKED" }
+            return blockedResult(stageID: stage.stageID, code: code, message: error.localizedDescription)
         } catch {
             return failureResult(stageID: stage.stageID, code: "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED", message: String(describing: error))
         }
@@ -188,6 +186,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
     private struct LoadedTechnology: Sendable {
         let database: LayoutTechDatabase
         let sourceLEF: LEFDocument?
+        let bindings: [FlowArtifactBinding]
     }
 
     private func validateDefaultRouteWidths(_ document: LayoutDocument, source: LEFDocument?) throws {
@@ -202,7 +201,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 throw ElectricalStandardLayoutImportError.missingPreferredRouteWidth(shape.layer.name)
             }
             guard path.width == width else {
-                // FIXME(INCOMPLETE_IMPLEMENTATION): The frozen Layout decoder uses MINWIDTH
+                // FIXME(INCOMPLETE_IMPLEMENTATION): The adopted Layout decoder uses MINWIDTH
                 // to populate default normal DEF width. Production preparation rejects a
                 // mismatch until the decoder retains the actual preferred LEF WIDTH.
                 throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry(
@@ -215,7 +214,11 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
     private func loadTechnology(context: FlowExecutionContext) async throws -> LoadedTechnology {
         let technology: LayoutTechDatabase
         var sourceLEF: LEFDocument?
+        var bindings: [FlowArtifactBinding] = []
         if let injectedTechnology {
+            guard technologyInput == nil else {
+                throw ElectricalStandardLayoutImportError.malformedGeometry("injected and retained technology provide competing source authorities")
+            }
             technology = injectedTechnology
         } else {
             guard let technologyInput else {
@@ -224,17 +227,17 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
             guard technologyFormat == .lef || technologyFormat == .json else {
                 throw ElectricalStandardLayoutImportError.unsupportedLayoutFormat(technologyFormat.rawValue)
             }
-            let url = try await technologyInput.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
-                runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
-            )
+            let binding = try await inputReference(technologyInput,
+                artifactID: "electrical-standard-technology-input", kind: .technology,
+                format: artifactFormat(for: technologyFormat), context: context)
+            let bytes = try await context.infrastructure.loadArtifactContent(for: binding)
+            bindings.append(binding)
             if technologyFormat == .lef {
-                let document = try LEFLibraryReader.read(Data(contentsOf: url))
+                let document = try LEFLibraryReader.read(bytes)
                 sourceLEF = document
                 technology = try IRTechLayoutConverter().importTechLibrary(LEFTechIRConverter.toIRTechLibrary(document))
             } else {
-                technology = try TechFormatConverter().loadTech(from: url)
+                technology = try IRTechLayoutConverter().importTechLibrary(JSONDecoder().decode(IRTechLibrary.self, from: bytes))
             }
         }
 
@@ -245,26 +248,26 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
             guard missingLayers.isEmpty else {
                 throw ElectricalStandardLayoutImportError.missingTechnologyLayerMapping(missingLayers.sorted())
             }
-            return LoadedTechnology(database: technology, sourceLEF: sourceLEF)
+            return LoadedTechnology(database: technology, sourceLEF: sourceLEF, bindings: bindings)
         }
 
-        let mappingURL = try await technologyLayerMappingInput.resolveExisting(
-            projectRoot: try context.xcircuiteProjectRoot(),
-            runDirectory: try context.xcircuiteRunDirectory(),
-            infrastructure: context.infrastructure
-        )
+        let mappingBinding = try await inputReference(technologyLayerMappingInput,
+            artifactID: "electrical-standard-technology-layer-mapping-input", kind: .technology,
+            format: .json, context: context)
+        let mappingBytes = try await context.infrastructure.loadArtifactContent(for: mappingBinding)
+        bindings.append(mappingBinding)
         let mapping: ElectricalStandardLayoutLayerMapping
         do {
             mapping = try JSONDecoder().decode(
                 ElectricalStandardLayoutLayerMapping.self,
-                from: Data(contentsOf: mappingURL)
+                from: mappingBytes
             )
         } catch {
             throw ElectricalStandardLayoutImportError.invalidTechnologyLayerMapping(
                 error.localizedDescription
             )
         }
-        return LoadedTechnology(database: try mapping.apply(to: technology), sourceLEF: sourceLEF)
+        return LoadedTechnology(database: try mapping.apply(to: technology), sourceLEF: sourceLEF, bindings: bindings)
     }
 
     private func inputReference(
@@ -274,7 +277,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         format: ArtifactFormat,
         context: FlowExecutionContext
     ) async throws -> FlowArtifactBinding {
-        try await input.resolveArtifactReference(
+        let resolved = try await input.resolveArtifactReference(
             projectRoot: try context.xcircuiteProjectRoot(),
             runDirectory: try context.xcircuiteRunDirectory(),
             infrastructure: context.infrastructure,
@@ -282,6 +285,8 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
             kind: kind,
             format: format
         )
+        return try FlowArtifactBinding(logicalID: artifactID, reference: resolved.reference,
+            availability: resolved.availability, producer: resolved.producer)
     }
 
     private func artifactFormat(for format: LayoutFileFormat) -> ArtifactFormat {

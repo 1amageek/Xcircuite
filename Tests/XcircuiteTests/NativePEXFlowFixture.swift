@@ -44,10 +44,11 @@ struct NativePEXFlowFixture {
             }, netBindings: [.init(occurrenceIndex: 0, netID: netID, netName: NetName("SIGNAL"))],
             electrodeBindings: [
                 .init(pinIndex: 0, terminal: .init(netName: NetName("SIGNAL"), nodeName: NodeName("A")),
-                    faces: [.init(side: .minX, coordinate: 0, begin: 0, end: 1000)]),
+                    faces: [.init(side: .minX, coordinate: 0, begin: 0, end: 2000)]),
                 .init(pinIndex: 1, terminal: .init(netName: NetName("SIGNAL"), nodeName: NodeName("B")),
-                    faces: [.init(side: .maxX, coordinate: 1000, begin: 0, end: 1000)])],
-            expectedCoordinateUnits: .defaultUnits, maximumCellSpanDatabaseUnits: 1000,
+                    faces: [.init(side: .maxX, coordinate: 2000, begin: 0, end: 2000)])],
+            expectedCoordinateUnits: LayoutUnits(scale: try .init(databaseUnitsPerMicrometer: 2000)),
+            maximumCellSpanDatabaseUnits: 2000,
             calculationLimits: .init(maximumMeshCells: meshLimit))
         let layout = root.appending(path: "input.gds")
         try MaskDataFormatConverter(tech: config.layoutTechnology).exportDocument(document, to: layout, format: .gds)

@@ -54,4 +54,10 @@ Executors and input specs are Sendable values. Host infrastructure owns run-loca
 Invalid native selection, absent or ambiguous artifact, identity mismatch, unbound configuration, outside-project availability, malformed document and exceeded budgets are explicit typed failures and cannot invoke extraction successfully. Cancellation propagates existing flow cancellation. Configuration and calibration reads obey Core per-file and aggregate budgets.
 
 ## Verification and Change Impact
+The shared `NativePEXFlowFixture` declares the actual captured conductor scale
+of 2000 DBU per micrometer for its supplemental pin profile. Its electrode faces
+and mesh span use 2000 units together, preserving the original one-micrometer
+source square and analytical resistance. Raw standard-file units cannot replace
+the captured coordinate contract consumed by the native input preparer.
+
 [NativePEXFlowIntegrationTests](../../../Tests/XcircuiteTests/NativePEXFlowIntegrationTests.swift) owns the native composition evidence; [PEXFlowStageExecutorTests](../../../Tests/XcircuiteTests/PEXFlowStageExecutorTests.swift) owns existing external and artifact-gate regressions. Focused native production flow tests must execute the real linked backend, retain exact configuration/calibration and technology/corner identities, reload manifest/ledger and retry captured inputs after original removal. Candidate tests execute native extraction with exact original input attestations, reject same-byte wrong descriptors, and verify reused base/corner technology yields one consumption identity. Admission tests must reject missing input, duplicate/empty corners, unused references, altered configuration/calibration and ambiguous/unbound/outside-project input. Existing external readiness and PEX artifact-gate tests remain valid. Dependency adoption verifies exact checked-out revisions in isolated scratch; no domain algorithm changes are owned here.
