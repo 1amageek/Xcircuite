@@ -174,6 +174,7 @@ let package = Package(
                 .product(name: "LayoutCore", package: "semiconductor-layout"),
                 .product(name: "LayoutTech", package: "semiconductor-layout"),
                 .product(name: "LayoutIO", package: "semiconductor-layout"),
+                .product(name: "LEF", package: "swift-mask-data"),
                 .product(name: "LayoutCommands", package: "semiconductor-layout"),
                 .product(name: "SignoffToolSupport", package: "SignoffToolSupport"),
                 .product(name: "PDKKit", package: "PDKKit"),
@@ -210,7 +211,7 @@ let package = Package(
                 .product(name: "SignoffEngine", package: "ReleaseEngine"),
                 .product(name: "TapeoutEngine", package: "ReleaseEngine"),
             ],
-            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md", "PEX/DESIGN.md", "LayoutCommand/DESIGN.md"]
+            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md", "PEX/DESIGN.md", "LayoutCommand/DESIGN.md", "ElectricalStandardLayout/DESIGN.md"]
         ),
         .target(
             name: "XcircuiteFlowCLISupport",

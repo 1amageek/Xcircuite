@@ -4,7 +4,9 @@
 
 Compose exact domain inputs with host flow execution. Parent:
 [Xcircuite package](../../DESIGN.md). Child: [TimingSTA](TimingSTA/DESIGN.md).
-Child: [PEX](PEX/DESIGN.md). Child: [LayoutCommand](LayoutCommand/DESIGN.md). Other existing host composition remains under the parent package contract.
+Child: [PEX](PEX/DESIGN.md). Child: [LayoutCommand](LayoutCommand/DESIGN.md).
+Child: [ElectricalStandardLayout](ElectricalStandardLayout/DESIGN.md).
+Other existing host composition remains under the parent package contract.
 
 ## Responsibilities and Boundaries
 
@@ -20,6 +22,7 @@ DesignFlowKernel owns flow lifecycle, approval and resume.
 | [TimingSTA](TimingSTA/DESIGN.md) | child | Explicit source/corner mapping | STA request composition | Global corners do not imply library support |
 | [PEX](PEX/DESIGN.md) | child | Exact native input capture and PEX stage execution | Native flow composition | Native configuration expected identity is separately bound |
 | [LayoutCommand](LayoutCommand/DESIGN.md) | child | Exact producer artifact admission | Native layout flow composition | Logical IDs do not replace producer roles |
+| [ElectricalStandardLayout](ElectricalStandardLayout/DESIGN.md) | child | Actual route width and lossless square-cap projection | Electrical preparation | Unknown dimensions cannot be supplied by configuration |
 
 ## Architecture
 
@@ -33,6 +36,12 @@ Runtime spec -> validated domain stage adapter -> exact artifact resolver
 Domain source identities survive host artifact rebinding. Component-owned
 admission applies both to runtime-spec validation and direct execution. Domain
 semantic failures remain explicit blocked results and cannot pass a flow gate.
+Native electrical runtime composition injects the workspace artifact root ID into
+the public verified filesystem reader and local output store. Bound references
+retain their exact identity and availability; the standalone engine default root
+is not authority for host artifacts. Both signoff and corpus factories use this
+explicit host root. Developer callers inject the same public reader into source
+extraction; no location or digest is inferred from an artifact name.
 
 ## Runtime Flows
 

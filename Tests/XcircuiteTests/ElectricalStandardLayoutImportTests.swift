@@ -106,14 +106,16 @@ struct ElectricalStandardLayoutImportTests {
         let root = URL(filePath: NSTemporaryDirectory()).appending(path: "electrical-standard-layout-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try Self.routedDEF.write(to: root.appending(path: "layout.def"), atomically: true, encoding: .utf8)
+        try materializeStandardLayoutFixtures(named: ["technology.lef", "layer-map.json"], in: root)
         let runID = "electrical-standard-layout-run"
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let context = try await makeContext(runID: runID, store: store)
         let executor = ElectricalStandardLayoutImportFlowStageExecutor(
             layoutInput: .path("layout.def"),
             layoutFormat: .def,
-            topCellName: "top",
-            technology: .standard()
+            technologyInput: .path("technology.lef"),
+            technologyLayerMappingInput: .path("layer-map.json"),
+            topCellName: "top"
         )
         let result = try await executor.execute(
             stage: FlowStageDefinition(
@@ -132,7 +134,7 @@ struct ElectricalStandardLayoutImportTests {
             from: try await store.read(from: manifestReference.path)
         )
         try manifest.validate()
-        #expect(manifest.inputArtifacts.count == 1)
+        #expect(manifest.inputArtifacts.count == 3)
         let reference = try #require(result.artifacts.first { $0.artifactID == "electrical-standard-physical-snapshot" })
         #expect(reference.digest.hexadecimalValue.count == 64)
         #expect(reference.byteCount > 0)
@@ -145,6 +147,7 @@ struct ElectricalStandardLayoutImportTests {
         #expect(snapshot.routes.count == 1)
         #expect(snapshot.routes.first?.netID == "VDD")
         #expect(snapshot.routes.first?.segments.first?.layer == 1)
+        #expect(snapshot.routes.first?.segments.first?.widthDBU == 140)
     }
 
     @Test("layout geometry without electrical connectivity is blocked", .timeLimit(.minutes(1)))
@@ -205,6 +208,7 @@ struct ElectricalStandardLayoutImportTests {
                 atomically: true,
                 encoding: .utf8
             )
+            try materializeStandardLayoutFixtures(named: ["technology.lef", "layer-map.json"], in: root)
             let runID = "electrical-standard-\(extensionName)-run"
             let store = try XcircuiteWorkspaceStore(projectRoot: root)
             let context = try await makeContext(runID: runID, store: store)
@@ -212,10 +216,11 @@ struct ElectricalStandardLayoutImportTests {
             let executor = ElectricalStandardLayoutImportFlowStageExecutor(
                 layoutInput: .path("layout.\(extensionName)"),
                 layoutFormat: format,
+                technologyInput: .path("technology.lef"),
+                technologyLayerMappingInput: .path("layer-map.json"),
                 connectivityInput: .path("connectivity.def"),
                 connectivityFormat: .def,
-                topCellName: "top",
-                technology: .standard()
+                topCellName: "top"
             )
             let result = try await executor.execute(
                 stage: FlowStageDefinition(
@@ -234,9 +239,36 @@ struct ElectricalStandardLayoutImportTests {
                 from: try await store.read(from: manifestReference.path)
             )
             try manifest.validate()
-            #expect(manifest.inputArtifacts.count == 2)
+            #expect(manifest.inputArtifacts.count == 4)
             #expect(result.artifacts.contains { $0.artifactID == "electrical-standard-physical-snapshot" })
         }
+    }
+
+    @Test("default DEF width requires actual preferred source WIDTH", .timeLimit(.minutes(1)),
+          arguments: ["injected", "missing-width", "different-minimum"])
+    func rejectsUnknownOrMismatchedPreferredWidth(scenario: String) async throws {
+        let root = URL(filePath: NSTemporaryDirectory()).appending(path: "electrical-default-width-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { do { try FileManager.default.removeItem(at: root) } catch { Issue.record("Fixture cleanup failed: \(error)") } }
+        try Self.routedDEF.write(to: root.appending(path: "layout.def"), atomically: true, encoding: .utf8)
+        try materializeStandardLayoutFixtures(named: ["technology.lef", "layer-map.json"], in: root)
+        let techURL = root.appending(path: "technology.lef")
+        var text = try String(contentsOf: techURL, encoding: .utf8)
+        if scenario == "missing-width" { text = text.replacingOccurrences(of: "WIDTH 0.14 ;", with: "") }
+        if scenario == "different-minimum" { text = text.replacingOccurrences(of: "WIDTH 0.14 ;", with: "WIDTH 0.14 ; MINWIDTH 0.1 ;") }
+        try text.write(to: techURL, atomically: true, encoding: .utf8)
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let context = try await makeContext(runID: "width-refusal", store: store)
+        let executor = ElectricalStandardLayoutImportFlowStageExecutor(
+            layoutInput: .path("layout.def"), layoutFormat: .def,
+            technologyInput: scenario == "injected" ? nil : .path("technology.lef"),
+            technologyLayerMappingInput: scenario == "injected" ? nil : .path("layer-map.json"),
+            technology: scenario == "injected" ? .standard() : nil)
+        let result = try await executor.execute(stage: .init(stageID: executor.stageID, displayName: "Import"), context: context)
+        #expect(result.status == .blocked && result.artifacts.isEmpty)
+        #expect(result.gates.count == 1 && result.gates[0].status == .blocked)
+        #expect(result.diagnostics.first?.code == "ELECTRICAL_STANDARD_LAYOUT_IMPORT_BLOCKED")
+        #expect(result.diagnostics.first?.message.contains("preferred WIDTH") == true)
     }
 
     private func makeContext(

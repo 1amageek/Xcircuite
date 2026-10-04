@@ -34,7 +34,14 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         guard dbuPerMicron.isFinite, dbuPerMicron > 0 else {
             throw ElectricalStandardLayoutImportError.malformedGeometry("DBU per micron must be positive")
         }
-        let unitsPerMicron = max(1, Int(dbuPerMicron.rounded()))
+        guard let unitsPerMicron = Int(exactly: dbuPerMicron),
+              Double(exactly: unitsPerMicron) != nil else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("DBU per micron must be an exactly representable integer")
+        }
+        if let connectivityDocument,
+           connectivityDocument.units.scale.databaseUnitsPerMicrometer != dbuPerMicron {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("geometry and connectivity database scales differ")
+        }
         let netContext = makeNetContext(electricalCell)
         let pins = makePins(topCell: electricalCell, netContext: netContext, scale: dbuPerMicron)
         let nets = makeNets(topCell: electricalCell, pins: pins, netContext: netContext)
@@ -44,7 +51,7 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
             technology: technology,
             scale: dbuPerMicron
         )
-        let vias = makeVias(
+        let vias = try makeVias(
             topCell: electricalCell,
             netContext: netContext,
             technology: technology,
@@ -158,7 +165,7 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
                   let layer = technology.layerDefinition(for: shape.layer)?.gdsLayer else {
                 continue
             }
-            let segments = routeSegments(
+            let segments = try routeSegments(
                 shape: shape,
                 layer: layer,
                 scale: scale
@@ -181,34 +188,87 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         shape: LayoutShape,
         layer: Int,
         scale: Double
-    ) -> [PhysicalDesignSnapshot.RouteSegment] {
-        let points: [LayoutPoint]
+    ) throws -> [PhysicalDesignSnapshot.RouteSegment] {
+        let points: [(x: Int64, y: Int64)]
+        let width: Int64
         switch shape.geometry {
         case let .path(path):
-            points = path.points
-        case let .rect(rect):
-            let center = rect.center
-            if rect.size.width >= rect.size.height {
-                points = [LayoutPoint(x: rect.minX, y: center.y), LayoutPoint(x: rect.maxX, y: center.y)]
-            } else {
-                points = [LayoutPoint(x: center.x, y: rect.minY), LayoutPoint(x: center.x, y: rect.maxY)]
+            guard path.points.count == 2 else {
+                // FIXME(INCOMPLETE_IMPLEMENTATION): The production electrical layout importer
+                // only admits independent straight conductors. Multi-segment paths require
+                // proving that canonical square-ended segments preserve every join footprint.
+                throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("path requires one straight conductor")
             }
-        case let .polygon(polygon):
-            points = polygon.points + (polygon.points.first.map { [$0] } ?? [])
+            guard path.endCap == .extend else {
+                // FIXME(INCOMPLETE_IMPLEMENTATION): The production electrical layout importer
+                // cannot project other caps losslessly to square-ended canonical segments.
+                // A supported implementation must preserve the full original footprint.
+                throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("path endpoint cap is not half-width square extension")
+            }
+            width = try databaseValue(path.width, scale: scale, field: "path width")
+            points = try path.points.map {
+                (try databaseValue($0.x, scale: scale, field: "path x"),
+                 try databaseValue($0.y, scale: scale, field: "path y"))
+            }
+        case let .rect(rect):
+            let x = try databaseValue(rect.origin.x, scale: scale, field: "rectangle x")
+            let y = try databaseValue(rect.origin.y, scale: scale, field: "rectangle y")
+            let w = try databaseValue(rect.size.width, scale: scale, field: "rectangle width")
+            let h = try databaseValue(rect.size.height, scale: scale, field: "rectangle height")
+            guard w > 0, h > 0, w != h else {
+                throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("rectangle has no nondegenerate constant-width centerline")
+            }
+            width = min(w, h)
+            let half = width / 2
+            if w > h {
+                points = [(try add(x, half), try add(y, half)),
+                          (try add(x, w - half), try add(y, half))]
+            } else {
+                points = [(try add(x, half), try add(y, half)),
+                          (try add(x, half), try add(y, h - half))]
+            }
+        case .polygon:
+            // FIXME(INCOMPLETE_IMPLEMENTATION): The production electrical layout importer
+            // cannot infer a constant-width centerline from an arbitrary polygon.
+            // A supported implementation must prove an exact conductor decomposition.
+            throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("arbitrary polygon is not a constant-width route")
         }
-        guard points.count >= 2 else { return [] }
-        return points.dropLast().enumerated().compactMap { index, point in
+        guard width > 0, width.isMultiple(of: 2), points.count >= 2 else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("route requires positive even DBU width and at least two points")
+        }
+        return try points.dropLast().enumerated().map { index, start in
             let end = points[index + 1]
-            guard point.x != end.x || point.y != end.y else { return nil }
+            guard (start.x == end.x) != (start.y == end.y) else {
+                throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("route must contain nondegenerate rectilinear segments")
+            }
+            let half = width / 2
+            let minX = try add(min(start.x, end.x), -half)
+            let minY = try add(min(start.y, end.y), -half)
+            let maxX = try add(max(start.x, end.x), half)
+            let maxY = try add(max(start.y, end.y), half)
+            guard !maxX.subtractingReportingOverflow(minX).overflow,
+                  !maxY.subtractingReportingOverflow(minY).overflow else {
+                throw ElectricalStandardLayoutImportError.malformedGeometry("route footprint span overflows")
+            }
             return PhysicalDesignSnapshot.RouteSegment(
-                id: "\(shape.id.uuidString)-\(index)",
-                layer: layer,
-                x1: coordinate(point.x, scale: scale),
-                y1: coordinate(point.y, scale: scale),
-                x2: coordinate(end.x, scale: scale),
-                y2: coordinate(end.y, scale: scale)
+                id: "\(shape.id.uuidString)-\(index)", layer: layer,
+                x1: start.x, y1: start.y, x2: end.x, y2: end.y, widthDBU: width
             )
         }
+    }
+
+    private func databaseValue(_ value: Double, scale: Double, field: String) throws -> Int64 {
+        guard value.isFinite, let candidate = Int64(exactly: (value * scale).rounded()),
+              let exact = Double(exactly: candidate), exact / scale == value else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("\(field) is not a representable integer database-grid value")
+        }
+        return candidate
+    }
+
+    private func add(_ a: Int64, _ b: Int64) throws -> Int64 {
+        let (value, overflow) = a.addingReportingOverflow(b)
+        guard !overflow else { throw ElectricalStandardLayoutImportError.malformedGeometry("route coordinate arithmetic overflows") }
+        return value
     }
 
     private func makeVias(
@@ -216,21 +276,25 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         netContext: NetContext,
         technology: LayoutTechDatabase,
         scale: Double
-    ) -> [PhysicalDesignSnapshot.Via] {
-        topCell.vias.compactMap { via in
+    ) throws -> [PhysicalDesignSnapshot.Via] {
+        try topCell.vias.compactMap { via in
             guard let netID = via.netID.flatMap({ netContext.nameByID[$0] }),
                   let definition = technology.viaDefinition(for: via.viaDefinitionID),
                   let lowerLayer = technology.layerDefinition(for: definition.bottomLayer)?.gdsLayer,
                   let upperLayer = technology.layerDefinition(for: definition.topLayer)?.gdsLayer else {
                 return nil
             }
+            guard via.geometryTransforms.isEmpty else {
+                // FIXME(INCOMPLETE_IMPLEMENTATION): The production electrical layout importer
+                // cannot represent transformed fixed-contact footprints in canonical Via.
+                // Success requires preserving every transformed metal and cut region.
+                throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("transformed fixed contact is not representable")
+            }
             return PhysicalDesignSnapshot.Via(
-                id: via.id.uuidString,
-                netID: netID,
-                x: coordinate(via.position.x, scale: scale),
-                y: coordinate(via.position.y, scale: scale),
-                lowerLayer: lowerLayer,
-                upperLayer: upperLayer
+                id: via.id.uuidString, netID: netID,
+                x: try databaseValue(via.position.x, scale: scale, field: "via x"),
+                y: try databaseValue(via.position.y, scale: scale, field: "via y"),
+                lowerLayer: lowerLayer, upperLayer: upperLayer, master: definition.id
             )
         }.sorted { $0.id < $1.id }
     }

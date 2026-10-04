@@ -563,7 +563,7 @@ private struct StubElectricalSignoffEngine: ElectricalSignoffExecuting {
                 axis: axis
             )
             let result = try ElectricalSignoffResult(
-                schemaVersion: 1,
+                schemaVersion: ElectricalSignoffResult.currentSchemaVersion,
                 runID: request.runID,
                 status: .completed,
                 artifactBindings: [artifact],
@@ -616,7 +616,7 @@ private struct RepairCandidateElectricalSignoffEngine: ElectricalSignoffExecutin
                 axis: axis
             )
             return (axis, try ElectricalSignoffResult(
-                schemaVersion: 1,
+                schemaVersion: ElectricalSignoffResult.currentSchemaVersion,
                 runID: request.runID,
                 status: .completed,
                 artifactBindings: [artifact],

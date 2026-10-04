@@ -23,6 +23,7 @@ The database/provider boundary is owned by the
 | [DesignDatabase](../DesignDatabase/DESIGN.md) | depends on | Exact immutable revision and plan | Storage stays in its public database stack |
 | [DesignFlowKernel](../DesignFlowKernel/DESIGN.md) | depends on | Lifecycle, gates, approval/resume | Domain completion and policy approval are separate |
 | [PhysicalDesignEngine](../PhysicalDesignEngine/DESIGN.md) | depends on | Request/result and exact bindings | Preserve technology and retained-layout inputs |
+| [ElectricalSignoffEngine](../ElectricalSignoffEngine/DESIGN.md) | depends on | Native topology and explicit sheet-material profile | Preserve actual route width and retain typed unknown failure |
 | [Timing integration](../TimingDesignDatabaseIntegration/DESIGN.md) | depends on | Exact timing facet schema and runtime adapter | Adopt the same TimingEngine revision |
 | [DFT integration](../DFTDesignDatabaseIntegration/DESIGN.md) | depends on | Exact DFT facet schema and runtime adapter | Timing integration revision must match the host |
 | [TimingEngine](../TimingEngine/DESIGN.md) | depends on | Exact process/corner Liberty admission | Library corner support cannot be inferred from selected global corners |

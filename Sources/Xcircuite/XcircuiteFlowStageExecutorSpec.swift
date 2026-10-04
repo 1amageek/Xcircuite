@@ -1487,9 +1487,12 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                 axes: spec.axes,
                 engine: ElectricalSignoffEngine(
                     support: ElectricalSignoffExecutionSupport(
-                        projectRoot: projectRoot,
+                        loader: LocalElectricalTopologyLoader(artifactReader: FileSystemElectricalArtifactReader(
+                            rootURL: projectRoot, rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID
+                        )),
                         artifactStore: try LocalElectricalArtifactStore(
                             artifactRoot: projectRoot,
+                            rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID,
                             namespace: ElectricalArtifactNamespace(validating: ".xcircuite/runs")
                         )
                     )
@@ -1512,9 +1515,12 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                 runner: ElectricalSignoffCorpusRunner(
                     engine: ElectricalSignoffEngine(
                         support: ElectricalSignoffExecutionSupport(
-                            projectRoot: projectRoot,
+                            loader: LocalElectricalTopologyLoader(artifactReader: FileSystemElectricalArtifactReader(
+                                rootURL: projectRoot, rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID
+                            )),
                             artifactStore: try LocalElectricalArtifactStore(
                                 artifactRoot: projectRoot,
+                                rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID,
                                 namespace: ElectricalArtifactNamespace(validating: ".xcircuite/runs")
                             )
                         )

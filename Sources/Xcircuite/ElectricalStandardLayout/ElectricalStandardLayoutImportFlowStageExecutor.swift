@@ -4,6 +4,7 @@ import Foundation
 import LayoutCore
 import LayoutIO
 import LayoutTech
+import LEF
 import PhysicalDesignCore
 
 public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor {
@@ -57,7 +58,8 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 runDirectory: try context.xcircuiteRunDirectory(),
                 infrastructure: context.infrastructure
             )
-            let technology = try await loadTechnology(context: context)
+            let loadedTechnology = try await loadTechnology(context: context)
+            let technology = loadedTechnology.database
             var inputArtifacts = [try await inputReference(
                 layoutInput,
                 artifactID: "electrical-standard-layout-input",
@@ -108,6 +110,12 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
             } else {
                 connectivityDocument = nil
             }
+            if layoutFormat == .def {
+                try validateDefaultRouteWidths(document, source: loadedTechnology.sourceLEF)
+            }
+            if let connectivityDocument, connectivityFormat == .def {
+                try validateDefaultRouteWidths(connectivityDocument, source: loadedTechnology.sourceLEF)
+            }
             let snapshot = try ElectricalStandardLayoutSnapshotBuilder().build(
                 document: document,
                 technology: technology,
@@ -156,7 +164,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         } catch let error as ElectricalStandardLayoutImportError {
             return blockedResult(stageID: stage.stageID, code: "ELECTRICAL_STANDARD_LAYOUT_IMPORT_BLOCKED", message: error.localizedDescription)
         } catch {
-            return failureResult(stageID: stage.stageID, code: "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED", message: error.localizedDescription)
+            return failureResult(stageID: stage.stageID, code: "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED", message: String(describing: error))
         }
     }
 
@@ -177,8 +185,36 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         }
     }
 
-    private func loadTechnology(context: FlowExecutionContext) async throws -> LayoutTechDatabase {
+    private struct LoadedTechnology: Sendable {
+        let database: LayoutTechDatabase
+        let sourceLEF: LEFDocument?
+    }
+
+    private func validateDefaultRouteWidths(_ document: LayoutDocument, source: LEFDocument?) throws {
+        for shape in document.cells.flatMap(\.shapes) where shape.properties["def.route.kind"] == "net"
+            && shape.properties["def.route.width"] == nil {
+            guard case let .path(path) = shape.geometry else { continue }
+            guard let source else {
+                throw ElectricalStandardLayoutImportError.missingPreferredRouteWidth(shape.layer.name)
+            }
+            let matches = source.layers.filter { $0.name == shape.layer.name && $0.type == .routing }
+            guard matches.count == 1, let width = matches[0].width, width.isFinite, width > 0 else {
+                throw ElectricalStandardLayoutImportError.missingPreferredRouteWidth(shape.layer.name)
+            }
+            guard path.width == width else {
+                // FIXME(INCOMPLETE_IMPLEMENTATION): The frozen Layout decoder uses MINWIDTH
+                // to populate default normal DEF width. Production preparation rejects a
+                // mismatch until the decoder retains the actual preferred LEF WIDTH.
+                throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry(
+                    "decoded default width differs from source LEF preferred WIDTH for layer \(shape.layer.name)"
+                )
+            }
+        }
+    }
+
+    private func loadTechnology(context: FlowExecutionContext) async throws -> LoadedTechnology {
         let technology: LayoutTechDatabase
+        var sourceLEF: LEFDocument?
         if let injectedTechnology {
             technology = injectedTechnology
         } else {
@@ -193,7 +229,13 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 runDirectory: try context.xcircuiteRunDirectory(),
                 infrastructure: context.infrastructure
             )
-            technology = try TechFormatConverter().loadTech(from: url)
+            if technologyFormat == .lef {
+                let document = try LEFLibraryReader.read(Data(contentsOf: url))
+                sourceLEF = document
+                technology = try IRTechLayoutConverter().importTechLibrary(LEFTechIRConverter.toIRTechLibrary(document))
+            } else {
+                technology = try TechFormatConverter().loadTech(from: url)
+            }
         }
 
         guard let technologyLayerMappingInput else {
@@ -203,7 +245,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
             guard missingLayers.isEmpty else {
                 throw ElectricalStandardLayoutImportError.missingTechnologyLayerMapping(missingLayers.sorted())
             }
-            return technology
+            return LoadedTechnology(database: technology, sourceLEF: sourceLEF)
         }
 
         let mappingURL = try await technologyLayerMappingInput.resolveExisting(
@@ -222,7 +264,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 error.localizedDescription
             )
         }
-        return try mapping.apply(to: technology)
+        return LoadedTechnology(database: try mapping.apply(to: technology), sourceLEF: sourceLEF)
     }
 
     private func inputReference(
