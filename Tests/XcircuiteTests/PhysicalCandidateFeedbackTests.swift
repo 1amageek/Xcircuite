@@ -1,0 +1,198 @@
+import CryptoKit
+import Foundation
+import CircuiteFoundation
+import DesignFlowKernel
+import ToolQualification
+import LayoutCore
+import LayoutIO
+import LayoutLVSExtraction
+import LVSEngine
+import PhysicalDesignCore
+import Testing
+@testable import Xcircuite
+
+@Suite("Physical candidate feedback", .timeLimit(.minutes(1)))
+struct PhysicalCandidateFeedbackTests {
+    @Test("candidate-before inverter master has real matching MOS views")
+    func generatedInverterBaselineMatchesActualLVS() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "physical-inverter-baseline-\(UUID().uuidString)")
+        defer {
+            do { try FileManager.default.removeItem(at: root) }
+            catch { Issue.record("Failed to clean inverter fixture: \(error)") }
+        }
+        let baseline = try PhysicalInverterMasterFixture.write(to: root)
+        let extraction = try writeStandardLVSExtractionArtifacts(to: root)
+        let execution = try await LayoutGDSLVSBackend().run(LVSRequest(
+            layoutGDSURL: root.appending(path: "master.gds"),
+            schematicNetlistURL: root.appending(path: "master.spice"), topCell: "INV",
+            technologyURL: root.appending(path: "technology.json"),
+            extractionProfileURL: root.appending(path: extraction.profilePath),
+            extractionDeckURL: root.appending(path: extraction.deckPath), workingDirectory: root))
+        #expect(execution.result.passed, "\(execution.result.diagnostics)")
+        #expect(baseline.ports.keys.sorted() == ["in", "out", "vdd", "vss"])
+        #expect(baseline.document.cells.count == 1)
+        for (path, expected) in baseline.contentDigests {
+            let actual = SHA256.hash(data: try Data(contentsOf: root.appending(path: path)))
+                .map { String(format: "%02x", $0) }.joined()
+            #expect(actual == expected)
+        }
+        let report = try #require(execution.extractionReportURL)
+        let extracted = try JSONDecoder().decode(LayoutExtractionIR.self, from: Data(contentsOf: report))
+        #expect(extracted.devices.count == 2)
+        #expect(extracted.ports.map(\.name).sorted() == ["in", "out", "vdd", "vss"])
+    }
+    @Test("public preparation consumes exact full mask or refuses invalid bindings",
+          arguments: ["valid", "budget", "missing-budget", "missing", "kind", "role", "unit", "port", "tamper", "ambiguous", "unused"])
+    func preparesSourceBoundFullMask(scenario: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "physical-fullmask-\(UUID().uuidString)")
+        defer {
+            do { try FileManager.default.removeItem(at: root) }
+            catch { Issue.record("Failed to clean full-mask fixture: \(error)") }
+        }
+        let baseline = try PhysicalInverterMasterFixture.write(to: root)
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let runID = "fullmask-preparation"
+        _ = try await prepareTestRun(runID: runID, store: store)
+        let manifest = try await store.loadManifest()
+        let context = FlowExecutionContext(workspaceID: try FlowWorkspaceID(rawValue: manifest.identity.projectID),
+            runID: runID, infrastructure: store, toolRegistry: ToolRegistry(), healthResults: [:])
+        try Data(primaryDEF(baseline).utf8).write(to: root.appending(path: "candidate.def"), options: .atomic)
+        if scenario == "unit" {
+            var wrongUnits = baseline.document
+            wrongUnits.units = LayoutUnits(scale: try .init(databaseUnitsPerMicrometer: 2000))
+            try MaskDataFormatConverter(tech: baseline.technology).exportDocument(wrongUnits,
+                to: root.appending(path: "master.gds"), format: .gds)
+        }
+        if scenario == "port" {
+            let r = try #require(baseline.ports["in"])
+            var lines = try String(contentsOf: root.appending(path: "cells.lef"), encoding: .utf8).components(separatedBy: "\n")
+            let index = try #require(lines.firstIndex { $0.hasPrefix(" RECT ") })
+            func grid(_ x: Double) -> Double { (x * 1000).rounded() / 1000 }
+            lines[index] = " RECT \(grid(r.minX) + 0.01) \(grid(r.minY)) \(grid(r.maxX)) \(grid(r.maxY)) ;"
+            try Data(lines.joined(separator: "\n").utf8).write(to: root.appending(path: "cells.lef"))
+        }
+        let mask = try await store.makeArtifactBinding(forProjectRelativePath: "master.gds",
+            logicalID: "immutable-master-mask", role: scenario == "role" ? .primary : .input,
+            kind: scenario == "kind" ? .report : .layout, format: .gdsii)
+        if scenario == "tamper" {
+            var bytes = try Data(contentsOf: root.appending(path: "master.gds"))
+            bytes.append(0)
+            try bytes.write(to: root.appending(path: "master.gds"))
+        }
+        let spec = XcircuiteFlowStageExecutorSpec.electricalStandardLayoutImport(.init(
+            layoutInput: .path("candidate.def"), layoutFormat: scenario == "unused" ? .gds : .def,
+            technologyInput: .path("technology-ir.json"), technologyFormat: .json,
+            standardCellLibraryInput: .path("cells.lef"),
+            standardCellLibraryMaskInput: scenario == "missing" ? .path("missing.gds") : .artifact(mask),
+            derivedGDSByteLimit: scenario == "missing-budget" ? nil : scenario == "budget" ? 0 : 1_048_576,
+            connectivityInput: scenario == "ambiguous" ? .path("candidate.def") : nil,
+            topCellName: "TOP"))
+        let decoded = try JSONDecoder().decode(XcircuiteFlowStageExecutorSpec.self, from: JSONEncoder().encode(spec))
+        #expect(decoded == spec)
+        let descriptor = decoded.makeDescriptor()
+        #expect(descriptor.capabilities.contains { $0.operationID == "import-standard-layout" && $0.outputFormats.contains(.gdsii) })
+        #expect(descriptor.trustProfile.level == .unknown)
+        let executor = try decoded.makeExecutor(projectRoot: root)
+        let result = try await executor.execute(stage: .init(stageID: executor.stageID, displayName: "Full mask"), context: context)
+        if scenario != "valid" {
+            let failures: [String: (FlowStageStatus, String, String)] = [
+                "budget": (.blocked, "ELECTRICAL_STANDARD_LAYOUT_IMPORT_BLOCKED", "publication byte limit"),
+                "missing-budget": (.blocked, "ELECTRICAL_STANDARD_LAYOUT_IMPORT_BLOCKED", "derivedGDSByteLimit"),
+                "missing": (.failed, "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED", "missing.gds"),
+                "kind": (.failed, "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED", "must be layout, but is report"),
+                "role": (.blocked, "ELECTRICAL_STANDARD_LAYOUT_IMPORT_BLOCKED", "master mask must have input or output purpose"),
+                "unit": (.failed, "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED", "identical DBU scales"),
+                "port": (.blocked, "ELECTRICAL_STANDARD_PIN_UNSUPPORTED", "Full-mask PORT requires one exact top-level source metal rectangle"),
+                "tamper": (.failed, "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED", "artifactReferenceByteCountMismatch"),
+                "ambiguous": (.blocked, "ELECTRICAL_STANDARD_LAYOUT_IMPORT_BLOCKED", "no connectivity input"),
+                "unused": (.blocked, "ELECTRICAL_STANDARD_LAYOUT_IMPORT_BLOCKED", "unused standard cell LEF")
+            ]
+            let expected = try #require(failures[scenario])
+            #expect(result.status == expected.0, "\(scenario): \(result.diagnostics)")
+            #expect(result.artifacts.isEmpty)
+            #expect(result.diagnostics.contains { $0.code == expected.1 && $0.message.contains(expected.2) },
+                    "\(scenario): \(result.diagnostics)")
+            return
+        }
+        #expect(result.status == .succeeded, "\(result.diagnostics)")
+        let physical = try #require(result.artifacts.first { $0.logicalID == "electrical-standard-physical-snapshot" })
+        let snapshot = try JSONDecoder().decode(PhysicalDesignSnapshot.self,
+            from: await store.loadArtifactContent(for: physical))
+        let placedCell = try #require(snapshot.cells.first)
+        #expect(placedCell.x == 10_000 && placedCell.y == 10_000)
+        #expect(placedCell.width == Int64((baseline.size.width * 1_000).rounded()))
+        #expect(placedCell.height == Int64((baseline.size.height * 1_000).rounded()))
+        #expect(snapshot.pins.filter { $0.cellID == nil }.map(\.name).sorted() == ["in", "out", "vdd", "vss"])
+        #expect(snapshot.nets.count == 4 && snapshot.routes.count == 4)
+        #expect(snapshot.nets.allSatisfy { $0.routingClass == .special && $0.defUse == nil })
+        for route in snapshot.routes {
+            #expect(route.defStatus == .routed && route.defShape == nil)
+            let segment = try #require(route.segments.first)
+            #expect(route.segments.count == 1 && segment.widthDBU == 200)
+            #expect(segment.endpointExtensions == .init(beginDBU: 0, endDBU: 0))
+            let source = try #require(baseline.ports[route.netID])
+            #expect(segment.x1 == Int64((source.center.x * 1000).rounded()) + 10000)
+            #expect(segment.y1 == Int64((source.center.y * 1000).rounded()) + 10000)
+            #expect(segment.x2 == (route.netID == "out" ? 30000 : 0) && segment.y2 == segment.y1)
+            _ = try segment.qualifiedFootprint()
+        }
+        let derived = try #require(result.artifacts.first { $0.logicalID == "electrical-standard-derived-gds" })
+        let lineageBinding = try #require(result.artifacts.first { $0.logicalID == "electrical-standard-layout-derivation" })
+        let lineage = try JSONDecoder().decode(ElectricalStandardLayoutDerivation.self,
+            from: await store.loadArtifactContent(for: lineageBinding))
+        try lineage.validate()
+        #expect(lineage.output == derived)
+        #expect(lineage.publicationByteLimit == 1_048_576)
+        let original = try #require(lineage.inputArtifacts.first { $0.logicalID == "electrical-standard-cell-mask-input" })
+        #expect(original.reference == mask.reference && original.availability == mask.availability)
+        let derivedBytes = try await store.loadArtifactContent(for: derived)
+        let composed = try MaskDataFormatConverter(tech: baseline.technology).importFromData(derivedBytes, format: .gds)
+        let sourceDocument = try MaskDataFormatConverter(tech: baseline.technology).importFromData(
+            await store.loadArtifactContent(for: mask), format: .gds)
+        let sourceMaster = try #require(sourceDocument.cells.first { $0.name == "INV" })
+        let derivedMaster = try #require(composed.cells.first { $0.name == "INV" })
+        #expect(derivedMaster.shapes.map(\.geometry) == sourceMaster.shapes.map(\.geometry))
+        #expect(derivedMaster.labels.map(\.text) == sourceMaster.labels.map(\.text))
+        let top = try #require(composed.cells.first { $0.name == "TOP" })
+        #expect(top.instances.count == 1)
+        let placed = try #require(top.instances.first)
+        #expect(placed.cellID == derivedMaster.id)
+        #expect(placed.transform.translation == .init(x: 10, y: 10))
+        #expect(placed.transform.rotationDegrees == 0 && !placed.transform.mirrorX && !placed.transform.mirrorY)
+        let extraction = try writeStandardLVSExtractionArtifacts(to: root)
+        try Data(".subckt TOP in out vdd vss\nXU1 in out vdd vss INV\n.ends TOP\n".utf8)
+            .write(to: root.appending(path: "top.spice"))
+        let masterSPICE = try Data(contentsOf: root.appending(path: "master.spice"))
+        let topURL = root.appending(path: "top.spice")
+        try (Data(contentsOf: topURL) + Data([10]) + masterSPICE).write(to: topURL)
+        let actual = try await LayoutGDSLVSBackend().run(LVSRequest(
+            layoutGDSURL: root.appending(path: derived.path), schematicNetlistURL: topURL,
+            topCell: "TOP", technologyURL: root.appending(path: "technology.json"),
+            extractionProfileURL: root.appending(path: extraction.profilePath),
+            extractionDeckURL: root.appending(path: extraction.deckPath), workingDirectory: root))
+        #expect(actual.result.passed, "\(actual.result.diagnostics)")
+        #expect(SHA256.hash(data: try Data(contentsOf: root.appending(path: "master.gds")))
+            .map { String(format: "%02x", $0) }.joined() == baseline.contentDigests["master.gds"])
+    }
+
+    private func primaryDEF(_ source: PhysicalInverterMasterFixture) -> String {
+        var text = "VERSION 5.8 ;\nDESIGN TOP ;\nUNITS DISTANCE MICRONS 1000 ;\nCOMPONENTS 1 ;\n - U1 INV + PLACED ( 10000 10000 ) N ;\nEND COMPONENTS\nPINS 4 ;\n"
+        for name in source.ports.keys.sorted() {
+            guard let port = source.ports[name] else { continue }
+            let y = Int((port.center.y * 1000).rounded()) + 10000
+            let endX = name == "out" ? 30000 : 0
+            let direction = name == "in" ? "INPUT" : name == "out" ? "OUTPUT" : "INOUT"
+            text += " - \(name) + NET \(name) + DIRECTION \(direction) + LAYER M1 ( -100 -100 ) ( 100 100 ) + PLACED ( \(endX) \(y) ) N ;\n"
+        }
+        text += "END PINS\nSPECIALNETS 4 ;\n"
+        for name in source.ports.keys.sorted() {
+            guard let port = source.ports[name] else { continue }
+            let x = Int((port.center.x * 1000).rounded()) + 10000
+            let y = Int((port.center.y * 1000).rounded()) + 10000
+            let endX = name == "out" ? 30000 : 0
+            text += " - \(name) ( U1 \(name) ) ( PIN \(name) ) + ROUTED M1 200 ( \(x) \(y) ) ( \(endX) \(y) ) ;\n"
+        }
+        return text + "END SPECIALNETS\nEND DESIGN\n"
+    }
+}

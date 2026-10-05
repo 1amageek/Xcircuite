@@ -1,10 +1,46 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import DesignFlowKernel
+import Foundation
 import Testing
 @testable import Xcircuite
 
 @Suite("Candidate verification input declarations")
 struct XcircuiteCandidateVerificationInputTests {
+    @Test(arguments: ["logicalAlias", "separateAvailability", "producer"])
+    func exactInputsResolveOnePhysicalAvailability(change: String) async throws {
+        let bytes = Data("profile".utf8)
+        let reference = try ArtifactReference(digest: SHA256ContentDigester().digest(data: bytes), byteCount: UInt64(bytes.count),
+            descriptor: .init(role: .input, kind: .technology, format: .json))
+        let availability = ArtifactAvailability.local(artifactID: reference.id,
+            rootID: try ArtifactRootID(rawValue: "candidate-input-test"),
+            relativePath: try ArtifactRelativePath(segments: ["inputs", "profile.json"]))
+        let original = try FlowArtifactBinding(logicalID: "profile", reference: reference, availability: availability)
+        let alias = try FlowArtifactBinding(logicalID: "alias", reference: reference,
+            availability: change == "separateAvailability" ? .local(artifactID: reference.id,
+                rootID: original.requireLocalRootID(), relativePath: ArtifactRelativePath(segments: ["inputs", "other.json"])) : availability,
+            producer: change == "producer" ? ProducerIdentity(kind: .engine, identifier: "different", version: "1") : original.producer)
+        let resolver = XcircuiteCandidateVerificationInputResolver()
+        let reader = CandidateAliasInputReader(bytes: bytes)
+        if change == "logicalAlias" {
+            let resolved = try await resolver.resolveAfterRun(declarations: [.artifact(reference)],
+                availableArtifacts: [original, alias], stageResults: [:], reader: reader, maximumArtifactByteCount: UInt64(bytes.count))
+            #expect(resolved == [alias])
+            #expect(try XcircuiteStageArtifactBindingSelector().select(
+                .init(stageID: "producer", artifactID: original.logicalID, kind: original.kind, format: original.format),
+                from: [original, alias]) == original)
+            #expect(throws: XcircuiteStageArtifactBindingSelectionError.artifactAmbiguous(stageID: "producer", matchCount: 2)) {
+                _ = try XcircuiteStageArtifactBindingSelector().select(
+                    .init(stageID: "producer", pathSuffix: "profile.json"), from: [original, alias])
+            }
+        } else {
+            await #expect(throws: XcircuiteCandidateVerificationInputResolutionError.staticArtifactCount(artifactID: reference.id, count: 2)) {
+                _ = try await resolver.resolveAfterRun(declarations: [.artifact(reference)], availableArtifacts: [original, alias],
+                    stageResults: [:], reader: reader, maximumArtifactByteCount: UInt64(bytes.count))
+            }
+        }
+    }
+
     @Test("verification artifact logical IDs are stage scoped")
     func derivesDistinctStageScopedLogicalIDs() throws {
         let firstContext = try XcircuiteCandidateVerificationContext
@@ -169,4 +205,9 @@ struct XcircuiteCandidateVerificationInputTests {
             hexadecimalValue: String(repeating: byte, count: 32)
         )
     }
+}
+
+private struct CandidateAliasInputReader: XcircuiteArtifactBindingReading {
+    let bytes: Data
+    func loadArtifactContent(for binding: FlowArtifactBinding) async throws -> Data { bytes }
 }

@@ -6,6 +6,39 @@ import Testing
 
 @Suite("Run artifact binding resolver")
 struct XcircuiteRunArtifactBindingResolverTests {
+    @Test("exact reference resolution coalesces logical aliases at one availability")
+    func logicalAliasesResolveOneAvailability() async throws {
+        let root = try makeTemporaryRoot("run-binding-alias")
+        defer { removeTemporaryRoot(root) }
+        let runID = "run-binding-alias"
+        let store = try await prepareStore(root: root, runID: runID)
+        let original = try writeProjectBinding(Data("profile".utf8), path: "inputs/profile.json", logicalID: "deck", root: root)
+        let alias = try FlowArtifactBinding(logicalID: "corner", reference: original.reference, availability: original.availability, producer: original.producer)
+        let view = try FlowArtifactBinding(logicalID: "view",
+            reference: .init(id: original.reference.id, descriptor: .init(role: .input, kind: .technology, format: .json)),
+            availability: original.availability, producer: original.producer)
+        try await registerPlan(runID: runID, inputs: [original, alias, view], store: store)
+        let resolved = try await XcircuiteRunArtifactBindingResolver().resolve(
+            references: [original.reference, view.reference], runID: runID, infrastructure: store)
+        #expect(resolved == [alias, view])
+    }
+
+    @Test("one availability with conflicting producer does not resolve implicitly")
+    func conflictingAliasProducerIsRejected() async throws {
+        let root = try makeTemporaryRoot("run-binding-producer-alias")
+        defer { removeTemporaryRoot(root) }
+        let runID = "run-binding-producer-alias"
+        let store = try await prepareStore(root: root, runID: runID)
+        let original = try writeProjectBinding(Data("profile".utf8), path: "inputs/profile.json", logicalID: "deck", root: root)
+        let alias = try FlowArtifactBinding(logicalID: "view", reference: original.reference, availability: original.availability,
+            producer: .init(kind: .engine, identifier: "different", version: "1"))
+        try await registerPlan(runID: runID, inputs: [original, alias], store: store)
+        await #expect(throws: XcircuiteRunArtifactBindingResolutionError.availabilityBindingCount(artifactID: original.reference.id, count: 2)) {
+            _ = try await XcircuiteRunArtifactBindingResolver().resolve(
+                references: [original.reference], runID: runID, infrastructure: store)
+        }
+    }
+
     @Test("planned stage inputs resolve in request order")
     func plannedInputsResolveInRequestOrder() async throws {
         let root = try makeTemporaryRoot("run-binding-resolver-order")

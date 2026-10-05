@@ -36,7 +36,7 @@ struct XcircuiteRunArtifactBindingResolver: Sendable {
         var resolved: [FlowArtifactBinding] = []
         resolved.reserveCapacity(references.count)
         for reference in references {
-            let matches = available.filter { $0.reference == reference }
+            let matches = FlowArtifactBinding.distinctAvailabilityBindings(for: reference, in: available)
             guard matches.count == 1, let binding = matches.first else {
                 throw XcircuiteRunArtifactBindingResolutionError
                     .availabilityBindingCount(

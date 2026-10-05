@@ -9,11 +9,11 @@ import ToolQualification
 
 @Suite("Native PEX host composition")
 struct NativePEXFlowIntegrationTests {
-    @Test("Direct Core input executes native PEX and survives approval resume", .timeLimit(.minutes(1)))
-    func directNativeInputAndApprovalResume() async throws {
+    @Test("Direct Core input executes native PEX and survives approval resume", .timeLimit(.minutes(1)), arguments: [false, true])
+    func directNativeInputAndApprovalResume(sharedProfile: Bool) async throws {
         let root = try makeRoot()
         defer { remove(root) }
-        let fixture = try NativePEXFlowFixture(root: root)
+        let fixture = try NativePEXFlowFixture(root: root, sharedProfile: sharedProfile)
         let store = try await makeStore(root)
         let workspaceID = try await workspaceID(store)
         let runtime = try XcircuiteFlowRuntime(toolRegistry: ToolRegistry(), healthResults: [:], executors: [
@@ -28,6 +28,21 @@ struct NativePEXFlowIntegrationTests {
         let stage = try #require(blocked.stages.first)
         let result = try loadPEXResult(stage, root: root)
         try assertNative(result)
+        if sharedProfile {
+            let roles = result.artifactManifest.artifacts.filter { $0.processProfileInputRole != nil }
+            #expect(roles.count == 4)
+            #expect(Set(roles.compactMap(\.processProfileInputRole)) == Set([
+                .primaryDeck, .cornerDeck("tt"), .requiredView("technologyLEF"),
+                .requiredView(PEXProcessProfileReference.qualificationProfileViewRole)]))
+            #expect(Set(roles.map(\.relativePath)).count == 1)
+            #expect(Set(roles.compactMap { $0.reference?.id }).count == 1)
+            for role in roles {
+                let reference = try #require(role.reference)
+                #expect(stage.artifacts.contains { $0.logicalID == role.id.rawValue && $0.reference == reference && $0.producer == role.producer })
+                let bytes = try await store.verifiedData(for: reference)
+                #expect(UInt64(bytes.count) == reference.id.byteCount)
+            }
+        }
         #expect(stage.gates.contains { $0.gateID == "artifact-integrity" && $0.status == .passed })
         #expect(stage.artifacts.contains { $0.artifactID == "pex-native-configuration-input" })
         #expect(stage.artifacts.contains { $0.artifactID == fixture.request.nativeInput?.calibrations.first?.recordID })
@@ -46,6 +61,9 @@ struct NativePEXFlowIntegrationTests {
         let inspector = DefaultFlowRunLedgerInspector(reviewBundler: bundler)
         let bundle = try await bundler.makeReviewBundle(runID: "native-review", workspaceID: workspaceID)
         #expect(bundle.artifacts.contains { $0.binding.logicalID == "pex-native-configuration-input" && $0.integrity?.status == .verified })
+        for role in result.artifactManifest.artifacts where role.processProfileInputRole != nil {
+            #expect(bundle.artifacts.contains { $0.binding.logicalID == role.id.rawValue && $0.binding.reference == role.reference && $0.integrity?.status == .verified })
+        }
         try removeOriginals(fixture)
         _ = try await DefaultFlowGateApprovalRecorder(loader: store, inspector: inspector, approvalPersistence: store,
             artifactLocationValidator: DefaultFlowRunArtifactLocationValidator(storagePrefix: ".xcircuite")
@@ -54,9 +72,9 @@ struct NativePEXFlowIntegrationTests {
         let resumed = try await runtime.resume(request: FlowRunResumeRequest(workspaceID: workspaceID, runID: "native-review"))
         #expect(resumed.result.status == .succeeded)
         #expect(resumed.summary.approvalCount == 1)
-        #expect(resumed.result.stages.first?.artifacts.map(\.reference.id) == stage.artifacts.map(\.reference.id))
+        #expect(resumed.result.stages.first?.artifacts == stage.artifacts)
         let ledger = try await store.loadRunLedger(runID: "native-review")
-        #expect(ledger.stages.first?.artifacts.map(\.reference.id) == stage.artifacts.map(\.reference.id))
+        #expect(ledger.stages.first?.artifacts == stage.artifacts)
     }
 
     @Test("Runtime spec consumes exact producer artifacts and file technology", .timeLimit(.minutes(1)))
@@ -383,8 +401,9 @@ struct NativePEXFlowIntegrationTests {
         do { try FileManager.default.removeItem(at: url) } catch { Issue.record("Cleanup failed: \(error)") }
     }
     private func removeOriginals(_ fixture: NativePEXFlowFixture) throws {
+        let profileURLs = fixture.request.processProfile?.primaryDeckPath.map { [URL(filePath: $0)] } ?? []
         for url in [fixture.request.layoutURL, fixture.request.sourceNetlistURL, fixture.calibrationURL,
-                    try #require(fixture.request.nativeInput).configurationURL] {
+                    try #require(fixture.request.nativeInput).configurationURL] + profileURLs {
             try FileManager.default.removeItem(at: url)
         }
     }

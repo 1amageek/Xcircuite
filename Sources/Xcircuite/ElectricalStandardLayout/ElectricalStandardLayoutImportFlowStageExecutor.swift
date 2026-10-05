@@ -1,8 +1,10 @@
 import CircuiteFoundation
 import DesignFlowKernel
 import Foundation
+import GDSII
 import LayoutCore
 import LayoutIO
+import LayoutIR
 import LayoutTech
 import LEF
 import PhysicalDesignCore
@@ -19,6 +21,8 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
     private let technologyInput: XcircuiteFlowInputReference?
     private let technologyLayerMappingInput: XcircuiteFlowInputReference?
     private let standardCellLibraryInput: XcircuiteFlowInputReference?
+    private let standardCellLibraryMaskInput: XcircuiteFlowInputReference?
+    private let derivedGDSByteLimit: UInt64?
     private let connectivityInput: XcircuiteFlowInputReference?
     private let injectedTechnology: LayoutTechDatabase?
 
@@ -31,6 +35,8 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         technologyFormat: LayoutFileFormat = .lef,
         technologyLayerMappingInput: XcircuiteFlowInputReference? = nil,
         standardCellLibraryInput: XcircuiteFlowInputReference? = nil,
+        standardCellLibraryMaskInput: XcircuiteFlowInputReference? = nil,
+        derivedGDSByteLimit: UInt64? = nil,
         connectivityInput: XcircuiteFlowInputReference? = nil,
         connectivityFormat: LayoutFileFormat = .def,
         topCellName: String? = nil,
@@ -46,6 +52,8 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         self.layoutInput = layoutInput
         self.technologyInput = technologyInput
         self.standardCellLibraryInput = standardCellLibraryInput
+        self.standardCellLibraryMaskInput = standardCellLibraryMaskInput
+        self.derivedGDSByteLimit = derivedGDSByteLimit
         self.connectivityInput = connectivityInput
         self.injectedTechnology = technology
     }
@@ -77,7 +85,27 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
             } else {
                 library = nil
             }
-            let converter = MaskDataFormatConverter(tech: technology, standardCellLibrary: library)
+            let mask: IRLibrary?
+            if let standardCellLibraryMaskInput {
+                guard library != nil, technologyInput != nil, injectedTechnology == nil,
+                      layoutFormat == .def, connectivityInput == nil,
+                      derivedGDSByteLimit != nil else {
+                    throw ElectricalStandardLayoutImportError.unsupportedLayoutFormat(
+                        "full master mask requires primary DEF, selected cell LEF, derivedGDSByteLimit and no connectivity input")
+                }
+                let binding = try await inputReference(standardCellLibraryMaskInput,
+                    artifactID: "electrical-standard-cell-mask-input", kind: .layout,
+                    format: .gdsii, context: context)
+                guard binding.role == .input || binding.role == .output else {
+                    throw ElectricalStandardLayoutImportError.malformedGeometry("master mask must have input or output purpose")
+                }
+                mask = try GDSLibraryReader.read(await context.infrastructure.loadArtifactContent(for: binding))
+                inputArtifacts.append(binding)
+            } else {
+                mask = nil
+            }
+            let converter = MaskDataFormatConverter(tech: technology,
+                standardCellLibrary: library, standardCellLibraryMask: mask)
             let document = try converter.importFromData(layoutBytes, format: layoutFormat)
             let connectivityDocument: LayoutDocument?
             if let connectivityInput {
@@ -113,6 +141,20 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 inputArtifacts: inputArtifacts
             )
             try inputManifest.validate()
+            let derivedGDS: Data?
+            if mask != nil, let maximum = derivedGDSByteLimit {
+                // Match the public converter's GDS export branch; it uses the
+                // original technology and does not include DEF route metadata.
+                let exported = try IRLayoutConverter().exportLibrary(document, tech: technology)
+                let bytes = try GDSLibraryWriter.write(exported)
+                guard UInt64(bytes.count) <= maximum else {
+                    throw ElectricalStandardLayoutImportError.derivedGDSLimitExceeded(
+                        maximum: maximum, actual: UInt64(bytes.count))
+                }
+                derivedGDS = bytes
+            } else {
+                derivedGDS = nil
+            }
             try await context.checkCancellation()
             let reference = try await context.persistJSONArtifact(
                 snapshot,
@@ -130,6 +172,19 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 kind: ArtifactKind.report,
                 mode: .replaceable
             )
+            var artifacts = [manifestReference, reference]
+            if let derivedGDS, let publicationByteLimit = derivedGDSByteLimit {
+                let output = try await context.persistArtifact(derivedGDS,
+                    artifactID: "electrical-standard-derived-gds", stageID: stageID,
+                    fileName: "derived-layout.gds", kind: .layout, format: .gdsii, mode: .immutable)
+                let lineage = try ElectricalStandardLayoutDerivation(
+                    runID: context.runID, stageID: stageID,
+                    inputArtifacts: inputArtifacts, output: output, publicationByteLimit: publicationByteLimit)
+                let lineageArtifact = try await context.persistJSONArtifact(lineage,
+                    artifactID: "electrical-standard-layout-derivation", stageID: stageID,
+                    fileName: "standard-layout-derivation.json", mode: .immutable)
+                artifacts += [output, lineageArtifact]
+            }
             let gate = FlowGateResult(
                 gateID: "electrical-standard-layout-import",
                 status: .passed,
@@ -140,7 +195,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 status: .succeeded,
                 diagnostics: [],
                 gates: [gate],
-                artifacts: [manifestReference, reference]
+                artifacts: artifacts
             )
         } catch let cancellationError as CancellationError {
             throw cancellationError
@@ -177,6 +232,9 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         try FlowIdentifierValidator().validate(toolID, kind: .toolID)
         guard [.gds, .oasis, .def].contains(layoutFormat) else {
             throw ElectricalStandardLayoutImportError.unsupportedLayoutFormat(layoutFormat.rawValue)
+        }
+        if derivedGDSByteLimit != nil, standardCellLibraryMaskInput == nil {
+            throw ElectricalStandardLayoutImportError.unsupportedLayoutFormat("unused derived GDS byte limit")
         }
         if connectivityInput != nil, connectivityFormat != .def {
             throw ElectricalStandardLayoutImportError.unsupportedLayoutFormat(connectivityFormat.rawValue)

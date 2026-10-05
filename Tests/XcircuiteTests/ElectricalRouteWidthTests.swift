@@ -35,14 +35,62 @@ struct ElectricalRouteWidthTests {
         #expect(try footprint(segment) == expected)
     }
 
+    @Test("flat caps preserve ordered source points and exact footprint", .timeLimit(.minutes(1)),
+          arguments: ["flush", "half-width", "custom", "retraction", "reversed", "vertical"])
+    func retainsFlatEndpointSemantics(scenario: String) throws {
+        let begin: Double = scenario == "half-width" ? 1 : scenario == "retraction" ? -0.5 : scenario == "flush" ? 0 : 0.25
+        let end: Double = scenario == "half-width" ? 1 : scenario == "flush" ? 0 : 0.75
+        let points: [LayoutPoint] = scenario == "vertical" ? [.init(x: 1, y: 1), .init(x: 1, y: 11)]
+            : scenario == "reversed" ? [.init(x: 11, y: 1), .init(x: 1, y: 1)]
+            : [.init(x: 1, y: 1), .init(x: 11, y: 1)]
+        let cap: LayoutPathEndCap = scenario == "flush" ? .truncate
+            : scenario == "half-width" ? .extend : .custom(begin: begin, end: end)
+        let snapshot = try projected(.path(.init(points: points, width: 2, endCap: cap)))
+        let segment = try #require(snapshot.routes.first?.segments.first)
+        #expect(segment.x1 == Int64(points[0].x * 1_000) && segment.y1 == Int64(points[0].y * 1_000))
+        #expect(segment.x2 == Int64(points[1].x * 1_000) && segment.y2 == Int64(points[1].y * 1_000))
+        #expect(segment.endpointExtensions == .init(beginDBU: Int64(begin * 1_000), endDBU: Int64(end * 1_000)))
+        let expected: PhysicalDesignSnapshot.Rect
+        if scenario == "vertical" {
+            expected = .init(x: 0, y: 750, width: 2_000, height: 11_000)
+        } else if scenario == "reversed" {
+            expected = .init(x: 250, y: 0, width: 11_000, height: 2_000)
+        } else {
+            expected = .init(x: 1_000 - Int64(begin * 1_000), y: 0,
+                width: 10_000 + Int64((begin + end) * 1_000), height: 2_000)
+        }
+        #expect(try segment.qualifiedFootprint() == expected)
+    }
+
+    @Test("actual DEF projection preserves special net class, absent USE and explicit wire meaning", .timeLimit(.minutes(1)),
+          arguments: ["ROUTED", "FIXED", "COVER"])
+    func retainsDEFRouteDeclaration(status: String) throws {
+        let text = """
+        VERSION 5.8 ; DESIGN top ; UNITS DISTANCE MICRONS 1000 ;
+        SPECIALNETS 1 ;
+        - VDD + \(status) M1 200 ( 1000 1000 250 ) ( 11000 1000 750 ) ;
+        END SPECIALNETS END DESIGN
+        """
+        let technology = LayoutTechDatabase.standard()
+        let document = try MaskDataFormatConverter(tech: technology).importFromData(Data(text.utf8), format: .def)
+        let snapshot = try ElectricalStandardLayoutSnapshotBuilder().build(document: document,
+            technology: technology, sourceFormat: "def")
+        let net = try #require(snapshot.nets.first)
+        #expect(net.routingClass == .special && net.defUse == nil)
+        let route = try #require(snapshot.routes.first)
+        #expect(route.defStatus?.rawValue == status && route.defShape == nil)
+        let segment = try #require(route.segments.first)
+        #expect(segment.x1 == 1_000 && segment.x2 == 11_000 && segment.widthDBU == 200)
+        #expect(segment.endpointExtensions == .init(beginDBU: 250, endDBU: 750))
+        #expect(try segment.qualifiedFootprint() == .init(x: 750, y: 900, width: 11_000, height: 200))
+    }
+
     @Test("nonrepresentable routes retain typed failures", .timeLimit(.minutes(1)),
-          arguments: ["truncate", "round", "custom", "polygon", "diagonal", "zero-length", "odd", "sub-grid", "nonfinite", "cap-overflow", "span-overflow"])
+          arguments: ["round", "polygon", "diagonal", "zero-length", "odd", "sub-grid", "nonfinite", "cap-overflow", "span-overflow"])
     func rejectsLossyRouteProfiles(scenario: String) throws {
         var path = LayoutPath(points: [.zero, .init(x: 10, y: 0)], width: 2, endCap: .extend)
         switch scenario {
-        case "truncate": path.endCap = .truncate
         case "round": path.endCap = .round
-        case "custom": path.endCap = .custom(begin: 0, end: 0)
         case "diagonal": path.points[1].y = 1
         case "zero-length": path.points[1] = .zero
         case "odd": path.width = 0.001
@@ -539,8 +587,6 @@ struct ElectricalRouteWidthTests {
     }
 
     private func footprint(_ segment: PhysicalDesignSnapshot.RouteSegment) throws -> PhysicalDesignSnapshot.Rect {
-        let half = try #require(segment.widthDBU) / 2
-        return .init(x: min(segment.x1, segment.x2) - half, y: min(segment.y1, segment.y2) - half,
-                     width: abs(segment.x2 - segment.x1) + 2 * half, height: abs(segment.y2 - segment.y1) + 2 * half)
+        try segment.qualifiedFootprint()
     }
 }

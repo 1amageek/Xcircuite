@@ -21,6 +21,10 @@ DesignFlowKernel owns flow lifecycle, approval and resume.
 |---|---|---|---|---|
 | [Package](../../DESIGN.md) | parent | Exact host input and artifact identity | Host composition | Stage wiring is not process qualification |
 | [ToolQualification](../../../ToolQualification/DESIGN.md) | depends on | Declared execution identity in ToolEnvironment | Retained record admission | Declared identity does not independently qualify an image |
+| [PEXCore](../../../PEXEngine/Sources/PEXCore/DESIGN.md) | depends on | Typed process-profile capture roles | Qualification input authority | Captured paths and logical IDs do not substitute for semantic roles |
+| [PEXPersistence](../../../PEXEngine/Sources/PEXPersistence/DESIGN.md) | depends on | Exact-role record lookup and canonical manifest encoding | Retained evidence comparison | Byte integrity remains checked through the retained artifact reader |
+| [ElectricalModel](../../../PEXEngine/Sources/PEXCore/ElectricalModel/DESIGN.md) | depends on | Validated model selection and normalized domain digest | Native qualification catalog membership | The digest is numerical identity, not independent qualification |
+| [NativeBackend](../../../PEXEngine/Sources/PEXAdapters/NativeBackend/DESIGN.md) | depends on | Typed topology evidence and measured execution image | Actual native model and law | Host admission does not recompute extraction |
 | [TimingSTA](TimingSTA/DESIGN.md) | child | Explicit source/corner mapping | STA request composition | Global corners do not imply library support |
 | [PEX](PEX/DESIGN.md) | child | Exact native input capture and PEX stage execution | Native flow composition | Native configuration expected identity is separately bound |
 | [LayoutCommand](LayoutCommand/DESIGN.md) | child | Exact producer artifact admission | Native layout flow composition | Logical IDs do not replace producer roles |
@@ -60,6 +64,40 @@ a missing or mismatched retained producer when the current selection declares
 one, including native selections without an executable path. This comparison
 adds no image I/O; the native engine remains the measured-producer authority.
 
+Native PEX release evidence admission binds the retained request to the existing
+qualification identity artifacts. The request profile ID must equal the qualified
+profile ID. Exactly one available process-profile view record must retain the
+typed `requiredView(PEXProcessProfileReference.qualificationProfileViewRole)` role;
+its retained SHA-256 must equal the qualified process-profile digest. This reserved
+view captures the actual profile source bytes, including when a primary deck
+aliases the same source. Missing authority is an explicit contract violation.
+No original input path is reopened by release admission.
+
+The qualification's exact rule-deck artifact is a retained `TechnologyIR` model
+catalog. Its raw digest retains the existing `deckDigest` meaning. For every
+requested native corner, the successful canonical IR and exactly one typed native
+topology record must agree on the explicit law, which must equal the qualified
+algorithm version. Validated catalog selection must have the same normalized
+model domain digest as the actual topology model. Declared native calibration
+references and available captured calibration records must have equal ID sets;
+each actual model's exact calibration IDs must belong to that set. Retained retry
+may preserve unused parent-corner calibrations without qualifying those as active
+numerical operators. This binds
+law, SI parameters, coefficients, process, PVT, reference and calibration identity
+without introducing a layout-dependent qualification hash. Catalog membership
+permits different layouts and requested subsets of its qualified corners.
+
+Raw PEX coverage preserves each manifest record's full reference and its actual
+optional producer. Source inputs may have no execution producer; every execution
+output and the manifest must retain the actual result producer. Native topology
+also binds its measured image, invocation and environment to canonical provenance.
+Retained manifest bytes must equal the public persistence owner's encoding of the
+live result manifest. This preserves its existing ISO-8601 wire precision without
+comparing decoded second-precision dates with live fractional timestamps or
+duplicating a manifest codec in the host.
+This admission is release-only and does not change ordinary analytical execution
+or impose native model semantics on external backends.
+
 Native simulation resolves SPICEAnalysisOptions once per parsed invocation. Its
 loweringConfiguration, deviceRegistry and validated operatingConditions compose
 one admission; initial binding, every DC sweep rebind and seeded Monte Carlo
@@ -69,27 +107,73 @@ noise intent is carried by those factories before topology preparation. Missing
 BSIM4 policy and lower numerical failures propagate as typed errors; failed
 admission cannot publish a successful waveform or execution record.
 
+Retained artifact roles and materialization are separate identities. A stage preserves
+unique logical IDs and every truthful full reference. Multiple role bindings may
+share one physical availability only when their exact content ArtifactID and producer
+agree. Conflicting digest, byte count or producer is a typed failure. Manifest coverage
+checks each declared PEX reference and producer; it does not infer a role from the
+first binding at a path.
+
+Exact-reference reads count distinct availability and producer pairs. Logical aliases
+at the same pair resolve to one byte source; different locations or producers remain
+ambiguous. Saving a retained ledger preserves each existing immutable binding,
+including every alias. Adding a role at an existing availability requires the same
+content and producer. Approval and resume preserve these bindings without source
+recapture or per-role file copies.
+
 ## Runtime Flows
 
 Runtime spec declares inputs and constructs stage executors. Each adapter resolves
 verified input identities, records the request, invokes the domain engine and
 retains the result for the ledger. Approval/resume consumes exact retained state.
 
+```mermaid
+flowchart LR
+  Request[Retained PEX request] --> Profile[Typed captured profile view]
+  Profile --> Scope[Qualified profile identity]
+  Deck[Exact qualified rule-deck bytes] --> Catalog[Validated TechnologyIR catalog]
+  Catalog --> Model[Per-corner normalized model identity]
+  Topology[Retained native topology] --> Model
+  Topology --> Image[Actual image / invocation / environment]
+  Topology --> Law[Explicit law = IR nativeLaw = qualified algorithm]
+  Model --> Admission[Release evidence admission]
+  Image --> Admission
+  Law --> Admission
+  Scope --> Admission
+```
+
 ## State, Ownership, and Lifecycle
 
 Stage configuration is value state. Workspace infrastructure owns artifact
 materialization and run lifetime; engines own domain analysis state.
+PEX release admission verifies all raw bindings through the retained reader, then
+holds only topology and canonical IR bytes for numerical comparison. Large source
+layout and calibration captures are released after verification rather than kept
+in a second evidence collection. No original input availability is required.
 
 ## Failure, Concurrency, and Constraints
 
 Cancellation remains a flow cancellation. Input, domain and integrity failures
 remain observable. Adapters do not invent source mappings or unverified defaults.
+Workspace artifact verification preserves the reader's structured integrity
+issues, including byte-count and digest mismatches; other access failures remain
+unreadable-file issues. Callers can distinguish corrupted bytes from unavailable
+storage without parsing diagnostic text.
 
 ## Verification and Change Impact
 
 Component tests own exact request/result behavior. Runtime-spec input and executor
 coverage tests verify composition and serialization. A component input change
 requires updating its explicit runtime fixtures and typed callers.
+
+[ReleasePEXQualificationTests](../../Tests/XcircuiteTests/ReleasePEXQualificationTests.swift)
+executes the actual native API and retains exact manifest references with unchanged
+source producers. Its positive path removes original inputs before release
+admission; negatives distinguish missing or wrong profile authority, law, model,
+calibration identity and output ownership. These tests prove qualification binding,
+not the independent physical accuracy or issuance of a production qualification.
+Lower capture-role or model-identity changes require rechecking this admission and
+the release assembler's exact qualification-artifact lookup.
 
 [XcircuiteQualificationExecutableBindingTests](../../Tests/XcircuiteTests/XcircuiteQualificationExecutableBindingTests.swift)
 checks old-image record admission followed by typed rejection when the same path

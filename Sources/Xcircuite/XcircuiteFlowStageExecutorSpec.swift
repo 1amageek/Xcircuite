@@ -506,6 +506,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         public var technologyFormat: LayoutFileFormat
         public var technologyLayerMappingInput: XcircuiteFlowInputReference?
         public var standardCellLibraryInput: XcircuiteFlowInputReference?
+        public var standardCellLibraryMaskInput: XcircuiteFlowInputReference?
+        public var derivedGDSByteLimit: UInt64?
         public var connectivityInput: XcircuiteFlowInputReference?
         public var connectivityFormat: LayoutFileFormat
         public var topCellName: String?
@@ -519,6 +521,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             technologyFormat: LayoutFileFormat = .lef,
             technologyLayerMappingInput: XcircuiteFlowInputReference? = nil,
             standardCellLibraryInput: XcircuiteFlowInputReference? = nil,
+            standardCellLibraryMaskInput: XcircuiteFlowInputReference? = nil,
+            derivedGDSByteLimit: UInt64? = nil,
             connectivityInput: XcircuiteFlowInputReference? = nil,
             connectivityFormat: LayoutFileFormat = .def,
             topCellName: String? = nil,
@@ -531,6 +535,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             self.technologyFormat = technologyFormat
             self.technologyLayerMappingInput = technologyLayerMappingInput
             self.standardCellLibraryInput = standardCellLibraryInput
+            self.standardCellLibraryMaskInput = standardCellLibraryMaskInput
+            self.derivedGDSByteLimit = derivedGDSByteLimit
             self.connectivityInput = connectivityInput
             self.connectivityFormat = connectivityFormat
             self.topCellName = topCellName
@@ -1473,6 +1479,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                 technologyFormat: spec.technologyFormat,
                 technologyLayerMappingInput: spec.technologyLayerMappingInput,
                 standardCellLibraryInput: spec.standardCellLibraryInput,
+                standardCellLibraryMaskInput: spec.standardCellLibraryMaskInput,
+                derivedGDSByteLimit: spec.derivedGDSByteLimit,
                 connectivityInput: spec.connectivityInput,
                 connectivityFormat: spec.connectivityFormat,
                 topCellName: spec.topCellName
@@ -1658,8 +1666,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             ReleaseToolDescriptors.signoff()
         case .releaseTapeout:
             ReleaseToolDescriptors.tapeout()
-        case .electricalStandardLayoutImport:
-            SignoffToolDescriptors.nativeElectricalStandardLayoutImport()
+        case .electricalStandardLayoutImport(let spec):
+            SignoffToolDescriptors.nativeElectricalStandardLayoutImport(derivesGDS: spec.standardCellLibraryMaskInput != nil)
         case .electricalSignoff:
             SignoffToolDescriptors.nativeElectricalSignoff()
         case .electricalSignoffCorpus:

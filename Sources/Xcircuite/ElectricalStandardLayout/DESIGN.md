@@ -42,12 +42,15 @@ Exact standard source + source technology + explicit layer map + selected cell L
   candidate is admitted only when dividing it by the scale reconstructs the
   original micrometer Double exactly. Standard decoders generate coordinates by
   that same division; sub-grid caller values are rejected rather than rounded.
+  Placed cell frame extents are computed by subtracting admitted integer minimum
+  and maximum coordinates. Floating-point subtraction of micrometer bounds is
+  not a new source coordinate and must not be re-admitted as a source dimension.
 - Every admitted route segment retains its actual positive even `widthDBU`.
   Source-free geometry and a profile/configuration width cannot supply a missing
   width. The builder does not infer process width from a technology rule.
 - The supported path profile is independent nondegenerate rectilinear segments with
-  half-width square endpoint extension. Other cap styles and arbitrary polygons
-  fail explicitly until a lossless projection exists.
+  explicit flat signed endpoint extensions, including flush and half-width caps.
+  Round caps and arbitrary polygons fail explicitly until a lossless projection exists.
 - A rectangular conductor uses its minor dimension as width and insets both
   centerline endpoints by half the width. Reconstructed square caps must recover
   the complete original rectangle, including both endpoint areas. Cap extents
@@ -107,6 +110,18 @@ Exact standard source + source technology + explicit layer map + selected cell L
   used boundary. Pending Layout device/DRC paths do not inherit qualification from
   this route geometry proof.
 
+- `standardCellLibraryMaskInput` is an optional explicit GDSII layout binding.
+  It requires selected cell LEF, primary layout DEF and no separate connectivity
+  input, and retained technology rather than an injected unreferenced value. A GDS primary source paired with DEF cannot establish full-body equality. The stage reads and verifies the
+  original mask bytes through the same bounded reader, decodes the full IRLibrary,
+  and passes it to Layout I/O; processAssets remains LEF-only. The retained input
+  manifest preserves the mask content reference, purpose and producer. No
+  candidate-after mask substitution or abstract-master fallback is admitted.
+- Full-mask geometry admission belongs to Layout I/O: selected master identity,
+  common DBU, technology layer pairs, body bounds, zero LEF origin, transitive
+  closure and exact single-RECT source PORT matching are checked there. This host
+  does not repair units, invent port metal or duplicate pose normalization.
+
 ## Runtime Flows
 
 Resolve source and technology -> decode -> admit width/cap/grid -> persist the
@@ -134,6 +149,19 @@ is typed unavailable. Projection work is linear in admitted shapes and path poin
 performance or process qualification is claimed.
 
 ## Verification and Change Impact
+
+Standard route projection retains the original ordered path endpoints and maps
+`LayoutPath.flatEndpointExtensions()` into explicit PhysicalCore DBU extensions.
+The PhysicalCore qualified footprint validates the projected conductor; the host
+does not replace flush caps with half-width caps or move endpoints. Rectangular
+analysis inputs retain the existing exact constant-width decomposition.
+
+DEF net class, absent or explicit USE, route status and special route SHAPE are
+projected from the retained standard metadata into their typed PhysicalCore
+values. Unsupported source attributes and conflicting route/net declarations
+fail before snapshot publication. The original full-mask fixture retains four
+SPECIALNETS with zero extensions, width 200 and no inferred USE. Root-port and
+master-body preservation are independently owned by LayoutIO.
 
 [ElectricalStandardLayoutImportTests](../../../Tests/XcircuiteTests/ElectricalStandardLayoutImportTests.swift)
 owns stage input bindings and blocked preparation.
@@ -163,3 +191,29 @@ electrical signoff with explicit sheet material/load rules. Retained topology,
 R/J/IR, exact inputs, preparation/signoff artifacts and ledger prove this bounded
 composition. Missing LEF, pin binding, direction or unique access produces no
 successful snapshot. General macro ports and via resistance remain unqualified.
+
+Full-mask preparation tests use a candidate-before generated inverter source view
+with matching LEF/logic/SPICE, preserve device body and labels, and check actual
+public preparation. Missing, unused/ambiguous, wrong-kind/format, digest-tampered,
+unit-mismatched and nonmatching PORT inputs produce no successful snapshot. This
+fixture is explicit sample-process development evidence, not qualification.
+
+When full mask preparation is requested, the stage additionally retains a standard
+GDS output generated from the composed LayoutDocument, and typed derivation
+lineage naming exact DEF, mask, LEF and technology bindings plus that output.
+The canonical electrical snapshot is not a mask-body encoding. Tools declare and
+consume the retained GDS reference; lineage is separate owner evidence.
+
+The caller supplies `derivedGDSByteLimit` with the full-mask input. The limit is a
+publication/retained-byte ceiling, checked before publishing any successful
+snapshot, GDS or lineage. Unused budgets and missing full-mask budgets are typed
+configuration failures. Encoding uses the same public export composition as
+MaskDataFormatConverter's GDS branch: IRLayoutConverter.exportLibrary with the
+original technology and no DEF metadata, then GDSLibraryWriter.write. The GDS
+branch does not augment export technology. Input/source/hierarchy admission is
+separate from this output limit; the existing writer provides no peak-allocation
+limit, so the output ceiling is not an allocator guarantee.
+
+The validated full-mask specification advertises JSON and GDSII outputs; other
+standard preparation specifications advertise JSON only. Capability declarations
+follow the actual optional output contract and do not change trust qualification.

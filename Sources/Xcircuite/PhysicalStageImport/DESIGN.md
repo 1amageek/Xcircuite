@@ -122,3 +122,17 @@ unchanged producer bytes and explicit purpose mapping. A stale gate root is refu
 without producing a plan. Full five-engine same-design feedback and human decisions
 remain the subsequent system integration proof; this local proof does not qualify
 those tools or establish physical signoff.
+
+The same-candidate integration fixture locks its generated inverter master GDS,
+LEF, logic and SPICE before seeding the immutable baseline. Extra mask and SPICE
+views are manifest/request inputs, while processAssets remains LEF-only. The
+actual proposed DEF selects masters, poses and routes. Public Layout I/O composes
+that DEF with the retained full mask, and typed derivation lineage retains the
+exact source references, output reference and conversion policy. Geometry
+comparisons and mismatch/tamper rejection belong to that derivation proof;
+generic attestations prove only declared actual consumption. Each real tool
+consumes the derived standard bytes and emits its own result/attestation. The
+caller explicitly selects unknown development trust, with no passing health or
+independent qualification requirement; actual qualifications and limitations
+remain unchanged. Human accept/reject and public receipt-bound retention/GC
+protection are required separately from this geometry and tool proof.

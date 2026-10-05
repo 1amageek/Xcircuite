@@ -648,7 +648,14 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             )
             try await ReleaseSignoffRawEvidenceValidator().validatePEX(
                 result,
+                request: request,
                 qualificationScope: qualification.scope,
+                qualifiedProcessProfile: try requireBinding(
+                    for: qualification.identityArtifacts.processProfile, in: source.allArtifacts
+                ),
+                qualifiedRuleDeck: try requireBinding(
+                    for: qualification.identityArtifacts.ruleDeck, in: source.allArtifacts
+                ),
                 manifestArtifact: source.manifestArtifact,
                 rawEvidence: source.rawEvidence,
                 reading: artifacts

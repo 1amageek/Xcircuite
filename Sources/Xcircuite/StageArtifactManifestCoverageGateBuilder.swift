@@ -164,7 +164,9 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
                         kind: record.descriptor.kind.rawValue,
                         path: record.relativePath.stringValue,
                         byteCount: record.reference.flatMap { Int64(exactly: $0.byteCount) },
-                        sha256: record.reference?.digest.hexadecimalValue
+                        sha256: record.reference?.digest.hexadecimalValue,
+                        reference: record.reference,
+                        producer: record.producer
                     )
                 }
         }
@@ -208,6 +210,12 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
             guard let matches = artifactsByPath[path], matches.count > 1 else {
                 return nil
             }
+            if let first = matches.first,
+               Set(matches.map(\.logicalID)).count == matches.count,
+               matches.allSatisfy({ $0.availability == first.availability
+                   && $0.reference.id == first.reference.id && $0.producer == first.producer }) {
+                return nil
+            }
             let artifactIDs = matches.map(\.artifactID).sorted().joined(separator: ",")
             return FlowDiagnostic(
                 severity: .error,
@@ -227,7 +235,13 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
                     message: "Artifact manifest output path escapes the project. id=\(output.id) path=\(output.path)"
                 )
             }
-            guard let artifact = artifactsByPath[expectedPath]?.first else {
+            let pathMatches = artifactsByPath[expectedPath] ?? []
+            let matchingArtifact = pathMatches.first { artifact in
+                guard let reference = output.reference else { return true }
+                return artifact.logicalID == output.id && artifact.reference == reference
+                    && artifact.producer == output.producer
+            }
+            guard let artifact = matchingArtifact else {
                 return FlowDiagnostic(
                     severity: .error,
                     code: "ARTIFACT_MANIFEST_OUTPUT_NOT_INDEXED",
@@ -685,4 +699,6 @@ private struct ManifestOutputRecord: Sendable, Hashable {
     var path: String
     var byteCount: Int64?
     var sha256: String?
+    var reference: ArtifactReference? = nil
+    var producer: ProducerIdentity? = nil
 }

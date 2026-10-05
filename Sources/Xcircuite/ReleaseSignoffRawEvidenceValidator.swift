@@ -35,7 +35,10 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
 
     func validatePEX(
         _ result: PEXRunResult,
+        request: PEXRunRequest,
         qualificationScope: ToolQualificationScope,
+        qualifiedProcessProfile: FlowArtifactBinding?,
+        qualifiedRuleDeck: FlowArtifactBinding?,
         manifestArtifact: FlowArtifactBinding?,
         rawEvidence: [FlowArtifactBinding],
         reading artifacts: any FlowArtifactPersisting
@@ -58,17 +61,162 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
             producer: producer,
             reading: artifacts
         )
-        let decodedManifest = try decode(PEXArtifactManifest.self, from: retainedManifest.data)
-        guard decodedManifest == result.artifactManifest else {
-            throw violation("retained PEX manifest does not equal the canonical result manifest")
+        guard try PEXArtifactStore.encodeManifest(result.artifactManifest) == retainedManifest.data else {
+            throw violation("retained PEX manifest does not equal the canonical persisted result manifest")
         }
         let expectedArtifacts = Set(result.artifacts + [manifestArtifact.reference])
-        guard Set(rawEvidence.map(\.reference)) == expectedArtifacts else {
+        guard Set(rawEvidence).count == rawEvidence.count,
+              Set(rawEvidence.map(\.reference)) == expectedArtifacts,
+              Set(result.artifactManifest.artifacts.map(\.id)).count == result.artifactManifest.artifacts.count else {
             throw violation("PEX raw evidence does not exactly cover the canonical manifest artifacts")
         }
-        try validateProducerBoundArtifacts(rawEvidence, producer: producer)
+        let records = result.artifactManifest.artifacts.filter { $0.reference != nil }
+        for record in records {
+            guard rawEvidence.contains(where: {
+                $0.reference == record.reference && $0.producer == record.producer
+            }), record.descriptor.role != .output || record.producer == producer else {
+                throw violation("PEX raw evidence must preserve each manifest reference and its actual producer")
+            }
+        }
+        guard rawEvidence.allSatisfy({ binding in
+            binding == manifestArtifact || records.contains {
+                $0.reference == binding.reference && $0.producer == binding.producer
+            }
+        }) else {
+            throw violation("PEX raw evidence contains a producer absent from its canonical manifest record")
+        }
+        let numericalReferences = Set(records.filter {
+            $0.matches(kind: .parasiticIR)
+                || ($0.matches(kind: .processEvidence)
+                    && $0.relativePath.segments.last == NativePEXTopologyEvidence.artifactFileName)
+        }.compactMap(\.reference))
+        var retained: [ArtifactReference: Data] = [:]
         for artifact in rawEvidence {
-            _ = try await artifacts.loadArtifactContent(for: artifact)
+            let data = try await artifacts.loadArtifactContent(for: artifact)
+            if request.backendSelection.backendID == "native", numericalReferences.contains(artifact.reference) {
+                retained[artifact.reference] = data
+            }
+        }
+        if request.backendSelection.backendID == "native" {
+            try await validateNativePEXQualification(
+                result, request: request, scope: qualificationScope,
+                qualifiedProcessProfile: qualifiedProcessProfile, qualifiedRuleDeck: qualifiedRuleDeck,
+                retained: retained, reading: artifacts
+            )
+        }
+    }
+
+    private func validateNativePEXQualification(
+        _ result: PEXRunResult,
+        request: PEXRunRequest,
+        scope: ToolQualificationScope,
+        qualifiedProcessProfile: FlowArtifactBinding?,
+        qualifiedRuleDeck: FlowArtifactBinding?,
+        retained: [ArtifactReference: Data],
+        reading artifacts: any FlowArtifactPersisting
+    ) async throws {
+        guard let profile = request.processProfile,
+              profile.profileID == scope.processProfileID,
+              profile.requiredViewPaths[PEXProcessProfileReference.qualificationProfileViewRole] != nil,
+              let qualifiedProcessProfile,
+              qualifiedProcessProfile.digest.algorithm == .sha256,
+              qualifiedProcessProfile.digest.hexadecimalValue == scope.processProfileDigest else {
+            throw violation("native PEX qualification requires the exact process profile identity and reserved source view")
+        }
+        _ = try await artifacts.loadArtifactContent(for: qualifiedProcessProfile)
+        let resolver = PEXArtifactResolver(
+            manifestURL: result.manifestURL,
+            runDirectory: result.manifestURL.deletingLastPathComponent(),
+            manifest: result.artifactManifest
+        )
+        let profileRecord: PEXArtifactRecord
+        do {
+            profileRecord = try resolver.processProfileInputRecord(
+                for: .requiredView(PEXProcessProfileReference.qualificationProfileViewRole)
+            )
+        } catch {
+            throw violation("native PEX qualification requires exactly one captured process profile source view")
+        }
+        guard profileRecord.matches(kind: .processProfileViewInput),
+              let profileReference = profileRecord.reference,
+              profileReference.id == qualifiedProcessProfile.reference.id else {
+            throw violation("native PEX captured process profile does not match the qualified source bytes")
+        }
+        guard let qualifiedRuleDeck,
+              qualifiedRuleDeck.digest.algorithm == .sha256,
+              qualifiedRuleDeck.digest.hexadecimalValue == scope.deckDigest else {
+            throw violation("native PEX qualification requires its exact retained rule-deck catalog")
+        }
+        let catalogBytes = try await artifacts.loadArtifactContent(for: qualifiedRuleDeck)
+        let catalog = try decode(TechnologyIR.self, from: catalogBytes)
+        guard let nativeInput = request.nativeInput else {
+            throw violation("native PEX qualification requires declared calibration identities")
+        }
+        guard result.artifactManifest.backendID == request.backendSelection.backendID else {
+            throw violation("native PEX manifest backend does not match the retained request")
+        }
+        let requestedIDs = Set(request.corners.map(\.id))
+        guard !requestedIDs.isEmpty, requestedIDs.count == request.corners.count,
+              result.cornerResults.count == request.corners.count,
+              Set(result.cornerResults.map(\.cornerID)) == requestedIDs else {
+            throw violation("native PEX qualification requires exactly the requested completed corners")
+        }
+        var modelCalibrationIDs = Set<ArtifactID>()
+        for corner in request.corners {
+            guard let completed = result.cornerResults.first(where: { $0.cornerID == corner.id }),
+                  completed.status == .success, let ir = completed.ir, ir.cornerID == corner.id else {
+                throw violation("native PEX qualification requires a successful canonical IR for every corner")
+            }
+            let irRecords = resolver.records(kind: .parasiticIR, cornerID: corner.id, availability: .available)
+            guard irRecords.count == 1, let irReference = irRecords.first?.reference,
+                  let irBytes = retained[irReference],
+                  try decode(ParasiticIR.self, from: irBytes) == ir else {
+                throw violation("native PEX canonical IR does not equal its retained per-corner output")
+            }
+            let topologyRecords = resolver.records(kind: .processEvidence, cornerID: corner.id, availability: .available)
+                .filter { $0.relativePath.segments.last == NativePEXTopologyEvidence.artifactFileName }
+            guard topologyRecords.count == 1, let record = topologyRecords.first,
+                  record.stage == .backendExecution,
+                  record.producer == result.provenance.producer,
+                  let reference = record.reference, let bytes = retained[reference] else {
+                throw violation("native PEX qualification requires exactly one retained topology record per corner")
+            }
+            let topology = try decode(NativePEXTopologyEvidence.self, from: bytes)
+            guard topology.executionIdentity.producer == result.provenance.producer,
+                  result.artifactManifest.backendExecutions.contains(topology.executionIdentity),
+                  topology.executionIdentity.invocation == result.provenance.invocation,
+                  topology.executionIdentity.environment == result.provenance.environment,
+                  topology.image.digest == topology.executionIdentity.binaryDigest,
+                  topology.image.digest.hexadecimalValue == scope.binaryDigest else {
+                throw violation("native PEX topology execution identity does not match canonical provenance")
+            }
+            guard topology.model.cornerID == corner.id,
+                  topology.model.law.rawValue == scope.algorithmVersion,
+                  ir.metadata["nativeLaw"] == topology.model.law.rawValue else {
+                throw violation("native PEX executed law does not match the qualified algorithm and canonical IR")
+            }
+            do {
+                let qualifiedModel = try catalog.electricalModel(for: corner)
+                try topology.model.validate(in: catalog)
+                guard try qualifiedModel.domainDigest() == topology.model.domainDigest() else {
+                    throw violation("native PEX executed model is absent from the qualified rule-deck catalog")
+                }
+            } catch let error as ReleaseSignoffEvidenceAssemblyError {
+                throw error
+            } catch {
+                throw violation("native PEX qualified rule-deck catalog cannot admit the executed corner model")
+            }
+            modelCalibrationIDs.formUnion(topology.model.calibrationArtifacts)
+        }
+        let declaredIDs = nativeInput.calibrations.map(\.artifactID)
+        let captured = resolver.records(kind: .calibrationInput, availability: .available)
+        let capturedIDs = captured.compactMap { $0.reference?.id }
+        guard Set(declaredIDs).count == declaredIDs.count,
+              capturedIDs.count == captured.count,
+              Set(capturedIDs).count == capturedIDs.count,
+              Set(declaredIDs) == Set(capturedIDs),
+              modelCalibrationIDs.isSubset(of: Set(capturedIDs)) else {
+            throw violation("native PEX model calibration identities do not exactly match declared and captured inputs")
         }
     }
 

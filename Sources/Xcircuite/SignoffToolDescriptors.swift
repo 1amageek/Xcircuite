@@ -152,7 +152,7 @@ public enum SignoffToolDescriptors {
         )
     }
 
-    public static func nativeElectricalStandardLayoutImport() -> ToolDescriptor {
+    public static func nativeElectricalStandardLayoutImport(derivesGDS: Bool = false) -> ToolDescriptor {
         ToolDescriptor(
             toolID: "native-electrical-standard-layout-import",
             displayName: "Native Electrical Standard Layout Import",
@@ -162,7 +162,7 @@ public enum SignoffToolDescriptors {
                 ToolCapability(
                     operationID: "import-standard-layout",
                     inputFormats: [.def, .gdsii, .oasis, .lef, .json],
-                    outputFormats: [.json]
+                    outputFormats: derivesGDS ? [.json, .gdsii] : [.json]
                 ),
             ],
             trustProfile: ToolTrustProfile(level: .unknown),

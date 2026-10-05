@@ -7,6 +7,48 @@ import Testing
 
 @Suite("Xcircuite run-ledger persistence")
 struct XcircuiteRunLedgerPersistenceTests {
+    @Test(arguments: ["unchanged", "removed", "descriptor"])
+    func preservesImmutableAliasesDuringLedgerUpdates(change: String) async throws {
+        let root = try makeTemporaryRoot()
+        defer { remove(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let runID = "run-immutable-aliases"
+        let original = try makeRetainedArtifactBinding(path: "aliased-profile.json", store: store)
+        let view = try FlowArtifactBinding(logicalID: "profile-view",
+            reference: .init(id: original.reference.id, descriptor: .init(role: .input, kind: .technology, format: .json)),
+            availability: original.availability, producer: original.producer)
+        var initial = try makeLedger(runID: runID)
+        initial.artifacts = [original, view]
+        initial.runManifest = try manifest(from: initial.runManifest, artifacts: initial.artifacts)
+        _ = try await store.saveRunLedger(initial)
+        var proposed = try await store.loadRunLedger(runID: runID)
+        let corner = try FlowArtifactBinding(logicalID: "profile-corner", reference: original.reference,
+            availability: original.availability, producer: original.producer)
+        proposed.artifacts.append(corner)
+        if change == "removed" { proposed.artifacts.removeAll { $0.logicalID == view.logicalID } }
+        if change == "descriptor" {
+            proposed.artifacts.removeAll { $0.logicalID == view.logicalID }
+            proposed.artifacts.append(try .init(logicalID: view.logicalID, reference: original.reference,
+                availability: view.availability, producer: view.producer))
+        }
+        proposed.runManifest = try manifest(from: proposed.runManifest, artifacts: proposed.artifacts,
+            revision: proposed.runManifest.revision + 1)
+        if change == "unchanged" {
+            let saved = try await store.saveRunLedger(proposed)
+            #expect(Set(saved.artifacts) == Set([original, view, corner]))
+            #expect(try await store.loadRunLedger(runID: runID) == saved)
+            let originalBytes = try await store.verifiedData(for: original)
+            let viewBytes = try await store.verifiedData(for: view)
+            #expect(try await store.verifiedData(for: original.reference) == originalBytes)
+            #expect(try await store.verifiedData(for: view.reference) == viewBytes)
+        } else {
+            await #expect(throws: FlowRunLedgerPersistenceError.artifactReferenceMutation(runID: runID, path: view.path)) {
+                _ = try await store.saveRunLedger(proposed)
+            }
+            #expect(Set(try await store.loadRunLedger(runID: runID).artifacts) == Set(initial.artifacts))
+        }
+    }
+
     @Test
     func rejectsUnsafeRunIDsBeforeTouchingDisk() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

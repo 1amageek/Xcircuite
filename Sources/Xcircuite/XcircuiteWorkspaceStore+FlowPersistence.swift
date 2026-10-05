@@ -14,6 +14,8 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         do {
             _ = try await loadArtifactContent(for: binding)
             return ArtifactIntegrity()
+        } catch XcircuiteWorkspaceStoreError.artifactIntegrityFailed(_, let issues) {
+            return ArtifactIntegrity(issues: issues)
         } catch {
             return ArtifactIntegrity(issues: [.unreadableFile(error.localizedDescription)])
         }
@@ -2162,9 +2164,14 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         }
 
         for proposedReference in proposed.artifacts {
-            if let retained = current.artifacts.first(where: {
+            let retainedAliases = current.artifacts.filter {
                 sameMaterialization($0.availability, proposedReference.availability)
-            }), retained != proposedReference {
+            }
+            if retainedAliases.contains(where: {
+                $0.reference.id != proposedReference.reference.id
+                    || $0.producer != proposedReference.producer
+                    || ($0.logicalID == proposedReference.logicalID && $0 != proposedReference)
+            }) {
                 throw FlowRunLedgerPersistenceError.artifactReferenceMutation(
                     runID: current.runID,
                     path: proposedReference.path
@@ -2291,7 +2298,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 $0.reference == reference
             })
         }
-        let unique = Array(Set(candidates))
+        let unique = FlowArtifactBinding.distinctAvailabilityBindings(for: reference, in: candidates)
         guard unique.count == 1, let binding = unique.first else {
             throw XcircuiteWorkspaceStoreError.readFailed(
                 "expected one availability binding for \(reference.id.description), found \(unique.count)"

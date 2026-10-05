@@ -5,7 +5,7 @@ The schema is intentionally explicit because Agent / CLI / CI callers must be
 able to run the same flow without reading Swift source or driving the UI.
 
 Current schema versions: `XcircuiteFlowRunSpec` is `1` and
-`XcircuiteFlowRuntimeSpec` is `6`.
+`XcircuiteFlowRuntimeSpec` is `7`.
 
 ## Contract Boundary
 
@@ -578,10 +578,10 @@ output paths into the flow-managed raw stage directory:
 Before indexing, Xcircuite decodes the runner's `EvidenceManifest`, requires the
 returned output reference and every declared output producer to match its
 execution provenance, and verifies each declared file's byte count and SHA-256.
-All accepted locators are then rebuilt through the project boundary as
-workspace-relative references while preserving the exact producer. Missing,
-duplicate, outside-project, or mismatched evidence fails the stage without a
-partial artifact result.
+It retains content identity in `ArtifactReference` and records the local
+workspace-relative location separately in `ArtifactAvailability`; producer
+identity remains on `FlowArtifactBinding`. Missing, duplicate, outside-project,
+or mismatched evidence fails the stage without a partial artifact result.
 
 The stage result indexes these verified files as `ArtifactReference`s, so
 downstream verification stages can consume produced artifacts without depending
@@ -592,9 +592,9 @@ GDSII/OASIS standard layout exports through `layoutInput.stageArtifact`, with
 GDSII/OASIS/CIF/DXF generation delegated to `LayoutIO.MaskDataFormatConverter`.
 
 `LayoutCommandResult` schema version 2 carries its output document as
-`outputArtifact: ArtifactReference`. Xcircuite verifies its location, semantic
-role, kind, format, byte count, digest, and producer through the result and
-evidence-manifest boundary.
+`outputArtifact: ArtifactReference`. Xcircuite verifies semantic role, kind,
+format, byte count, and digest from the reference, then verifies location and
+producer through the associated availability and evidence-manifest binding.
 The removed scalar output path, SHA-256, byte-count, and manifest-path result
 fields are not accepted.
 
@@ -707,9 +707,9 @@ input exists before invoking the engine.
 identifier and should be the preferred selector for stage-to-stage contracts.
 `kind`, `format`, and `pathSuffix` can further narrow or validate the match.
 `stageArtifact.pathSuffix`, when present, follows the same relative path segment
-rules. `stageArtifact` requires the selected `ArtifactReference` to carry a
-SHA-256 digest; digest mismatch is a stage failure before the downstream engine is
-invoked.
+rules. `stageArtifact` requires the selected `FlowArtifactBinding` to contain an
+`ArtifactReference` with a SHA-256 digest and resolvable availability; digest or
+availability mismatch is a stage failure before the downstream engine is invoked.
 
 LVS-specific fields:
 
@@ -908,7 +908,7 @@ executes `attach-qualification-record` through the public CLI boundary.
 ## Versioning Rule
 
 Each persisted contract owns its schema version. The flow run contract uses
-version `1`, while the flow runtime contract uses version `2`. Retained signoff
+version `1`, while the flow runtime contract uses version `7`. Retained signoff
 reports and simulation golden corpus reports use version `2`. Incompatible changes
 must increment the owning contract's `schemaVersion`. This development package
 does not retain obsolete decoders after fixtures and callers migrate.
@@ -918,13 +918,14 @@ does not retain obsolete decoders after fixtures and callers migrate.
 `XcircuiteRetainedSignoffReport` version 2 stores each external oracle lane's
 report as a CircuiteFoundation `ArtifactReference`. The reference identifies a
 non-empty JSON report with a SHA-256 digest. Version 1's local
-`status` / `path` / `sha256` / `byteCount` object has been removed; producers
-emit the canonical artifact identity, locator, semantic role, kind, format,
-digest, and byte count directly.
+`status` / `path` / `sha256` / `byteCount` object has been removed. Producers
+emit canonical content identity, semantic descriptor, digest, and byte count in
+the reference; a `FlowArtifactBinding` carries availability and producer identity.
 
-Timing STA and signal-integrity readers pass canonical input references to
-`LocalArtifactVerifier`. Invalid locations, missing files, byte-count
+Timing STA and signal-integrity readers pass canonical input bindings to
+`LocalArtifactVerifier`. Invalid availability, missing files, byte-count
 mismatches, and digest mismatches fail before TimingEngine receives bytes.
+
 
 ## Physical stage import and candidate protection
 

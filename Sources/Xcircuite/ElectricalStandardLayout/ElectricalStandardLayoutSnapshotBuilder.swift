@@ -57,7 +57,8 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
             netContext: netContext, routes: routes, technology: technology, scale: dbuPerMicron,
             limits: captureLimits)
         let pins = admitted.pins
-        let nets = makeNets(topCell: electricalCell, pins: pins, netContext: netContext)
+        let nets = try makeNets(topCell: electricalCell, pins: pins, netContext: netContext,
+            sourceFormat: connectivitySourceFormat ?? sourceFormat)
         let vias = try makeVias(
             topCell: electricalCell,
             netContext: netContext,
@@ -309,13 +310,62 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
     private func makeNets(
         topCell: LayoutCell,
         pins: [PhysicalDesignSnapshot.Pin],
-        netContext: NetContext
-    ) -> [PhysicalDesignSnapshot.Net] {
-        return topCell.nets.map { net in
+        netContext: NetContext,
+        sourceFormat: String
+    ) throws -> [PhysicalDesignSnapshot.Net] {
+        var declarations: [String: (PhysicalDesignRouteClass, DEFSpecialNet.NetUse?)] = [:]
+        if sourceFormat == "def" {
+            for (prefix, routingClass) in [("def.net", PhysicalDesignRouteClass.regular),
+                                           ("def.specialNet", PhysicalDesignRouteClass.special)] {
+                guard let rawCount = topCell.properties["\(prefix).count"] else { continue }
+                guard let count = Int(rawCount), count >= 0,
+                      count <= topCell.nets.count else {
+                    throw ElectricalStandardLayoutImportError.malformedGeometry("invalid DEF net metadata count")
+                }
+                for index in 0..<count {
+                    let key = "\(prefix).\(index)"
+                    guard let name = topCell.properties["\(key).name"],
+                          netContext.idByName[name] != nil,
+                          declarations[name] == nil else {
+                        throw ElectricalStandardLayoutImportError.malformedGeometry("missing or conflicting DEF net declaration")
+                    }
+                    guard topCell.properties["\(key).source"] == nil,
+                          topCell.properties["\(key).weight"] == nil else {
+                        // FIXME(INCOMPLETE_IMPLEMENTATION): Electrical preparation does not retain
+                        // DEF SOURCE or WEIGHT semantics. This production intake must refuse them
+                        // until the canonical net and standard output contracts preserve them.
+                        throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("DEF SOURCE or WEIGHT is not represented")
+                    }
+                    let use: DEFSpecialNet.NetUse?
+                    if let rawUse = topCell.properties["\(key).use"] {
+                        guard let parsed = DEFSpecialNet.NetUse(rawValue: rawUse) else {
+                            throw ElectricalStandardLayoutImportError.malformedGeometry("invalid DEF net USE")
+                        }
+                        use = parsed
+                    } else { use = nil }
+                    declarations[name] = (routingClass, use)
+                }
+            }
+            for shape in topCell.shapes {
+                guard let kind = shape.properties["def.route.kind"] else { continue }
+                guard let net = resolvedNetName(shape: shape, netContext: netContext),
+                      let declaration = declarations[net],
+                      (kind == "net" && declaration.0 == .regular)
+                        || (kind == "specialNet" && declaration.0 == .special) else {
+                    throw ElectricalStandardLayoutImportError.malformedGeometry("conflicting DEF route and net class")
+                }
+            }
+        }
+        return try topCell.nets.map { net in
             let pinIDs = pins.filter { $0.netID == net.name }.map(\.id)
+            let declaration = declarations[net.name]
+            if sourceFormat == "def", declaration == nil {
+                throw ElectricalStandardLayoutImportError.malformedGeometry("missing DEF routing class for \(net.name)")
+            }
             return PhysicalDesignSnapshot.Net(
                 id: net.name,
-                pinIDs: Array(Set(pinIDs)).sorted()
+                pinIDs: Array(Set(pinIDs)).sorted(),
+                routingClass: declaration?.0, defUse: declaration?.1
             )
         }.sorted { $0.id < $1.id }
     }
@@ -347,10 +397,35 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
             routes.append(PhysicalDesignSnapshot.Route(
                 id: shape.id.uuidString,
                 netID: netID,
-                segments: segments
+                segments: segments,
+                defStatus: try routeStatus(shape, sourceFormat: sourceFormat),
+                defShape: try routeShape(shape, sourceFormat: sourceFormat)
             ))
         }
         return routes.sorted { $0.id < $1.id }
+    }
+
+    private func routeStatus(_ shape: LayoutShape, sourceFormat: String) throws -> DEFRouteWire.RouteStatus? {
+        guard sourceFormat == "def" else { return nil }
+        guard let kind = shape.properties["def.route.kind"], kind == "net" || kind == "specialNet",
+              let raw = shape.properties["def.route.status"],
+              let status = DEFRouteWire.RouteStatus(rawValue: raw),
+              status == .routed || status == .fixed || status == .cover else {
+            // FIXME(INCOMPLETE_IMPLEMENTATION): This production projection does not retain
+            // NEW, SHIELD or NOSHIELD statement grouping. Successful projection requires the
+            // exact status and grouping to survive canonical state and standard export.
+            throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("unrepresented DEF route status")
+        }
+        return status
+    }
+
+    private func routeShape(_ shape: LayoutShape, sourceFormat: String) throws -> DEFRouteSegment.RouteShape? {
+        guard sourceFormat == "def", let raw = shape.properties["def.route.shape"] else { return nil }
+        guard shape.properties["def.route.kind"] == "specialNet",
+              let value = DEFRouteSegment.RouteShape(rawValue: raw) else {
+            throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("invalid DEF special route SHAPE")
+        }
+        return value
     }
 
     private func routeSegments(
@@ -360,6 +435,7 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
     ) throws -> [PhysicalDesignSnapshot.RouteSegment] {
         let points: [(x: Int64, y: Int64)]
         let width: Int64
+        let extensions: PhysicalDesignRouteEndpointExtensions
         switch shape.geometry {
         case let .path(path):
             guard path.points.count == 2 else {
@@ -368,13 +444,15 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
                 // proving that canonical square-ended segments preserve every join footprint.
                 throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("path requires one straight conductor")
             }
-            guard path.endCap == .extend else {
-                // FIXME(INCOMPLETE_IMPLEMENTATION): The production electrical layout importer
-                // cannot project other caps losslessly to square-ended canonical segments.
-                // A supported implementation must preserve the full original footprint.
-                throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("path endpoint cap is not half-width square extension")
-            }
             width = try databaseValue(path.width, scale: scale, field: "path width")
+            let sourceExtensions: (begin: Double, end: Double)
+            do { sourceExtensions = try path.flatEndpointExtensions() }
+            catch {
+                throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("unsupported path endpoint geometry: \(error)")
+            }
+            extensions = .init(
+                beginDBU: try databaseValue(sourceExtensions.begin, scale: scale, field: "path begin extension"),
+                endDBU: try databaseValue(sourceExtensions.end, scale: scale, field: "path end extension"))
             points = try path.points.map {
                 (try databaseValue($0.x, scale: scale, field: "path x"),
                  try databaseValue($0.y, scale: scale, field: "path y"))
@@ -389,6 +467,7 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
             }
             width = min(w, h)
             let half = width / 2
+            extensions = .init(beginDBU: half, endDBU: half)
             if w > h {
                 points = [(try add(x, half), try add(y, half)),
                           (try add(x, w - half), try add(y, half))]
@@ -410,19 +489,14 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
             guard (start.x == end.x) != (start.y == end.y) else {
                 throw ElectricalStandardLayoutImportError.unsupportedRouteGeometry("route must contain nondegenerate rectilinear segments")
             }
-            let half = width / 2
-            let minX = try add(min(start.x, end.x), -half)
-            let minY = try add(min(start.y, end.y), -half)
-            let maxX = try add(max(start.x, end.x), half)
-            let maxY = try add(max(start.y, end.y), half)
-            guard !maxX.subtractingReportingOverflow(minX).overflow,
-                  !maxY.subtractingReportingOverflow(minY).overflow else {
-                throw ElectricalStandardLayoutImportError.malformedGeometry("route footprint span overflows")
-            }
-            return PhysicalDesignSnapshot.RouteSegment(
+            let segment = PhysicalDesignSnapshot.RouteSegment(
                 id: "\(shape.id.uuidString)-\(index)", layer: layer,
-                x1: start.x, y1: start.y, x2: end.x, y2: end.y, widthDBU: width
+                x1: start.x, y1: start.y, x2: end.x, y2: end.y, widthDBU: width,
+                endpointExtensions: extensions
             )
+            do { _ = try segment.qualifiedFootprint() }
+            catch { throw ElectricalStandardLayoutImportError.malformedGeometry("route footprint: \(error)") }
+            return segment
         }
     }
 
@@ -494,13 +568,19 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
             let transforms = instance.occurrenceTransforms()
             return try transforms.enumerated().map { index, transform in
                 let bounds = LayoutGeometryAnalysis.boundingBox(for: LayoutGeometry.rect(frame).transformed(by: transform))
+                let x = try databaseValue(bounds.minX, scale: scale, field: "cell x")
+                let y = try databaseValue(bounds.minY, scale: scale, field: "cell y")
+                let maxX = try databaseValue(bounds.maxX, scale: scale, field: "cell maximum x")
+                let maxY = try databaseValue(bounds.maxY, scale: scale, field: "cell maximum y")
+                let (width, widthOverflow) = maxX.subtractingReportingOverflow(x)
+                let (height, heightOverflow) = maxY.subtractingReportingOverflow(y)
+                guard !widthOverflow, !heightOverflow, width > 0, height > 0 else {
+                    throw ElectricalStandardLayoutImportError.malformedGeometry("cell frame extent is invalid or overflows")
+                }
                 return PhysicalDesignSnapshot.Cell(
                     id: transforms.count == 1 ? instance.name : "\(instance.name)#\(index)",
                     master: master.name,
-                    x: try databaseValue(bounds.minX, scale: scale, field: "cell x"),
-                    y: try databaseValue(bounds.minY, scale: scale, field: "cell y"),
-                    width: try databaseValue(bounds.size.width, scale: scale, field: "cell width"),
-                    height: try databaseValue(bounds.size.height, scale: scale, field: "cell height"),
+                    x: x, y: y, width: width, height: height,
                     placed: true,
                     orientation: try DEFIRConverter.transformToOrientation(.init(
                         mirrorX: transform.mirrorX != transform.mirrorY, magnification: transform.magnification,

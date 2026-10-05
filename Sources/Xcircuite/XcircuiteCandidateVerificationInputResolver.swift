@@ -24,9 +24,7 @@ struct XcircuiteCandidateVerificationInputResolver: Sendable {
             let binding: FlowArtifactBinding
             switch declaration {
             case .artifact(let reference):
-                let matches = availableArtifacts.filter {
-                    $0.reference == reference
-                }
+                let matches = FlowArtifactBinding.distinctAvailabilityBindings(for: reference, in: availableArtifacts)
                 guard matches.count == 1, let match = matches.first else {
                     throw .staticArtifactCount(
                         artifactID: reference.id,
@@ -78,9 +76,7 @@ struct XcircuiteCandidateVerificationInputResolver: Sendable {
             let binding: FlowArtifactBinding
             switch declaration {
             case .artifact(let reference):
-                let matches = availableArtifacts.filter {
-                    $0.reference == reference
-                }
+                let matches = FlowArtifactBinding.distinctAvailabilityBindings(for: reference, in: availableArtifacts)
                 guard matches.count == 1, let match = matches.first else {
                     throw .staticArtifactCount(
                         artifactID: reference.id,

@@ -659,8 +659,8 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             )
             artifacts.append(reference)
             if artifact.descriptor.kind.rawValue == PEXArtifactKind.spefRoundTrip.foundationRawValue {
-                // A distinct retained file is required because a flow stage cannot
-                // publish two artifact identities for the same storage location.
+                // Keep the canonical consumer view as its existing immutable materialization;
+                // the producer-owned record retains its original availability and descriptor.
                 let content = try Data(contentsOf: url, options: [.mappedIfSafe])
                 artifacts.append(try await context.persistArtifact(
                     content,

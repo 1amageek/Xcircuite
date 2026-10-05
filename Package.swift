@@ -177,6 +177,7 @@ let package = Package(
                 .product(name: "DEF", package: "swift-mask-data"),
                 .product(name: "LayoutIR", package: "swift-mask-data"),
                 .product(name: "LEF", package: "swift-mask-data"),
+                .product(name: "GDSII", package: "swift-mask-data"),
                 .product(name: "LayoutCommands", package: "semiconductor-layout"),
                 .product(name: "SignoffToolSupport", package: "SignoffToolSupport"),
                 .product(name: "PDKKit", package: "PDKKit"),

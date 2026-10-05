@@ -42,6 +42,14 @@ The direct `PEXRunRequest` initializer retains its existing Core native referenc
 
 Candidate consumption records original bound references actually resolved and byte-verified during preparation, independently from execution capture references. The ordered source sequence is layout, source netlist, native reference document, configuration, Core calibrations in declaration order, base file technology, then file corner technologies in sorted corner-ID order. Core calibration availability resolves through the existing local path reference contract (`input` / calibration input kind / raw format); its Core ID is verified before consumption. Document/configuration and technology preserve the declared producer descriptor. Reused content IDs are admitted once in first-use order; reuse with a different descriptor is rejected. Captured execution references are independently unique by content ID. Candidate declarations must match these actual original references and order; context declarations are never used to manufacture consumption.
 
+Captured process-profile inputs retain each typed primary-deck, corner-deck and
+required-view role even when the declared roles share one physical file. PEX owns
+these associations in its manifest. The host publishes every exact logical record
+and descriptor at the captured availability; same-content and same-producer aliases
+use the module's artifact materialization and exact-availability contract. Raw
+manifest coverage, ledger retention, review and approval resume preserve the roles.
+The capture owner reads and hashes aliased source bytes once per capture operation.
+
 The verified canonical SPEF consumer view is a separate retained materialization with role `primary`, kind `parasitics`, and SPEF format. Its bytes and content ID equal the producer-owned `output` / `pex.spefRoundTrip` artifact. The producer record remains indexed with its exact descriptor for manifest coverage and raw candidate evidence. The primary alias is available to exact stage artifact selectors and retained in result, ledger and review, while the unchanged candidate attester projects only producer `output` records into raw evidence. Candidate PEX uses `pex-run-result` as canonical result; choosing the same-byte SPEF alias as canonical result while retaining producer raw evidence is rejected by the existing result/raw overlap validator.
 
 ## Runtime Flows

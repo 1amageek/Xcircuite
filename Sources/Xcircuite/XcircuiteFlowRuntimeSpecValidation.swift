@@ -332,6 +332,18 @@ private extension XcircuiteFlowStageExecutorSpec {
                 }
             }
         case .electricalStandardLayoutImport(let spec):
+            if let maskInput = spec.standardCellLibraryMaskInput {
+                try validateElectricalInput(maskInput, stageID: spec.stageID, field: "standardCellLibraryMaskInput")
+                guard spec.standardCellLibraryInput != nil, spec.layoutFormat == .def,
+                      spec.connectivityInput == nil, spec.derivedGDSByteLimit != nil else {
+                    throw XcircuiteFlowRuntimeSpecError.invalidExecutorConfiguration(stageID: spec.stageID,
+                        reason: "standardCellLibraryMaskInput requires primary DEF, selected cell LEF, derivedGDSByteLimit and no connectivity input")
+                }
+            }
+            if spec.derivedGDSByteLimit != nil, spec.standardCellLibraryMaskInput == nil {
+                throw XcircuiteFlowRuntimeSpecError.invalidExecutorConfiguration(stageID: spec.stageID,
+                    reason: "derivedGDSByteLimit requires standardCellLibraryMaskInput")
+            }
             if let standardCellLibraryInput = spec.standardCellLibraryInput {
                 try validateElectricalInput(standardCellLibraryInput, stageID: spec.stageID, field: "standardCellLibraryInput")
                 guard spec.layoutFormat == .def || (spec.connectivityInput != nil && spec.connectivityFormat == .def) else {
