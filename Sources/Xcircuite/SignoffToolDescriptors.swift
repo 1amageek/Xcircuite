@@ -78,7 +78,8 @@ public enum SignoffToolDescriptors {
             environment: ToolEnvironment(
                 executablePath: selection.executablePath ?? "unresolved",
                 platform: "macOS",
-                requiredAssets: executableAssets
+                requiredAssets: executableAssets,
+                executionProducer: selection.expectedProducer
             )
         )
     }

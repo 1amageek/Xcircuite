@@ -20,6 +20,7 @@ DesignFlowKernel owns flow lifecycle, approval and resume.
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Package](../../DESIGN.md) | parent | Exact host input and artifact identity | Host composition | Stage wiring is not process qualification |
+| [ToolQualification](../../../ToolQualification/DESIGN.md) | depends on | Declared execution identity in ToolEnvironment | Retained record admission | Declared identity does not independently qualify an image |
 | [TimingSTA](TimingSTA/DESIGN.md) | child | Explicit source/corner mapping | STA request composition | Global corners do not imply library support |
 | [PEX](PEX/DESIGN.md) | child | Exact native input capture and PEX stage execution | Native flow composition | Native configuration expected identity is separately bound |
 | [LayoutCommand](LayoutCommand/DESIGN.md) | child | Exact producer artifact admission | Native layout flow composition | Logical IDs do not replace producer roles |
@@ -53,6 +54,11 @@ comparison; a record for another build cannot qualify the current selection.
 This performs no executable I/O. PEXEngine remains responsible for executable
 admission and measured producer comparison. In-process and unresolved selections
 do not acquire invented executable assets or additional qualification claims.
+All PEX selections also retain their exact expected producer through the public
+ToolEnvironment execution identity contract. Existing record attachment rejects
+a missing or mismatched retained producer when the current selection declares
+one, including native selections without an executable path. This comparison
+adds no image I/O; the native engine remains the measured-producer authority.
 
 Native simulation resolves SPICEAnalysisOptions once per parsed invocation. Its
 loweringConfiguration, deviceRegistry and validated operatingConditions compose
@@ -90,6 +96,11 @@ checks old-image record admission followed by typed rejection when the same path
 and version request a different actual image digest. Existing qualification record
 integration tests cover record attachment and unqualified binding behavior. These
 are trust binding fixtures, not independent process or foundry qualification.
+
+[XcircuiteQualificationNativeImageBindingTests](../../Tests/XcircuiteTests/XcircuiteQualificationNativeImageBindingTests.swift)
+uses the public native image measurement to reject a conflicting declared record
+build and an absent record producer without inventing an executable asset. Its
+positive precondition is record adoption, not native process qualification.
 
 [BSIM4SimulationCompositionTests](../../Tests/XcircuiteTests/BSIM4SimulationCompositionTests.swift)
 checks explicit Level54 OP/DC/Monte Carlo composition, typed missing preparation
