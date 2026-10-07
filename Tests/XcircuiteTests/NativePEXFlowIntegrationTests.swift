@@ -302,6 +302,11 @@ struct NativePEXFlowIntegrationTests {
         var input = try await nativeSpec(fixture, store: store)
         let reference = try #require(fixture.request.nativeInput)
         let documentURL = root.appending(path: "native-reference.json")
+        guard case .artifact(let documentBinding) = input.referenceInput,
+              case .artifact(let configurationBinding) = input.configurationInput else {
+            Issue.record("Native fixture must provide exact artifact bindings")
+            return
+        }
         switch failure {
         case "document-tamper": try Data("{}".utf8).write(to: documentURL)
         case "malformed":
@@ -342,12 +347,19 @@ struct NativePEXFlowIntegrationTests {
             #expect(error.kind == .invalidInput)
         } catch let error as XcircuiteRuntimeError {
             switch (failure, error) {
-            case ("document-tamper", .invalidInputReference),
-                 ("configuration-tamper", .invalidInputReference),
-                 ("missing", .inputReferenceMissing), ("outside", .invalidInputReference): break
+            case ("document-tamper", .artifactReferenceByteCountMismatch):
+                #expect(error == .artifactReferenceByteCountMismatch(path: "native-reference.json",
+                    expected: Int64(documentBinding.reference.byteCount), actual: 2))
+            case ("configuration-tamper", .artifactReferenceByteCountMismatch):
+                #expect(error == .artifactReferenceByteCountMismatch(path: "configuration.json",
+                    expected: Int64(configurationBinding.reference.byteCount), actual: 2))
+            case ("missing", .inputReferenceMissing), ("outside", .invalidInputReference): break
             default: Issue.record("Unexpected admission error: \(error)")
             }
         } catch { Issue.record("Unexpected untyped admission failure: \(error)") }
+        if failure == "document-tamper" || failure == "configuration-tamper" {
+            #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".xcircuite/runs/admission/stages/pex/inputs").path))
+        }
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".xcircuite/runs/admission/stages/pex/pex-request.json").path))
     }
 
