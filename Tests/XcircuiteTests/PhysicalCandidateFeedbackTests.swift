@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import CircuiteFoundation
 import DesignFlowKernel
+import DRCEngine
 import ToolQualification
 import LayoutCore
 import LayoutIO
@@ -22,6 +23,27 @@ struct PhysicalCandidateFeedbackTests {
             catch { Issue.record("Failed to clean inverter fixture: \(error)") }
         }
         let baseline = try PhysicalInverterMasterFixture.write(to: root)
+        let imported = try MaskDataFormatConverter(tech: baseline.technology)
+            .importDocument(from: root.appending(path: "master.gds"), format: .gds)
+        let m1 = LayoutLayerID(name: "M1", purpose: "drawing")
+        let rule = try #require(baseline.technology.ruleSet(for: m1))
+        let scale = imported.units.scale
+        #expect(scale == baseline.document.units.scale)
+        let gridDBU = try scale.databaseUnits(forMicrometers: baseline.technology.grid)
+        #expect(gridDBU > 0)
+        let m1Shapes = imported.cells.flatMap(\.shapes).filter { $0.layer == m1 }
+        #expect(!m1Shapes.isEmpty)
+        for shape in m1Shapes {
+            let rectangle = try PhysicalInverterMasterFixture.exactSourceRectangle(for: shape)
+            let width = min(rectangle.size.width, rectangle.size.height)
+            #expect(width >= rule.minWidth - max(width.ulp, rule.minWidth.ulp) * 4)
+            for value in [rectangle.minX, rectangle.minY, rectangle.maxX, rectangle.maxY] {
+                let coordinate = try scale.databaseUnits(forMicrometers: value)
+                let restored = scale.micrometers(forDatabaseUnits: coordinate)
+                #expect(Int32(exactly: coordinate) != nil && coordinate.isMultiple(of: gridDBU))
+                #expect(abs(restored - value) <= max(restored.ulp, value.ulp) * 4)
+            }
+        }
         let extraction = try writeStandardLVSExtractionArtifacts(to: root)
         let execution = try await LayoutGDSLVSBackend().run(LVSRequest(
             layoutGDSURL: root.appending(path: "master.gds"),
@@ -42,6 +64,51 @@ struct PhysicalCandidateFeedbackTests {
         #expect(extracted.devices.count == 2)
         #expect(extracted.ports.map(\.name).sorted() == ["in", "out", "vdd", "vss"])
     }
+
+    @Test("generated inverter baseline passes actual native GDS DRC without waivers")
+    func generatedInverterBaselinePassesActualNativeDRC() async throws {
+        let retained = ProcessInfo.processInfo.environment["LSI_ELECTRICAL_FLOW_OUTPUT_ROOT"]
+        let parent = retained.map { URL(filePath: $0, directoryHint: .isDirectory) }
+            ?? FileManager.default.temporaryDirectory
+        let root = parent.appending(path: "physical-inverter-drc-\(UUID().uuidString)")
+        defer {
+            if retained == nil {
+                do { try FileManager.default.removeItem(at: root) }
+                catch { Issue.record("Failed to clean inverter DRC fixture: \(error)") }
+            }
+        }
+        let baseline = try PhysicalInverterMasterFixture.write(to: root)
+        let request = DRCRequest(layoutURL: root.appending(path: "master.gds"), topCell: "INV",
+            layoutFormat: .gds, technologyURL: root.appending(path: "technology.json"),
+            workingDirectory: root, backendSelection: .init(backendID: "native-gds"),
+            options: .init(requireAntennaRules: true))
+        let execution = try await DefaultDRCEngine(backends: [LayoutGDSDRCBackend()]).run(request)
+        #expect(execution.request.layoutURL == request.layoutURL)
+        #expect(execution.request.technologyURL == request.technologyURL)
+        #expect(execution.request.waiverURL == nil && execution.waiverReport == nil)
+        #expect(execution.result.backendID == "native-gds")
+        #expect(execution.result.success && execution.result.completed, "\(execution.result.diagnostics)")
+        #expect(execution.result.passed, "\(execution.result.diagnostics)")
+        #expect(!execution.result.diagnostics.contains { $0.severity == .error })
+        #expect(execution.result.diagnostics.allSatisfy { !$0.isWaived })
+        #expect(execution.provenance.invocation?.mode == .inProcess)
+        #expect(Set(execution.provenance.inputs.map { $0.digest.hexadecimalValue })
+            == Set([try #require(baseline.contentDigests["master.gds"]),
+                    try #require(baseline.contentDigests["technology.json"])]))
+        let reportURL = try #require(execution.reportURL)
+        let stored = try JSONDecoder().decode(DRCExecutionResult.self, from: Data(contentsOf: reportURL))
+        #expect(stored == execution)
+        let manifestURL = try #require(execution.artifactManifestURL)
+        #expect(try DRCArtifactManifestVerifier().verify(manifestURL: manifestURL).isEmpty)
+        let log = try String(contentsOf: URL(filePath: execution.result.logPath), encoding: .utf8)
+        #expect(log.components(separatedBy: "\n").first == "0 violation(s) on INV", "\(log)")
+        for (path, expected) in baseline.contentDigests {
+            let actual = SHA256.hash(data: try Data(contentsOf: root.appending(path: path)))
+                .map { String(format: "%02x", $0) }.joined()
+            #expect(actual == expected)
+        }
+    }
+
     @Test("public preparation consumes exact full mask or refuses invalid bindings",
           arguments: ["valid", "budget", "missing-budget", "missing", "kind", "role", "unit", "port", "tamper", "ambiguous", "unused"])
     func preparesSourceBoundFullMask(scenario: String) async throws {

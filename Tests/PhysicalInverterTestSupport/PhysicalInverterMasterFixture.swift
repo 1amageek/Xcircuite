@@ -5,13 +5,51 @@ import LayoutCore
 import LayoutIO
 import LayoutTech
 
-/// Candidate-before sample-process inputs shared by the physical feedback fixture.
+/// Generated sample-process baseline inputs shared by the physical feedback fixture.
 package struct PhysicalInverterMasterFixture: Sendable {
     package let technology: LayoutTechDatabase
     package let document: LayoutDocument
     package let ports: [String: LayoutRect]
     package let size: LayoutSize
     package let contentDigests: [String: String]
+
+    package static func exactSourceRectangle(for shape: LayoutShape) throws -> LayoutRect {
+        let rectangle: LayoutRect
+        switch shape.geometry {
+        case .rect(let value):
+            rectangle = value
+        case .polygon(let polygon):
+            var points = polygon.points
+            if points.count > 1, points.first == points.last { points.removeLast() }
+            guard points.count == 4, points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
+                  Set(points).count == 4 else { throw FixtureError.invalidSourceRectangle }
+            var minX = points[0].x, maxX = points[0].x
+            var minY = points[0].y, maxY = points[0].y
+            for point in points.dropFirst() {
+                minX = min(minX, point.x); maxX = max(maxX, point.x)
+                minY = min(minY, point.y); maxY = max(maxY, point.y)
+            }
+            let corners: Set<LayoutPoint> = [
+                .init(x: minX, y: minY), .init(x: maxX, y: minY),
+                .init(x: maxX, y: maxY), .init(x: minX, y: maxY)
+            ]
+            guard Set(points) == corners, points.indices.allSatisfy({ index in
+                let next = points[(index + 1) % points.count]
+                return (points[index].x == next.x) != (points[index].y == next.y)
+            }) else { throw FixtureError.invalidSourceRectangle }
+            rectangle = .init(origin: .init(x: minX, y: minY),
+                size: .init(width: maxX - minX, height: maxY - minY))
+        case .path:
+            throw FixtureError.invalidSourceRectangle
+        }
+        guard rectangle.minX.isFinite, rectangle.minY.isFinite,
+              rectangle.maxX.isFinite, rectangle.maxY.isFinite,
+              rectangle.size.width.isFinite, rectangle.size.height.isFinite,
+              rectangle.size.width > 0, rectangle.size.height > 0 else {
+            throw FixtureError.invalidSourceRectangle
+        }
+        return rectangle
+    }
 
     package static func write(to root: URL) throws -> Self {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -22,7 +60,7 @@ package struct PhysicalInverterMasterFixture: Sendable {
         let connections = [(n, "gate", placedP, "gate"), (n, "drain", placedP, "drain"),
                            (n, "source", n, "bulk"), (placedP, "source", placedP, "bulk")]
         let routes = try connections.flatMap { a, ap, b, bp in
-            bridge(try pin(ap, a).position, try pin(bp, b).position)
+            try bridge(try pin(ap, a).position, try pin(bp, b).position, tech: tech)
         }
         let body = LayoutCell(name: "INV", shapes: n.shapes + placedP.shapes + routes,
                               vias: n.vias + placedP.vias, labels: n.labels + placedP.labels)
@@ -116,14 +154,55 @@ package struct PhysicalInverterMasterFixture: Sendable {
         return result
     }
 
-    private static func bridge(_ a: LayoutPoint, _ b: LayoutPoint) -> [LayoutShape] {
+    private static func bridge(_ a: LayoutPoint, _ b: LayoutPoint, tech: LayoutTechDatabase) throws -> [LayoutShape] {
+        let layer = LayoutLayerID(name: "M1", purpose: "drawing")
+        guard let rules = tech.ruleSet(for: layer) else { throw FixtureError.missingBridgeRule }
+        guard rules.minWidth.isFinite, rules.minWidth > 0, tech.grid.isFinite, tech.grid > 0 else {
+            throw FixtureError.invalidBridgeRule
+        }
+        let scale = tech.units.scale
+        let gridDBU = try scale.databaseUnits(forMicrometers: tech.grid)
+        let restoredGrid = scale.micrometers(forDatabaseUnits: gridDBU)
+        guard gridDBU > 0, abs(restoredGrid - tech.grid) <= max(restoredGrid.ulp, tech.grid.ulp) * 4 else {
+            throw FixtureError.invalidBridgeRule
+        }
+        let minimumDBU = try scale.databaseUnits(forMicrometers: rules.minWidth, rounding: .up)
+        let (widthQuantum, quantumOverflow) = gridDBU.multipliedReportingOverflow(by: 2)
+        guard !quantumOverflow, minimumDBU > 0 else { throw FixtureError.invalidBridgeRule }
+        let gridCount = minimumDBU / widthQuantum + (minimumDBU % widthQuantum == 0 ? 0 : 1)
+        let (halfWidthDBU, widthOverflow) = gridCount.multipliedReportingOverflow(by: gridDBU)
+        let (widthDBU, doubledWidthOverflow) = halfWidthDBU.multipliedReportingOverflow(by: 2)
+        guard !widthOverflow, !doubledWidthOverflow, Int32(exactly: widthDBU) != nil else {
+            throw FixtureError.invalidBridgeRule
+        }
+        let halfWidth = scale.micrometers(forDatabaseUnits: halfWidthDBU)
+        let width = scale.micrometers(forDatabaseUnits: widthDBU)
+        guard width >= rules.minWidth else { throw FixtureError.invalidBridgeRule }
+        func admit(_ value: Double) throws {
+            let coordinate = try scale.databaseUnits(forMicrometers: value)
+            let restored = scale.micrometers(forDatabaseUnits: coordinate)
+            guard Int32(exactly: coordinate) != nil, coordinate.isMultiple(of: gridDBU),
+                  abs(restored - value) <= max(restored.ulp, value.ulp) * 4 else {
+                throw FixtureError.invalidBridgeCoordinate
+            }
+        }
+        for point in [a, b] {
+            try admit(point.x)
+            try admit(point.y)
+        }
         let corner = LayoutPoint(x: a.x, y: b.y)
-        return [(a, corner), (corner, b)].map { a, b in
-            LayoutShape(layer: .init(name: "M1", purpose: "drawing"), geometry: .rect(.init(
-                origin: .init(x: min(a.x, b.x) - 0.1, y: min(a.y, b.y) - 0.1),
-                size: .init(width: abs(a.x - b.x) + 0.2, height: abs(a.y - b.y) + 0.2))))
+        return try [(a, corner), (corner, b)].map { a, b in
+            let rectangle = LayoutRect(
+                origin: .init(x: min(a.x, b.x) - halfWidth, y: min(a.y, b.y) - halfWidth),
+                size: .init(width: abs(a.x - b.x) + width, height: abs(a.y - b.y) + width))
+            for value in [rectangle.minX, rectangle.minY, rectangle.maxX, rectangle.maxY] { try admit(value) }
+            return LayoutShape(layer: layer, geometry: .rect(rectangle))
         }
     }
 
-    private enum FixtureError: Error { case missingPin(String), missingTerminalSurface(String), emptyBody }
+    private enum FixtureError: Error {
+        case missingPin(String), missingTerminalSurface(String), emptyBody
+        case missingBridgeRule, invalidBridgeRule, invalidBridgeCoordinate
+        case invalidSourceRectangle
+    }
 }
