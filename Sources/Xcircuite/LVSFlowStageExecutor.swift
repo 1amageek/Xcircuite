@@ -183,7 +183,7 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
             let request = prepared.request
             try await XcircuiteCandidateStageInputConsumer()
                 .recordConsumptionIfRequired(
-                    of: request.executionInputArtifacts,
+                    of: prepared.flowDeclaredInputBindings.map(\.reference),
                     stageID: stage.stageID,
                     context: context
                 )
@@ -209,7 +209,7 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
             try await validateExecutionProvenance(
                 executionResult.provenance,
                 request: request,
-                inputBindings: prepared.inputBindings,
+                inputBindings: prepared.domainOrderedInputBindings,
                 context: context
             )
             try await context.checkCancellation()
@@ -468,8 +468,20 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
             terminalEquivalenceArtifact,
             devicePolicyArtifact,
         ].compactMap { $0 }
-        let inputBindings = try ([schematicArtifact] + optionalArtifacts).map {
-            try $0.lvsArtifactBinding(relativeTo: projectRoot)
+        let slotArtifacts: [(LVSFlowInputSlot, FlowArtifactBinding?)] = [
+            (.layoutNetlist, layoutNetlistArtifact),
+            (.layout, layoutGDSArtifact),
+            (.schematicNetlist, schematicArtifact),
+            (.technology, technologyArtifact),
+            (.extractionProfile, extractionProfileArtifact),
+            (.extractionDeck, extractionDeckArtifact),
+            (.waiver, waiverArtifact),
+            (.modelEquivalence, modelEquivalenceArtifact),
+            (.terminalEquivalence, terminalEquivalenceArtifact),
+            (.devicePolicy, devicePolicyArtifact),
+        ]
+        let inputBindings = try slotArtifacts.compactMap { slot, artifact in
+            try artifact?.lvsArtifactBinding(for: slot, relativeTo: projectRoot)
         }
         let request = LVSRequest(
             layoutNetlistURL: try layoutNetlistArtifact?.localLocator().location.resolvedFileURL(relativeTo: projectRoot),
@@ -492,7 +504,8 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
         )
         return PreparedLVSRequest(
             request: request,
-            inputBindings: [schematicArtifact] + optionalArtifacts
+            domainOrderedInputBindings: slotArtifacts.compactMap { $0.1 },
+            flowDeclaredInputBindings: [schematicArtifact] + optionalArtifacts
         )
     }
 
@@ -549,7 +562,7 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
               provenance.invocation != nil,
               provenance.environment != nil,
               provenance.inputs == request.executionInputArtifacts,
-              inputBindings.map(\.reference) == request.executionInputArtifacts else {
+              inputBindings.map(\.lvsInputPurposeReference) == request.executionInputArtifacts else {
             throw LVSError.backendFailed(
                 "LVS execution provenance does not match the verified request inputs and executable identity."
             )
@@ -777,5 +790,6 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
 
 private struct PreparedLVSRequest: Sendable {
     var request: LVSRequest
-    var inputBindings: [FlowArtifactBinding]
+    var domainOrderedInputBindings: [FlowArtifactBinding]
+    var flowDeclaredInputBindings: [FlowArtifactBinding]
 }

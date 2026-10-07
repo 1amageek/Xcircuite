@@ -232,7 +232,7 @@ struct ReleaseSignoffRawEvidenceValidatorTests {
             topCell: "TOP",
             backendSelection: LVSBackendSelection(backendID: "native"),
             executionInputBindings: [
-                try fixture.input.lvsArtifactBinding(relativeTo: fixture.root)
+                try fixture.input.lvsArtifactBinding(for: .layoutNetlist, relativeTo: fixture.root)
             ]
         )
         let execution = LVSExecutionResult(

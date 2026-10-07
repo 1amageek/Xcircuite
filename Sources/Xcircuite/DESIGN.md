@@ -231,3 +231,18 @@ test runs; each run owns fresh bound devices and a solver. A representative run
 precedes the grid to measure actual time and budget consumption. These CPU-only
 fixtures prove input/model/table correspondence and typed failure behavior, not
 production characterization, PDK qualification, GPU execution or physical accuracy.
+
+### LVS request input identity adaptation
+
+The host LVS adapter owns the translation from flow declaration IDs to the
+LVSEngine request-slot IDs defined by [LVSEngine](../../../LVSEngine/DESIGN.md).
+It preserves each content identity, kind, format, producer and local materialization.
+Flow consumption retains the original exact references and schematic-first order.
+The domain source ledger requires input-role references; the adapter creates an
+explicit input-purpose alias for each domain slot, including upstream output-role
+references, without changing ArtifactID or availability. Domain request bindings and
+provenance use the domain owner's layout-netlist/layout/schematic/optional-input
+order and slot names. Validation checks correspondence across these two orders
+through the explicit slot and input-purpose mapping without relaxing
+content/producer integrity. Actual numeric-candidate and direct LVS flow tests
+must execute the engine with arbitrary flow IDs and reject changed materializations.

@@ -5,7 +5,7 @@ import Foundation
 import LVSEngine
 import Testing
 import ToolQualification
-import Xcircuite
+@testable import Xcircuite
 
 @Suite("Signoff flow stage executors")
 struct SignoffFlowStageExecutorTests {
@@ -745,6 +745,136 @@ struct SignoffFlowStageExecutorTests {
         #expect(observations.missingChannelIDs.contains("lvs-device-policy-present"))
         #expect(observations.uncalibratedChannelIDs == ["lvs-qualified-calibration"])
         #expect(evaluation.feedbackSignals.first?.routingLevel == .localSurface)
+    }
+
+    @Test(arguments: [false, true])
+    func nativeLVSExecutorPreservesSlotMaterializationsAndRejectsChanges(
+        changeInputAfterExecution: Bool
+    ) async throws {
+        let root = try makeTemporaryRoot("lvs-slot-materializations")
+        defer { removeTemporaryRoot(root) }
+        let services = try await makeFlowServices(root: root)
+        let encoder = JSONEncoder()
+        let files: [(String, String, ArtifactKind, ArtifactFormat)] = [
+            ("layout.spice", matchingNetlist(), .netlist, .spice),
+            ("layout.gds", "retained layout materialization", .layout, .gdsii),
+            ("schematic.spice", matchingNetlist(), .netlist, .spice),
+            ("technology.json", "{}", .technology, .json),
+            ("profile.json", "{}", .technology, .json),
+            ("extraction.deck", "retained extraction deck", .ruleDeck, .unknown),
+            ("waivers.json", String(decoding: try encoder.encode(LVSWaiverFile(waivers: [])), as: UTF8.self), .constraint, .json),
+            ("models.json", String(decoding: try encoder.encode(LVSModelEquivalencePolicy(groups: [])), as: UTF8.self), .constraint, .json),
+            ("terminals.json", String(decoding: try encoder.encode(LVSTerminalEquivalencePolicy(rules: [])), as: UTF8.self), .constraint, .json),
+            ("devices.json", String(decoding: try encoder.encode(NetgenLVSDevicePolicySeed(
+                generatedAt: "2026-10-07T00:00:00Z",
+                sourcePath: "fixture.deck",
+                devices: [],
+                policyRules: [NetgenLVSPolicyRule(
+                    kind: "permute",
+                    arguments: ["default"],
+                    sourceLineNumber: 1,
+                    sourceLine: "permute default"
+                )]
+            )), as: UTF8.self), .constraint, .json),
+        ]
+        let bindings = try files.enumerated().map { index, file in
+            let url = try writeText(file.1, name: file.0, root: root)
+            return try StageArtifactReferenceBuilder().reference(
+                for: url,
+                projectRoot: root,
+                artifactID: "arbitrary-flow-input-\(index)",
+                role: .output,
+                kind: file.2,
+                format: file.3,
+                producer: ProducerIdentity(kind: .engine, identifier: "fixture-producer-\(index)", version: "1")
+            )
+        }
+        // Equal content identities must retain each slot's distinct availability and producer.
+        #expect(bindings[0].reference == bindings[2].reference)
+        #expect(bindings[0].availability != bindings[2].availability)
+        #expect(bindings[0].producer != bindings[2].producer)
+
+        let result = try await services.orchestrator.run(
+            request: FlowOperationRequest(
+                workspaceID: services.workspaceID,
+                runID: "run-lvs-slots",
+                intent: "Verify LVS input materializations",
+                stages: [FlowStageDefinition(stageID: "signoff.lvs", displayName: "LVS")]
+            ),
+            toolRegistry: ToolRegistry(),
+            healthResults: [:],
+            executors: [LVSFlowStageExecutor(
+                stageID: "signoff.lvs",
+                toolID: "native-lvs",
+                layoutNetlistInput: .artifact(bindings[0]),
+                layoutGDSInput: .artifact(bindings[1]),
+                layoutFormat: .gds,
+                schematicNetlistInput: .artifact(bindings[2]),
+                topCell: "TOP",
+                technologyInput: .artifact(bindings[3]),
+                extractionProfileInput: .artifact(bindings[4]),
+                extractionDeckInput: .artifact(bindings[5]),
+                waiverInput: .artifact(bindings[6]),
+                modelEquivalenceInput: .artifact(bindings[7]),
+                terminalEquivalenceInput: .artifact(bindings[8]),
+                devicePolicyInput: .artifact(bindings[9]),
+                backendSelection: LVSBackendSelection(backendID: "native"),
+                engine: InputChangingNativeLVSEngine(
+                    changeInputAfterExecution: changeInputAfterExecution
+                )
+            )]
+        )
+        let stage = try #require(result.stages.first)
+        if changeInputAfterExecution {
+            #expect(result.status == .failed)
+            #expect(stage.diagnostics.contains {
+                $0.code == "LVS_EXECUTION_ERROR"
+                    && $0.message.contains("arbitrary-flow-input-2 changed during execution")
+            })
+            return
+        }
+
+        #expect(result.status == .succeeded, "\(stage.diagnostics.map { "\($0.code): \($0.message)" })")
+        #expect(stage.gates.contains { $0.gateID == "lvs" && $0.status == .passed })
+        #expect(stage.gates.contains { $0.gateID == "lvs-artifacts" && $0.status == .passed })
+        let requestArtifact = try #require(stage.artifacts.first { $0.artifactID == "lvs-request" })
+        let request = try await services.store.readJSON(LVSRequest.self, from: requestArtifact)
+        #expect(request.executionInputBindings.map(\.logicalID) == [
+            "layout-netlist", "layout", "schematic-netlist", "technology", "extraction-profile",
+            "extraction-deck", "waiver", "model-equivalence", "terminal-equivalence", "device-policy",
+        ])
+        #expect(bindings.allSatisfy { $0.role == .output })
+        #expect(request.executionInputBindings.map(\.producer) == bindings.map(\.producer))
+        for (domainBinding, flowBinding) in zip(request.executionInputBindings, bindings) {
+            #expect(domainBinding.reference.descriptor.role == .input)
+            #expect(domainBinding.reference.id == flowBinding.reference.id)
+            #expect(domainBinding.reference.descriptor.kind == flowBinding.kind)
+            #expect(domainBinding.reference.descriptor.format == flowBinding.format)
+            let fileURL = try flowBinding.localLocator().location.resolvedFileURL(relativeTo: root)
+            #expect(domainBinding.matchesLocalFileURL(fileURL))
+            #expect(domainBinding.verifyLocalContent())
+        }
+        let executionArtifact = try #require(stage.artifacts.first { $0.artifactID == "lvs-execution-result" })
+        let execution = try await services.store.readJSON(LVSExecutionResult.self, from: executionArtifact)
+        #expect(execution.provenance.inputs == request.executionInputArtifacts)
+        #expect(execution.result.verdict == .match)
+    }
+
+    @Test func lvsInputPurposeAliasRejectsMissingOutputProducer() throws {
+        let root = try makeTemporaryRoot("lvs-output-producer")
+        defer { removeTemporaryRoot(root) }
+        let url = try writeNetlist(matchingNetlist(), name: "schematic.spice", root: root)
+        let output = try StageArtifactReferenceBuilder().reference(
+            for: url,
+            projectRoot: root,
+            artifactID: "unattested-stage-output",
+            role: .output,
+            kind: .netlist,
+            format: .spice
+        )
+        #expect(throws: LVSArtifactBindingError.producerMissing("schematic-netlist")) {
+            _ = try output.lvsArtifactBinding(for: .schematicNetlist, relativeTo: root)
+        }
     }
 
     @Test func lvsExecutorPersistsDevicePolicyReportForFlowReview() async throws {
@@ -1506,15 +1636,7 @@ struct SignoffFlowStageExecutorTests {
             let reportURL = workingDirectory.appending(path: "drc-report.json")
             let manifestURL = workingDirectory.appending(path: "drc-artifact-manifest.json")
             let logURL = workingDirectory.appending(path: "drc.log")
-            try "report".write(to: reportURL, atomically: true, encoding: .utf8)
-            try "log".write(to: logURL, atomically: true, encoding: .utf8)
-            try writeManifest(
-                reportURL: reportURL,
-                manifestURL: manifestURL,
-                logURL: logURL,
-                extraOutputs: []
-            )
-            return try DRCExecutionResult.inProcess(
+            let execution = try DRCExecutionResult.inProcess(
                 request: request,
                 result: DRCResult(
                     backendID: "native-gds",
@@ -1526,6 +1648,15 @@ struct SignoffFlowStageExecutorTests {
                 reportURL: reportURL,
                 artifactManifestURL: manifestURL
             )
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
+            try "log".write(to: logURL, atomically: true, encoding: .utf8)
+            try writeManifest(
+                reportURL: reportURL,
+                manifestURL: manifestURL,
+                logURL: logURL,
+                extraOutputs: []
+            )
+            return execution
         }
 
         private func writeManifest(
@@ -1653,7 +1784,19 @@ struct SignoffFlowStageExecutorTests {
             let manifestURL = workingDirectory.appending(path: "drc-artifact-manifest.json")
             let logURL = workingDirectory.appending(path: "drc.log")
             let extraURL = workingDirectory.appending(path: "extra-report.json")
-            try "report".write(to: reportURL, atomically: true, encoding: .utf8)
+            let execution = try DRCExecutionResult.inProcess(
+                request: request,
+                result: DRCResult(
+                    backendID: "native-gds",
+                    toolName: "UnindexedManifestOutputDRCStub",
+                    success: true,
+                    completed: true,
+                    logPath: logURL.path(percentEncoded: false)
+                ),
+                reportURL: reportURL,
+                artifactManifestURL: manifestURL
+            )
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
             try "log".write(to: logURL, atomically: true, encoding: .utf8)
             try "extra".write(to: extraURL, atomically: true, encoding: .utf8)
             let manifest = DRCArtifactManifest(
@@ -1700,11 +1843,23 @@ struct SignoffFlowStageExecutorTests {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let data = try encoder.encode(manifest)
             try data.write(to: manifestURL, options: .atomic)
-            return try DRCExecutionResult.inProcess(
+            return execution
+        }
+    }
+
+    private struct DuplicateArtifactPathDRCStubEngine: DRCEngine.DRCExecuting {
+        func run(_ request: DRCRequest) async throws -> DRCExecutionResult {
+            let workingDirectory = try #require(request.workingDirectory)
+            // Summary persistence replaces this report, producing conflicting content IDs at one availability.
+            let reportURL = workingDirectory.appending(path: "drc-summary.json")
+            let manifestURL = workingDirectory.appending(path: "drc-artifact-manifest.json")
+            let logURL = workingDirectory.appending(path: "drc.log")
+            try "log".write(to: logURL, atomically: true, encoding: .utf8)
+            let execution = try DRCExecutionResult.inProcess(
                 request: request,
                 result: DRCResult(
                     backendID: "native-gds",
-                    toolName: "UnindexedManifestOutputDRCStub",
+                    toolName: "DuplicateArtifactPathDRCStub",
                     success: true,
                     completed: true,
                     logPath: logURL.path(percentEncoded: false)
@@ -1712,15 +1867,7 @@ struct SignoffFlowStageExecutorTests {
                 reportURL: reportURL,
                 artifactManifestURL: manifestURL
             )
-        }
-    }
-
-    private struct DuplicateArtifactPathDRCStubEngine: DRCEngine.DRCExecuting {
-        func run(_ request: DRCRequest) async throws -> DRCExecutionResult {
-            let workingDirectory = try #require(request.workingDirectory)
-            let manifestURL = workingDirectory.appending(path: "drc-artifact-manifest.json")
-            let logURL = workingDirectory.appending(path: "drc.log")
-            try "log".write(to: logURL, atomically: true, encoding: .utf8)
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
             let manifest = DRCArtifactManifest(
                 generatedAt: "2026-06-19T00:00:00Z",
                 backendID: "native-gds",
@@ -1751,18 +1898,7 @@ struct SignoffFlowStageExecutorTests {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let data = try encoder.encode(manifest)
             try data.write(to: manifestURL, options: .atomic)
-            return try DRCExecutionResult.inProcess(
-                request: request,
-                result: DRCResult(
-                    backendID: "native-gds",
-                    toolName: "DuplicateArtifactPathDRCStub",
-                    success: true,
-                    completed: true,
-                    logPath: logURL.path(percentEncoded: false)
-                ),
-                reportURL: manifestURL,
-                artifactManifestURL: manifestURL
-            )
+            return execution
         }
     }
 
@@ -1774,14 +1910,7 @@ struct SignoffFlowStageExecutorTests {
             let reportURL = workingDirectory.appending(path: "drc-report.json")
             let manifestURL = workingDirectory.appending(path: "drc-artifact-manifest.json")
             let logURL = workingDirectory.appending(path: "drc.log")
-            try "report".write(to: reportURL, atomically: true, encoding: .utf8)
-            try "external-manifest".write(to: externalManifestURL, atomically: true, encoding: .utf8)
-            try FileManager.default.createSymbolicLink(
-                at: manifestURL,
-                withDestinationURL: externalManifestURL
-            )
-            try "log".write(to: logURL, atomically: true, encoding: .utf8)
-            return try DRCExecutionResult.inProcess(
+            let execution = try DRCExecutionResult.inProcess(
                 request: request,
                 result: DRCResult(
                     backendID: "native-gds",
@@ -1793,6 +1922,14 @@ struct SignoffFlowStageExecutorTests {
                 reportURL: reportURL,
                 artifactManifestURL: manifestURL
             )
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
+            try "external-manifest".write(to: externalManifestURL, atomically: true, encoding: .utf8)
+            try FileManager.default.createSymbolicLink(
+                at: manifestURL,
+                withDestinationURL: externalManifestURL
+            )
+            try "log".write(to: logURL, atomically: true, encoding: .utf8)
+            return execution
         }
     }
 
@@ -1803,10 +1940,7 @@ struct SignoffFlowStageExecutorTests {
             let workingDirectory = try #require(request.workingDirectory)
             let reportURL = workingDirectory.appending(path: "drc-report.json")
             let logURL = workingDirectory.appending(path: "drc.log")
-            try "report".write(to: reportURL, atomically: true, encoding: .utf8)
-            try "log".write(to: logURL, atomically: true, encoding: .utf8)
-            try "{}".write(to: externalManifestURL, atomically: true, encoding: .utf8)
-            return try DRCExecutionResult.inProcess(
+            let execution = try DRCExecutionResult.inProcess(
                 request: request,
                 result: DRCResult(
                     backendID: "native-gds",
@@ -1818,6 +1952,24 @@ struct SignoffFlowStageExecutorTests {
                 reportURL: reportURL,
                 artifactManifestURL: externalManifestURL
             )
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
+            try "log".write(to: logURL, atomically: true, encoding: .utf8)
+            try "{}".write(to: externalManifestURL, atomically: true, encoding: .utf8)
+            return execution
+        }
+    }
+
+    private struct InputChangingNativeLVSEngine: LVSEngine.LVSExecuting {
+        let changeInputAfterExecution: Bool
+
+        func run(_ request: LVSRequest) async throws -> LVSExecutionResult {
+            let result = try await DefaultLVSEngine(backend: nil, layoutNetlistExtractor: nil).run(request)
+            if changeInputAfterExecution {
+                var bytes = try Data(contentsOf: request.schematicNetlistURL)
+                bytes[0] = bytes[0] == 46 ? 42 : 46
+                try bytes.write(to: request.schematicNetlistURL, options: .atomic)
+            }
+            return result
         }
     }
 
@@ -1865,7 +2017,21 @@ struct SignoffFlowStageExecutorTests {
             let manifestURL = workingDirectory.appending(path: "lvs-artifact-manifest.json")
             let logURL = workingDirectory.appending(path: "lvs.log")
             let correspondenceURL = workingDirectory.appending(path: "lvs-correspondence.json")
-            try "report".write(to: reportURL, atomically: true, encoding: .utf8)
+            let execution = try LVSExecutionResult.inProcess(
+                request: request,
+                result: LVSResult(
+                    backendID: "native-gds",
+                    toolName: "StandardLVSStub",
+                    executionStatus: .completed,
+                    verdict: .match,
+                    readiness: .ready,
+                    logPath: logURL.path(percentEncoded: false)
+                ),
+                reportURL: reportURL,
+                artifactManifestURL: manifestURL,
+                correspondenceURL: correspondenceURL
+            )
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
             try "log".write(to: logURL, atomically: true, encoding: .utf8)
             let correspondenceJSON = """
             {
@@ -1926,20 +2092,7 @@ struct SignoffFlowStageExecutorTests {
             )
             let data = try encoder.encode(manifest)
             try data.write(to: manifestURL, options: .atomic)
-            return try LVSExecutionResult.inProcess(
-                request: request,
-                result: LVSResult(
-                    backendID: "native-gds",
-                    toolName: "StandardLVSStub",
-                    executionStatus: .completed,
-                    verdict: .match,
-                    readiness: .ready,
-                    logPath: logURL.path(percentEncoded: false)
-                ),
-                reportURL: reportURL,
-                artifactManifestURL: manifestURL,
-                correspondenceURL: correspondenceURL
-            )
+            return execution
         }
     }
 
@@ -1952,7 +2105,22 @@ struct SignoffFlowStageExecutorTests {
             let manifestURL = workingDirectory.appending(path: "lvs-artifact-manifest.json")
             let logURL = workingDirectory.appending(path: "lvs.log")
             let correspondenceURL = workingDirectory.appending(path: "lvs-correspondence.json")
-            try "report".write(to: reportURL, atomically: true, encoding: .utf8)
+            let execution = try LVSExecutionResult.inProcess(
+                request: request,
+                result: LVSResult(
+                    backendID: "native",
+                    toolName: "DevicePolicyReportLVSStub",
+                    executionStatus: .completed,
+                    verdict: .match,
+                    readiness: .ready,
+                    logPath: logURL.path(percentEncoded: false)
+                ),
+                devicePolicyReport: devicePolicyReport,
+                reportURL: reportURL,
+                artifactManifestURL: manifestURL,
+                correspondenceURL: correspondenceURL
+            )
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
             try "log".write(to: logURL, atomically: true, encoding: .utf8)
             let correspondenceJSON = """
             {
@@ -2014,21 +2182,7 @@ struct SignoffFlowStageExecutorTests {
             )
             let data = try encoder.encode(manifest)
             try data.write(to: manifestURL, options: .atomic)
-            return try LVSExecutionResult.inProcess(
-                request: request,
-                result: LVSResult(
-                    backendID: "native",
-                    toolName: "DevicePolicyReportLVSStub",
-                    executionStatus: .completed,
-                    verdict: .match,
-                    readiness: .ready,
-                    logPath: logURL.path(percentEncoded: false)
-                ),
-                devicePolicyReport: devicePolicyReport,
-                reportURL: reportURL,
-                artifactManifestURL: manifestURL,
-                correspondenceURL: correspondenceURL
-            )
+            return execution
         }
     }
 
@@ -2136,7 +2290,20 @@ struct SignoffFlowStageExecutorTests {
             let manifestURL = workingDirectory.appending(path: "lvs-artifact-manifest.json")
             let logURL = workingDirectory.appending(path: "lvs.log")
             let extraURL = workingDirectory.appending(path: "extra-lvs-report.json")
-            try "report".write(to: reportURL, atomically: true, encoding: .utf8)
+            let execution = try LVSExecutionResult.inProcess(
+                request: request,
+                result: LVSResult(
+                    backendID: "native-gds",
+                    toolName: "UnindexedManifestOutputLVSStub",
+                    executionStatus: .completed,
+                    verdict: .match,
+                    readiness: .ready,
+                    logPath: logURL.path(percentEncoded: false)
+                ),
+                reportURL: reportURL,
+                artifactManifestURL: manifestURL
+            )
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
             try "log".write(to: logURL, atomically: true, encoding: .utf8)
             try "extra".write(to: extraURL, atomically: true, encoding: .utf8)
             let manifest = LVSArtifactManifest(
@@ -2185,11 +2352,23 @@ struct SignoffFlowStageExecutorTests {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let data = try encoder.encode(manifest)
             try data.write(to: manifestURL, options: .atomic)
-            return try LVSExecutionResult.inProcess(
+            return execution
+        }
+    }
+
+    private struct DuplicateArtifactPathLVSStubEngine: LVSEngine.LVSExecuting {
+        func run(_ request: LVSRequest) async throws -> LVSExecutionResult {
+            let workingDirectory = try #require(request.workingDirectory)
+            // Summary persistence replaces this report, producing conflicting content IDs at one availability.
+            let reportURL = workingDirectory.appending(path: "lvs-summary.json")
+            let manifestURL = workingDirectory.appending(path: "lvs-artifact-manifest.json")
+            let logURL = workingDirectory.appending(path: "lvs.log")
+            try "log".write(to: logURL, atomically: true, encoding: .utf8)
+            let execution = try LVSExecutionResult.inProcess(
                 request: request,
                 result: LVSResult(
                     backendID: "native-gds",
-                    toolName: "UnindexedManifestOutputLVSStub",
+                    toolName: "DuplicateArtifactPathLVSStub",
                     executionStatus: .completed,
                     verdict: .match,
                     readiness: .ready,
@@ -2198,15 +2377,7 @@ struct SignoffFlowStageExecutorTests {
                 reportURL: reportURL,
                 artifactManifestURL: manifestURL
             )
-        }
-    }
-
-    private struct DuplicateArtifactPathLVSStubEngine: LVSEngine.LVSExecuting {
-        func run(_ request: LVSRequest) async throws -> LVSExecutionResult {
-            let workingDirectory = try #require(request.workingDirectory)
-            let manifestURL = workingDirectory.appending(path: "lvs-artifact-manifest.json")
-            let logURL = workingDirectory.appending(path: "lvs.log")
-            try "log".write(to: logURL, atomically: true, encoding: .utf8)
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
             let manifest = LVSArtifactManifest(
                 generatedAt: "2026-06-19T00:00:00Z",
                 backendID: "native-gds",
@@ -2239,19 +2410,7 @@ struct SignoffFlowStageExecutorTests {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let data = try encoder.encode(manifest)
             try data.write(to: manifestURL, options: .atomic)
-            return try LVSExecutionResult.inProcess(
-                request: request,
-                result: LVSResult(
-                    backendID: "native-gds",
-                    toolName: "DuplicateArtifactPathLVSStub",
-                    executionStatus: .completed,
-                    verdict: .match,
-                    readiness: .ready,
-                    logPath: logURL.path(percentEncoded: false)
-                ),
-                reportURL: manifestURL,
-                artifactManifestURL: manifestURL
-            )
+            return execution
         }
     }
 
@@ -2263,14 +2422,7 @@ struct SignoffFlowStageExecutorTests {
             let reportURL = workingDirectory.appending(path: "lvs-report.json")
             let manifestURL = workingDirectory.appending(path: "lvs-artifact-manifest.json")
             let logURL = workingDirectory.appending(path: "lvs.log")
-            try "report".write(to: reportURL, atomically: true, encoding: .utf8)
-            try "external-manifest".write(to: externalManifestURL, atomically: true, encoding: .utf8)
-            try FileManager.default.createSymbolicLink(
-                at: manifestURL,
-                withDestinationURL: externalManifestURL
-            )
-            try "log".write(to: logURL, atomically: true, encoding: .utf8)
-            return try LVSExecutionResult.inProcess(
+            let execution = try LVSExecutionResult.inProcess(
                 request: request,
                 result: LVSResult(
                     backendID: "native-gds",
@@ -2283,6 +2435,14 @@ struct SignoffFlowStageExecutorTests {
                 reportURL: reportURL,
                 artifactManifestURL: manifestURL
             )
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
+            try "external-manifest".write(to: externalManifestURL, atomically: true, encoding: .utf8)
+            try FileManager.default.createSymbolicLink(
+                at: manifestURL,
+                withDestinationURL: externalManifestURL
+            )
+            try "log".write(to: logURL, atomically: true, encoding: .utf8)
+            return execution
         }
     }
 
@@ -2293,10 +2453,7 @@ struct SignoffFlowStageExecutorTests {
             let workingDirectory = try #require(request.workingDirectory)
             let reportURL = workingDirectory.appending(path: "lvs-report.json")
             let logURL = workingDirectory.appending(path: "lvs.log")
-            try "report".write(to: reportURL, atomically: true, encoding: .utf8)
-            try "log".write(to: logURL, atomically: true, encoding: .utf8)
-            try "{}".write(to: externalManifestURL, atomically: true, encoding: .utf8)
-            return try LVSExecutionResult.inProcess(
+            let execution = try LVSExecutionResult.inProcess(
                 request: request,
                 result: LVSResult(
                     backendID: "native-gds",
@@ -2309,6 +2466,10 @@ struct SignoffFlowStageExecutorTests {
                 reportURL: reportURL,
                 artifactManifestURL: externalManifestURL
             )
+            try JSONEncoder().encode(execution).write(to: reportURL, options: .atomic)
+            try "log".write(to: logURL, atomically: true, encoding: .utf8)
+            try "{}".write(to: externalManifestURL, atomically: true, encoding: .utf8)
+            return execution
         }
     }
 }
