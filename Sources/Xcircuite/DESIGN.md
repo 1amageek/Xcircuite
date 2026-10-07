@@ -193,3 +193,41 @@ and preparation; these tests prove the host public composition, not foundry
 qualification. Changes to those factories require rechecking all host bind paths.
 
 [Managed database providers](../XcircuiteDatabaseProviders/DESIGN.md) own participating local backing leases and qualified container transfer; this module consumes that public contract.
+
+### Sample-process inverter characterization proof
+
+`PhysicalInverterCharacterizationFixture` in the test target owns a nominal,
+nonproduction characterization of the unchanged `PhysicalInverterMasterFixture`
+four-port INV and its W=2 um/L=0.18 um transistors. The explicit Level1 analytical
+coefficients come from CoreSpice's C16 CMOS transient fixture; they do not represent
+a foundry model. CoreSpice owns the model equations, preparation, transient work
+budget and measurement interpolation: see [CoreSpiceAnalysis](../../../CoreSpice/Sources/CoreSpiceAnalysis/DESIGN.md).
+
+```text
+captured original master + explicit model + finite grid/policy
+    -> fresh compiled/bound circuit per single-edge run
+    -> bounded transient -> directed crossings -> retained waveform/measurements
+    -> all eight complete runs -> same INV Liberty + completed manifest
+```
+
+The fixture admits two input slews, two loads and both edge polarities. Input and
+output 50% crossings are measured independently through the public `when` API;
+their signed difference is retained without clamping. Input and output transition
+axes use actual 20%-80% measurements. Every table value maps to a completed run.
+The public characterized-library gate also admits the retained tables and evaluates
+both polarities at an interior operating point; negative measured delays remain
+signed evidence and cannot be presented as usable propagation data when that gate rejects them.
+All source decks, model/master bytes, policies, actual work statistics, waveforms,
+measurements and Liberty bytes have retained digests. The caller supplies the
+consumed CoreSpice source revision (`LSI_CHARACTERIZATION_CORESPICE_REVISION` for
+the tests); the build/source-cohort proof owns its correspondence to compiled code.
+Availability paths do not enter the semantic identity.
+
+Finite source, artifact and per-run work ceilings belong to this fixture and are
+checked before publication. The entire result directory is staged then renamed
+only after all runs, integrity checks and cancellation checks succeed. Failure or
+cancellation never publishes a completed Liberty. Unique temporary roots isolate
+test runs; each run owns fresh bound devices and a solver. A representative run
+precedes the grid to measure actual time and budget consumption. These CPU-only
+fixtures prove input/model/table correspondence and typed failure behavior, not
+production characterization, PDK qualification, GPU execution or physical accuracy.
