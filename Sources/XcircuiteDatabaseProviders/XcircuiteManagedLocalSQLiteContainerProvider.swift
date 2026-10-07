@@ -4,7 +4,7 @@ import DesignDatabaseRuntime
 import Foundation
 
 public struct XcircuiteManagedLocalSQLiteContainerProvider:
-    DesignDatabaseRuntimeContainerProviding
+    DesignDatabaseRuntimeOwnedContainerProviding
 {
     public let rootDirectory: URL
 
@@ -35,24 +35,39 @@ public struct XcircuiteManagedLocalSQLiteContainerProvider:
         for locator: DesignDatabaseLocator,
         registration: DesignDatabaseRuntimeRegistrationBundle
     ) async throws(DesignDatabaseRuntimeError) -> DBContainer {
+        throw .containerProviderFailed(reason: XcircuiteManagedLocalSQLiteProviderError.ownedContainerRequired.localizedDescription)
+    }
+
+    public func openOwnedContainer(for locator: DesignDatabaseLocator, registration: DesignDatabaseRuntimeRegistrationBundle)
+        async throws(DesignDatabaseRuntimeError) -> any DesignDatabaseRuntimeOwnedContainer {
+        try await openOwnedContainer(for: locator, registration: registration, mode: .shared)
+    }
+
+    func openOwnedContainer(for locator: DesignDatabaseLocator, registration: DesignDatabaseRuntimeRegistrationBundle,
+                            mode: XcircuiteManagedLocalSQLiteBackingLease.Mode)
+        async throws(DesignDatabaseRuntimeError) -> any DesignDatabaseRuntimeOwnedContainer {
+        let lease: XcircuiteManagedLocalSQLiteBackingLease
         do {
-            let databaseURL = try databaseURL(for: locator)
-            try FileManager.default.createDirectory(
-                at: databaseURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            return try await DBContainer.sqlite(
-                for: registration.schema,
-                path: databaseURL.path(percentEncoded: false),
-                monotonicClock: monotonicClock,
-                wallClock: wallClock,
-                runtimeConfiguration: registration.runtimeConfiguration,
-                security: security
-            )
-        } catch let error as DesignDatabaseRuntimeError {
-            throw error
+            lease = try XcircuiteManagedLocalSQLiteBackingLease(rootDirectory: rootDirectory, locator: locator,
+                databaseURL: databaseURL(for: locator), mode: mode)
+        } catch { throw .containerProviderFailed(reason: String(describing: error)) }
+        var opened: DBContainer?
+        do {
+            try await lease.validateBacking()
+            let container = try await DBContainer.sqlite(for: registration.schema,
+                path: lease.databaseURL.path(percentEncoded: false), monotonicClock: monotonicClock,
+                wallClock: wallClock, runtimeConfiguration: registration.runtimeConfiguration, security: security)
+            opened = container
+            try await lease.validateBacking(databaseMustExist: true)
+            let owned = XcircuiteManagedLocalSQLiteOwnedContainer(container: container, lease: lease)
+            if mode == .exclusive { return XcircuiteManagedLocalSQLiteExclusiveContainer(owned: owned) }
+            return owned
         } catch {
-            throw .containerProviderFailed(reason: String(describing: error))
+            let primary = error
+            if let opened { await opened.shutdown() }
+            do { try await lease.release() }
+            catch { throw .containerProviderFailed(reason: "Container construction failed: \(primary); lease cleanup failed: \(error)") }
+            throw .containerProviderFailed(reason: String(describing: primary))
         }
     }
 

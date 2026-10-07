@@ -191,3 +191,5 @@ checks explicit Level54 OP/DC/Monte Carlo composition, typed missing preparation
 policy, source temperature and actual output noise. CoreSpice owns model equations
 and preparation; these tests prove the host public composition, not foundry
 qualification. Changes to those factories require rechecking all host bind paths.
+
+[Managed database providers](../XcircuiteDatabaseProviders/DESIGN.md) own participating local backing leases and qualified container transfer; this module consumes that public contract.

@@ -678,10 +678,20 @@ struct XcircuiteWorkspaceRuntimeTests {
         )
         #expect(context.dependencyGraph.nodes.count == 4)
         #expect(context.dependencyGraph.edges.count == 3)
-        #expect(
-            context.dependencyGraph.edges.first?.dependencyID.rawValue
-                == "standard-library"
-        )
+        let libraryEdge = try #require(context.dependencyGraph.edges.first {
+            $0.dependencyID == dependencyEntry.dependencyID
+        })
+        #expect(libraryEdge.sourceNodeID == context.dependencyGraph.rootNodeID)
+        #expect(libraryEdge.semanticRole == dependencyEntry.semanticRole)
+        #expect(libraryEdge.interfaceDigest == dependencyEntry.interfaceDigest)
+        let libraryNode = try #require(context.dependencyGraph.nodes.first {
+            $0.nodeID == libraryEdge.targetNodeID
+        })
+        guard case .databaseRevision(let exactLibrary, _, _) = libraryNode.target else {
+            Issue.record("The library dependency must resolve to its exact database revision")
+            return
+        }
+        #expect(exactLibrary == libraryRevision)
         #expect(context.dependencyGraph.dependencyRootDigest == dependencyRoot)
         #expect(context.dependencyGraph.semanticGraphDigest == semanticGraphDigest)
         #expect(context.resolutionEvidence.artifacts.count == 2)

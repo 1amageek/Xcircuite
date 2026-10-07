@@ -75,7 +75,8 @@ let package = Package(
                 .product(name: "DesignDatabaseCore", package: "DesignDatabase"),
                 .product(name: "DesignDatabaseRuntime", package: "DesignDatabase"),
                 .product(name: "Database", package: "database-framework"),
-            ]
+            ],
+            exclude: ["DESIGN.md"]
         ),
         .target(
             name: "Xcircuite",

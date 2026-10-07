@@ -227,20 +227,11 @@ struct XcircuiteFlowCLIProcessDatabaseServiceTests {
     }
 
     private func processServiceExecutableURL() -> URL? {
-        let packageRoot = URL(filePath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let candidates = [
-            packageRoot.appending(
-                path: ".build/out/Products/Debug/xcircuite-flow"
-            ),
-            packageRoot.appending(
-                path: ".build/arm64-apple-macosx/debug/xcircuite-flow"
-            ),
-        ]
-        return candidates.first {
-            FileManager.default.isExecutableFile(atPath: $0.path)
-        }
+        // Locate the executable beside this loaded test product, independently of resource nesting.
+        let executable = Bundle(for: ProcessServiceTestBundleLocator.self).bundleURL
+            .deletingLastPathComponent().appendingPathComponent("xcircuite-flow")
+        return FileManager.default.isExecutableFile(atPath: executable.path) ? executable : nil
     }
 }
+
+private final class ProcessServiceTestBundleLocator: NSObject {}

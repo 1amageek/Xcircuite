@@ -6,6 +6,7 @@ Parent: [LSI](../DESIGN.md). This Swift package owns the `.xcircuite` host runti
 input resolution, run ledger and domain composition. Its detailed host relationships
 are recorded in [platform architecture](../docs/platform-architecture.md).
 Module: [Xcircuite](Sources/Xcircuite/DESIGN.md).
+Module: [Database providers](Sources/XcircuiteDatabaseProviders/DESIGN.md).
 
 ## Responsibilities and Boundaries
 
