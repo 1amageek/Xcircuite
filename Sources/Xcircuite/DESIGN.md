@@ -40,6 +40,24 @@ Runtime spec -> validated domain stage adapter -> exact artifact resolver
 
 ## Contracts and Invariants
 
+Native timing release intake distinguishes ordinary analytical completion from
+production scope. [TimingEngine cap-load reduction](../../../TimingEngine/Sources/TimingCore/ParasiticReduction/DESIGN.md)
+and its native STA/SI contracts own the approximation and retained loss evidence.
+Explicit non-distributed reduction evidence does not satisfy the distributed
+analysis required by production timing/crosstalk release axes, regardless of
+producer. Results from `timing.sta` and `timing.signal-integrity` remain
+outside that scope even when the reduction evidence is omitted.
+The release assembler emits blocked evidence with an explicit scope reason,
+including when the retained loss inventory is empty or reduction evidence is
+omitted. Scope admission precedes execution-status evaluation: failed numerical
+results cannot turn scope insufficiency into a waivable finding.
+Missing qualification scope is not a numerical finding and cannot use
+the failed-evidence waiver path. Policy ID and algorithm version remain separate
+identities. Ordinary Flow completion and violation gates, and existing external
+producer admission with no reduction evidence, retain their contracts. The host does not implement an RC
+solver or infer qualification from a warning. Behavioral proof belongs to
+[ReleaseTimingScopeAdmissionTests](../../Tests/ReleaseTimingScopeAdmissionTests/DESIGN.md).
+
 Domain source identities survive host artifact rebinding. Component-owned
 admission applies both to runtime-spec validation and direct execution. Domain
 semantic failures remain explicit blocked results and cannot pass a flow gate.

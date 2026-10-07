@@ -272,6 +272,25 @@ let package = Package(
             exclude: ["DESIGN.md"]
         ),
         .testTarget(
+            name: "ReleaseTimingScopeAdmissionTests",
+            dependencies: [
+                "Xcircuite",
+                .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),
+                .product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"),
+                .product(name: "CircuiteFoundationFoundation", package: "CircuiteFoundation"),
+                .product(name: "DesignFlowKernel", package: "DesignFlowKernel"),
+                .product(name: "TimingCore", package: "TimingEngine"),
+                .product(name: "STAEngine", package: "TimingEngine"),
+                .product(name: "SignalIntegrityEngine", package: "TimingEngine"),
+                .product(name: "ToolQualification", package: "ToolQualification"),
+                .product(name: "ReleaseCore", package: "ReleaseEngine"),
+                .product(name: "SignoffEngine", package: "ReleaseEngine"),
+                .product(name: "PDKCore", package: "PDKKit"),
+                .product(name: "LogicIR", package: "LogicDesign"),
+            ],
+            exclude: ["DESIGN.md"]
+        ),
+        .testTarget(
             name: "XcircuiteDatabaseProvidersTests",
             dependencies: [
                 "XcircuiteDatabaseProviders",

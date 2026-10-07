@@ -531,6 +531,8 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             return EvaluatedEvidence(
                 evaluation: timingEvaluation(
                     result.status,
+                    producer: provenance.producer,
+                    reduction: result.payload.parasiticReduction,
                     passed: coverageComplete && result.payload.violations.isEmpty,
                     failureReason: "Static timing did not close every requested mode and corner without violations."
                 ),
@@ -560,6 +562,8 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             return EvaluatedEvidence(
                 evaluation: timingEvaluation(
                     result.status,
+                    producer: provenance.producer,
+                    reduction: result.payload.parasiticReduction,
                     passed: modesCovered
                         && result.payload.provenance.isCompleteForSignalIntegrity
                         && result.payload.violationCount == 0
@@ -987,9 +991,22 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
 
     private func timingEvaluation(
         _ status: TimingExecutionStatus,
+        producer: ProducerIdentity,
+        reduction: TimingParasiticReductionEvidence?,
         passed: Bool,
         failureReason: String
     ) -> Evaluation {
+        if reduction?.isDistributedSignoffEvidence == false
+            || producer.identifier == "timing.sta"
+            || producer.identifier == "timing.signal-integrity" {
+            let scope = reduction.map {
+                "Policy \($0.policyID) retains \($0.collapsedIntraNetCapacitances.count) same-net capacitance operators."
+            } ?? "Parasitic reduction evidence was omitted."
+            return Evaluation(
+                disposition: .blocked,
+                reason: "Cap-load analysis does not satisfy the distributed analysis scope required for production timing signoff. \(scope)"
+            )
+        }
         switch status {
         case .completed:
             return passed
