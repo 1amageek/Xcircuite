@@ -39,7 +39,7 @@ let package = Package(
         .package(url: "https://github.com/1amageek/LayoutDesignDatabaseIntegration.git", revision: "e50d2ac5cc5a667f675dad11a98caab251a234f6"),
         .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "cdd9f63ccded9e55e112be4a693ffb4517a27fd8"),
         .package(url: "https://github.com/1amageek/ParasiticDesignDatabaseIntegration.git", revision: "fd5edd5cdbd233f04bb92cf46eaedfe377990d12"),
-        .package(url: "https://github.com/1amageek/TimingDesignDatabaseIntegration.git", revision: "777d369131dfbe9d402e8ed8cc9361085b0c1b4b"),
+        .package(url: "https://github.com/1amageek/TimingDesignDatabaseIntegration.git", revision: "e0ad09467e73f4e7560269af3a86cc933daf22b2"),
         .package(url: "https://github.com/1amageek/DFTDesignDatabaseIntegration.git", revision: "11393ba0e88beadff4a3cb1380727779485b3939"),
         .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "cf7f3990da0a0f01bb78d860275c7a0d67720193"),
         .package(url: "https://github.com/1amageek/ToolQualification.git", revision: "01742440a723dd7fc2a426242dc26d4b1c97ac5f"),
