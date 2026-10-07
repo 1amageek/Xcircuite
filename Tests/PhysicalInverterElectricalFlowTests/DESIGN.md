@@ -6,7 +6,7 @@ This isolated test target owns the original sample-process INV composition from 
 
 ## Responsibilities and Boundaries
 
-The target assembles public inputs and verifies their actual retained results. The generated master geometry, original SPICE, four ports, and characterization equations remain owned by their shared support targets. A lower generator correction selects a new baseline; the six generated inputs are immutable after their content digests are recorded in each run. Earlier invalid baselines remain separate failure evidence. This target owns one explicit analytical electrical-law definition and its content-addressed calibration artifact. It neither fits that law to Liberty nor alters coefficients when a measured axis refuses an operating point.
+The target assembles public inputs and verifies their actual retained results. The generated master geometry, original SPICE, four ports, and characterization equations remain owned by their shared support targets. A lower generator correction selects a new baseline; the six generated inputs are immutable after their content digests are recorded in each run. Earlier invalid baselines remain separate failure evidence. The [electrical support target](../PhysicalInverterElectricalTestSupport/DESIGN.md) owns the single analytical electrical-law definition; this target owns its content-addressed calibration artifact. It neither fits that law to Liberty nor alters coefficients when a measured axis refuses an operating point.
 
 ## Related Designs
 
@@ -15,6 +15,7 @@ The target assembles public inputs and verifies their actual retained results. T
 | [Package](../../DESIGN.md) | parent | isolated test target | Host composition owner | Package graph and execution belong to the parent |
 | [Master support](../PhysicalInverterTestSupport/DESIGN.md) | depends on | rule-admitted master writer and per-run digests | Single generated full-mask fixture | Consume the current lower generator; preserve generated inputs and SPICE throughout each run |
 | [Characterization support](../PhysicalInverterCharacterizationSupport/DESIGN.md) | depends on | actual bounded characterization and retained integrity | Single measured Liberty owner | Source revision is mandatory; analytical scope remains explicit |
+| [Electrical support](../PhysicalInverterElectricalTestSupport/DESIGN.md) | depends on | single fixed analytical law and technology construction | Shared law owner | Preserve coefficients, encoded meaning and calibration purpose |
 | [PEX native](../../../PEXEngine/Sources/PEXNative/DESIGN.md) | depends on | configuration v2, device-aware capture and calculation | Four-material extraction | Complete conductive/cut inventory and exposed electrode faces are required |
 | [Timing core](../../../TimingEngine/Sources/TimingCore/DESIGN.md) | depends on | SPEF parsing, equipotential reduction and checked characterization | Source operators and finite-grid admission | Same-net C contributes zero only at the explicit lumped boundary |
 | [STA](../../../TimingEngine/Sources/STAEngine/DESIGN.md) | depends on | native STA result and reduction evidence | Actual cap-load propagation | No distributed finite-resistance dynamics are claimed |

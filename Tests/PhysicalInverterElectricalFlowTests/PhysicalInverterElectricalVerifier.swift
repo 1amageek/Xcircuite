@@ -6,6 +6,7 @@ import PEXCore
 import PEXNative
 import PEXParsers
 import PhysicalInverterCharacterizationSupport
+import PhysicalInverterElectricalTestSupport
 import PhysicalInverterTestSupport
 import STAEngine
 import Testing

@@ -260,6 +260,15 @@ let package = Package(
             path: "Tests/PhysicalInverterCharacterizationSupport",
             exclude: ["DESIGN.md"]
         ),
+        .target(
+            name: "PhysicalInverterElectricalTestSupport",
+            dependencies: [
+                .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),
+                .product(name: "PEXCore", package: "PEXEngine"),
+            ],
+            path: "Tests/PhysicalInverterElectricalTestSupport",
+            exclude: ["DESIGN.md"]
+        ),
         .testTarget(
             name: "PhysicalInverterCharacterizationTests",
             dependencies: [
@@ -274,6 +283,7 @@ let package = Package(
         .testTarget(
             name: "PhysicalInverterElectricalFlowTests",
             dependencies: [
+                "PhysicalInverterElectricalTestSupport",
                 "PhysicalInverterTestSupport",
                 "PhysicalInverterCharacterizationSupport",
                 "Xcircuite",

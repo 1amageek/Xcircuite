@@ -8,6 +8,7 @@ import LayoutVerify
 import PEXCore
 import PEXNative
 import PhysicalInverterCharacterizationSupport
+import PhysicalInverterElectricalTestSupport
 import PhysicalInverterTestSupport
 import Testing
 import Xcircuite

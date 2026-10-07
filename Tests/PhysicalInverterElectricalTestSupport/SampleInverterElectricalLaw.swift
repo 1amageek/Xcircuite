@@ -3,12 +3,12 @@ import Foundation
 import PEXCore
 
 /// A fixed, nonproduction law definition; coefficients are not a Liberty fit or foundry data.
-struct SampleInverterElectricalLaw: Encodable, Sendable {
+package struct SampleInverterElectricalLaw: Encodable, Sendable {
     let schema = "sample-inverter-analytical-electrical-law-v1"
     let scope = "nonproduction-analytical-law-definition"
     let law = PEXElectricalModel.Law.analyticalRectilinearV1
     let processName = "sample-process"
-    let cornerID = PEXCornerID("fixture_nominal")
+    package let cornerID = PEXCornerID("fixture_nominal")
     let temperatureKelvin = 300.15
     let voltageVolts = 3.3
     let referenceNodeName = "0"
@@ -28,7 +28,7 @@ struct SampleInverterElectricalLaw: Encodable, Sendable {
     let vias: [PEXViaElectricalModel]
     let couplings: [PEXCouplingElectricalModel]
 
-    init(masterDigests: [String: String]) {
+    package init(masterDigests: [String: String]) {
         self.masterDigests = masterDigests
         let range = PEXDimensionRangeMeters(minimumMeters: 1e-9, maximumMeters: 1e-3)
         conductors = ["ACTIVE", "POLY", "M1", "M2"].enumerated().map { index, name in
@@ -54,7 +54,7 @@ struct SampleInverterElectricalLaw: Encodable, Sendable {
         couplings = pairs
     }
 
-    func technology(calibration: ArtifactID) throws -> TechnologyIR {
+    package func technology(calibration: ArtifactID) throws -> TechnologyIR {
         let model = PEXElectricalModel(law: law, coplanarScreening: nil,
             processName: processName, cornerID: cornerID, temperatureKelvin: temperatureKelvin,
             voltageVolts: voltageVolts, parameters: parameters, referenceNodeName: referenceNodeName,
@@ -69,7 +69,7 @@ struct SampleInverterElectricalLaw: Encodable, Sendable {
         return technology
     }
 
-    var corner: PEXCorner {
+    package var corner: PEXCorner {
         .init(id: cornerID, name: cornerID.value, temperature: 27, voltage: voltageVolts)
     }
 }
