@@ -44,7 +44,7 @@ let package = Package(
         .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "252d5037c08ff7ea4b544914122fdf95c12a639f"),
         .package(url: "https://github.com/1amageek/ToolQualification.git", revision: "01742440a723dd7fc2a426242dc26d4b1c97ac5f"),
         .package(url: "https://github.com/1amageek/DesignFlowKernel.git", revision: "8a1ea1883454e4c3ea8c5f59ebca57db0a1f8369"),
-        .package(url: "https://github.com/1amageek/DRCEngine.git", revision: "f88e83e95be595ee36424f277f2fe8993c57b0bb"),
+        .package(url: "https://github.com/1amageek/DRCEngine.git", revision: "c2f6c5cb12dcd73e40fbdab2dd0efc0ef655b6c6"),
         .package(url: "https://github.com/1amageek/LVSEngine.git", revision: "c4cba7d0e6da73b15bb3f0e216324424cf75a3a6"),
         .package(url: "https://github.com/1amageek/PEXEngine.git", revision: "9df93433e7efae4b66356b2ce0827a124314be00"),
         .package(url: "https://github.com/1amageek/CoreSpice.git", revision: "305d0933018f8a987c73c5186f53740ca315a516"),
