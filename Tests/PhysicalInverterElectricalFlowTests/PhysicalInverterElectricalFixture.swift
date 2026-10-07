@@ -100,14 +100,15 @@ struct PhysicalInverterElectricalFixture: Sendable {
                     begin: try exactCoordinate(vertical ? box.minY : box.minX),
                     end: try exactCoordinate(vertical ? box.maxY : box.maxX))])
         }
-        return try NativePEXConfiguration(version: 2, layoutTechnology: master.technology,
+        return try NativePEXConfiguration(version: 3, layoutTechnology: master.technology,
             layers: ["ACTIVE", "POLY", "CONTACT", "M1", "VIA1", "M2"].map { name in
                 let cut = name == "CONTACT" || name == "VIA1"
                 return .init(layerID: .init(name: name, purpose: cut ? "cut" : "drawing"),
                     electricalName: name, isConductive: !cut)
             }, supplementalPins: pins,
             netBindings: portNames.enumerated().map {
-                .init(occurrenceIndex: 0, netID: nets[$0.offset], netName: .init($0.element))
+                .init(selector: .supplemental(occurrenceIndex: 0, expectedCellName: "INV", netID: nets[$0.offset]),
+                    netName: .init($0.element))
             }, electrodeBindings: electrodes, expectedCoordinateUnits: units,
             maximumCellSpanDatabaseUnits: exactCoordinate(0.2), captureLimits: captureLimits,
             electricalContext: .deviceAwareMOS)

@@ -59,8 +59,13 @@ enum PhysicalInverterElectricalVerifier {
         let scale = snapshot.coordinateUnits.scale
         close(scale.micrometers(forDatabaseUnits: Int64(fixture.configuration.maximumCellSpanDatabaseUnits)), 0.2)
         #expect(fixture.configuration.electrodeBindings.count == 4)
-        for index in fixture.configuration.netBindings.indices {
-            let binding = fixture.configuration.netBindings[index]
+        #expect(fixture.configuration.version == 3 && prepared.netBindings.count == 4)
+        try #require(prepared.netBindings.count == fixture.configuration.netBindings.count)
+        for index in prepared.netBindings.indices {
+            let binding = prepared.netBindings[index]
+            let input = fixture.configuration.netBindings[index]
+            #expect(input.selector == .supplemental(occurrenceIndex: 0, expectedCellName: "INV", netID: binding.netID))
+            #expect(input.netName == binding.netName)
             let pin = try #require(snapshot.pins.first { $0.sourcePinIndex == index })
             #expect(pin.declaredNet == .init(occurrenceIndex: binding.occurrenceIndex, netID: binding.netID))
             #expect(pin.componentIndices.count == 1)
