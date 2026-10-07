@@ -1,6 +1,7 @@
 import DesignFlowKernel
 import ElectricalSignoffCore
 import Foundation
+import CryptoKit
 import LayoutCore
 import LayoutIO
 import LayoutTech
@@ -19,6 +20,10 @@ struct ElectricalStandardLayoutImportTests {
             named: ["layout.def", "technology.lef", "layer-map.json"],
             in: root
         )
+        let originalSources = try Dictionary(uniqueKeysWithValues:
+            ["layout.def", "technology.lef", "layer-map.json"].map {
+                ($0, try Data(contentsOf: root.appending(path: $0)))
+            })
         let runID = "electrical-standard-fixture-run"
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let context = try await makeContext(runID: runID, store: store)
@@ -40,6 +45,24 @@ struct ElectricalStandardLayoutImportTests {
         )
 
         #expect(result.status == .succeeded, "\(result.diagnostics)")
+        #expect(result.artifacts.count == 2)
+        #expect(Set(result.artifacts.map(\.logicalID)) == [
+            "electrical-standard-layout-input-manifest", "electrical-standard-physical-snapshot",
+        ])
+        let writerProducer = try #require(result.artifacts.first?.producer)
+        #expect(writerProducer.kind == .engine)
+        #expect(writerProducer.identifier == executor.toolID)
+        #expect(writerProducer.version == "1.0.0")
+        #expect(writerProducer.build == nil)
+        for output in result.artifacts {
+            #expect(output.role == .output && output.producer == writerProducer)
+            let bytes = try await store.verifiedData(for: output)
+            let persistedBytes = try Data(contentsOf: root.appending(path: output.path))
+            #expect(bytes == persistedBytes)
+            #expect(output.byteCount == UInt64(bytes.count))
+            #expect(output.digest.hexadecimalValue == SHA256.hash(data: bytes)
+                .map { String(format: "%02x", $0) }.joined())
+        }
         let manifestReference = try #require(result.artifacts.first {
             $0.artifactID == "electrical-standard-layout-input-manifest"
         })
@@ -48,7 +71,12 @@ struct ElectricalStandardLayoutImportTests {
             from: try await store.read(from: manifestReference.path)
         )
         try manifest.validate()
+        #expect(manifest.runID == context.runID && manifest.stageID == executor.stageID)
         #expect(manifest.inputArtifacts.count == 3)
+        for input in manifest.inputArtifacts {
+            let originalBytes = try #require(originalSources[input.path])
+            #expect(try await store.verifiedData(for: input) == originalBytes)
+        }
         #expect(manifest.inputArtifacts.contains {
             $0.format == .def && $0.digest.hexadecimalValue.count == 64
         })
@@ -67,6 +95,9 @@ struct ElectricalStandardLayoutImportTests {
         #expect(snapshot.topCell == "top")
         #expect(snapshot.routes.count == 1)
         #expect(snapshot.routes.first?.netID == "VDD")
+        for (path, bytes) in originalSources {
+            #expect(try Data(contentsOf: root.appending(path: path)) == bytes)
+        }
     }
 
     @Test("LEF technology without an explicit layer map is blocked", .timeLimit(.minutes(1)))

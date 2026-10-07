@@ -65,6 +65,11 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         do {
             try await context.checkCancellation()
             try validate(stage: stage, context: context)
+            let producer = try ProducerIdentity(
+                kind: .engine,
+                identifier: toolID,
+                version: "1.0.0"
+            )
             let layoutBinding = try await inputReference(layoutInput,
                 artifactID: "electrical-standard-layout-input", kind: .layout,
                 format: artifactFormat(for: layoutFormat), context: context)
@@ -162,6 +167,7 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 stageID: stageID,
                 fileName: "physical-design-snapshot.json",
                 kind: ArtifactKind.layout,
+                producer: producer,
                 mode: .replaceable
             )
             let manifestReference = try await context.persistJSONArtifact(
@@ -170,19 +176,21 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
                 stageID: stageID,
                 fileName: "standard-layout-inputs.json",
                 kind: ArtifactKind.report,
+                producer: producer,
                 mode: .replaceable
             )
             var artifacts = [manifestReference, reference]
             if let derivedGDS, let publicationByteLimit = derivedGDSByteLimit {
                 let output = try await context.persistArtifact(derivedGDS,
                     artifactID: "electrical-standard-derived-gds", stageID: stageID,
-                    fileName: "derived-layout.gds", kind: .layout, format: .gdsii, mode: .immutable)
+                    fileName: "derived-layout.gds", kind: .layout, format: .gdsii,
+                    producer: producer, mode: .immutable)
                 let lineage = try ElectricalStandardLayoutDerivation(
                     runID: context.runID, stageID: stageID,
                     inputArtifacts: inputArtifacts, output: output, publicationByteLimit: publicationByteLimit)
                 let lineageArtifact = try await context.persistJSONArtifact(lineage,
                     artifactID: "electrical-standard-layout-derivation", stageID: stageID,
-                    fileName: "standard-layout-derivation.json", mode: .immutable)
+                    fileName: "standard-layout-derivation.json", producer: producer, mode: .immutable)
                 artifacts += [output, lineageArtifact]
             }
             let gate = FlowGateResult(

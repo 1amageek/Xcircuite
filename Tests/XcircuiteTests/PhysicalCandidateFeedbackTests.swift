@@ -148,6 +148,10 @@ struct PhysicalCandidateFeedbackTests {
             bytes.append(0)
             try bytes.write(to: root.appending(path: "master.gds"))
         }
+        let originalSources = try Dictionary(uniqueKeysWithValues:
+            ["candidate.def", "master.gds", "cells.lef", "technology-ir.json"].map {
+                ($0, try Data(contentsOf: root.appending(path: $0)))
+            })
         let spec = XcircuiteFlowStageExecutorSpec.electricalStandardLayoutImport(.init(
             layoutInput: .path("candidate.def"), layoutFormat: scenario == "unused" ? .gds : .def,
             technologyInput: .path("technology-ir.json"), technologyFormat: .json,
@@ -184,6 +188,25 @@ struct PhysicalCandidateFeedbackTests {
             return
         }
         #expect(result.status == .succeeded, "\(result.diagnostics)")
+        #expect(result.artifacts.count == 4)
+        #expect(Set(result.artifacts.map(\.logicalID)) == [
+            "electrical-standard-layout-input-manifest", "electrical-standard-physical-snapshot",
+            "electrical-standard-derived-gds", "electrical-standard-layout-derivation",
+        ])
+        let writerProducer = try #require(result.artifacts.first?.producer)
+        #expect(writerProducer.kind == .engine)
+        #expect(writerProducer.identifier == executor.toolID)
+        #expect(writerProducer.version == "1.0.0")
+        #expect(writerProducer.build == nil)
+        for output in result.artifacts {
+            #expect(output.role == .output && output.producer == writerProducer)
+            let bytes = try await store.verifiedData(for: output)
+            let persistedBytes = try Data(contentsOf: root.appending(path: output.path))
+            #expect(bytes == persistedBytes)
+            #expect(output.byteCount == UInt64(bytes.count))
+            #expect(output.digest.hexadecimalValue == SHA256.hash(data: bytes)
+                .map { String(format: "%02x", $0) }.joined())
+        }
         let physical = try #require(result.artifacts.first { $0.logicalID == "electrical-standard-physical-snapshot" })
         let snapshot = try JSONDecoder().decode(PhysicalDesignSnapshot.self,
             from: await store.loadArtifactContent(for: physical))
@@ -210,10 +233,25 @@ struct PhysicalCandidateFeedbackTests {
         let lineage = try JSONDecoder().decode(ElectricalStandardLayoutDerivation.self,
             from: await store.loadArtifactContent(for: lineageBinding))
         try lineage.validate()
+        #expect(lineage.runID == context.runID && lineage.stageID == executor.stageID)
         #expect(lineage.output == derived)
         #expect(lineage.publicationByteLimit == 1_048_576)
+        let inputManifestBinding = try #require(result.artifacts.first {
+            $0.logicalID == "electrical-standard-layout-input-manifest"
+        })
+        let inputManifest = try JSONDecoder().decode(ElectricalSignoffInputArtifactManifest.self,
+            from: await store.verifiedData(for: inputManifestBinding))
+        try inputManifest.validate()
+        #expect(inputManifest.runID == lineage.runID && inputManifest.stageID == lineage.stageID)
+        #expect(inputManifest.inputArtifacts == lineage.inputArtifacts.sorted { $0.logicalID < $1.logicalID })
+        #expect(inputManifest.inputArtifacts.count == originalSources.count)
+        for input in inputManifest.inputArtifacts {
+            let originalBytes = try #require(originalSources[input.path])
+            #expect(try await store.verifiedData(for: input) == originalBytes)
+        }
         let original = try #require(lineage.inputArtifacts.first { $0.logicalID == "electrical-standard-cell-mask-input" })
         #expect(original.reference == mask.reference && original.availability == mask.availability)
+        #expect(original.producer == mask.producer)
         let derivedBytes = try await store.loadArtifactContent(for: derived)
         let composed = try MaskDataFormatConverter(tech: baseline.technology).importFromData(derivedBytes, format: .gds)
         let sourceDocument = try MaskDataFormatConverter(tech: baseline.technology).importFromData(
@@ -234,12 +272,32 @@ struct PhysicalCandidateFeedbackTests {
         let masterSPICE = try Data(contentsOf: root.appending(path: "master.spice"))
         let topURL = root.appending(path: "top.spice")
         try (Data(contentsOf: topURL) + Data([10]) + masterSPICE).write(to: topURL)
-        let actual = try await LayoutGDSLVSBackend().run(LVSRequest(
-            layoutGDSURL: root.appending(path: derived.path), schematicNetlistURL: topURL,
-            topCell: "TOP", technologyURL: root.appending(path: "technology.json"),
-            extractionProfileURL: root.appending(path: extraction.profilePath),
-            extractionDeckURL: root.appending(path: extraction.deckPath), workingDirectory: root))
+        let layoutBinding = try derived.lvsArtifactBinding(for: .layout, relativeTo: root)
+        #expect(layoutBinding.reference.descriptor.role == .input)
+        #expect(layoutBinding.reference.id == derived.reference.id)
+        #expect(layoutBinding.reference.descriptor.kind == derived.kind)
+        #expect(layoutBinding.reference.descriptor.format == derived.format)
+        #expect(layoutBinding.producer == writerProducer)
+        #expect(layoutBinding.matchesLocalFileURL(root.appending(path: derived.path)))
+        #expect(layoutBinding.verifyLocalContent())
+        func lvsRequest(inputBindings: [LVSArtifactBinding] = []) -> LVSRequest {
+            LVSRequest(
+                layoutGDSURL: root.appending(path: derived.path), schematicNetlistURL: topURL,
+                topCell: "TOP", technologyURL: root.appending(path: "technology.json"),
+                extractionProfileURL: root.appending(path: extraction.profilePath),
+                extractionDeckURL: root.appending(path: extraction.deckPath), workingDirectory: root,
+                executionInputBindings: inputBindings)
+        }
+        let capturedInputs = try LVSExecutionProvenance.captureInputBindings(for: lvsRequest())
+        #expect(capturedInputs.filter { $0.logicalID == "layout" }.count == 1)
+        let inputs = capturedInputs.map { $0.logicalID == "layout" ? layoutBinding : $0 }
+        let actual = try await LayoutGDSLVSBackend().run(lvsRequest(inputBindings: inputs))
         #expect(actual.result.passed, "\(actual.result.diagnostics)")
+        #expect(actual.request.executionInputBindings.first { $0.logicalID == "layout" } == layoutBinding)
+        #expect(actual.provenance.inputs.contains(layoutBinding.reference))
+        for (path, bytes) in originalSources {
+            #expect(try Data(contentsOf: root.appending(path: path)) == bytes)
+        }
         #expect(SHA256.hash(data: try Data(contentsOf: root.appending(path: "master.gds")))
             .map { String(format: "%02x", $0) }.joined() == baseline.contentDigests["master.gds"])
     }

@@ -10,7 +10,9 @@ No children. Algorithms and material characterization belong to domain engines.
 
 The builder consumes caller-owned actual `LayoutDocument` geometry. The stage
 owns source resolution, technology/layer mapping admission and retained input
-bindings. A minimum design rule is not authority for an unknown conductor width.
+bindings. The stage owns the producer of every generated output; upstream
+producer identities remain attached to their unchanged input bindings. A minimum
+design rule is not authority for an unknown conductor width.
 The electrical engine owns topology, resistance, current and electrical findings.
 
 ## Related Designs
@@ -122,6 +124,18 @@ Exact standard source + source technology + explicit layer map + selected cell L
   closure and exact single-RECT source PORT matching are checked there. This host
   does not repair units, invent port metal or duplicate pose normalization.
 
+- Each invocation publishes one component-owned producer identity with kind
+  `engine`, the configured `toolID`, and implementation version `1.0.0` on every
+  generated snapshot, input manifest, derived GDS and derivation artifact. Build
+  is absent because this contract does not measure an executable image. This
+  implementation identity is separate from the conversion policy and process
+  qualification. No producer is copied from an upstream artifact.
+- `ElectricalStandardLayoutDerivation.output` equals the complete returned GDS
+  binding, including its producer. The derivation retains the actual run/stage
+  and exact input bindings; workspace persistence verifies generated content.
+  Downstream input-purpose conversion preserves content identity and producer.
+  LVS rejects a generated output without producer before performing comparison.
+
 ## Runtime Flows
 
 Resolve source and technology -> decode -> admit width/cap/grid -> persist the
@@ -164,7 +178,7 @@ SPECIALNETS with zero extensions, width 200 and no inferred USE. Root-port and
 master-body preservation are independently owned by LayoutIO.
 
 [ElectricalStandardLayoutImportTests](../../../Tests/XcircuiteTests/ElectricalStandardLayoutImportTests.swift)
-owns stage input bindings and blocked preparation.
+owns stage input bindings, normal-output producer persistence and blocked preparation.
 [ElectricalStandardPinAccessTests](../../../Tests/XcircuiteTests/ElectricalStandardPinAccessTests.swift)
 owns source endpoint selection and missing/multiple/conflicting/direction refusal.
 [ElectricalRouteWidthTests](../../../Tests/XcircuiteTests/ElectricalRouteWidthTests.swift)
@@ -217,3 +231,12 @@ limit, so the output ceiling is not an allocator guarantee.
 The validated full-mask specification advertises JSON and GDSII outputs; other
 standard preparation specifications advertise JSON only. Capability declarations
 follow the actual optional output contract and do not change trust qualification.
+
+[PhysicalCandidateFeedbackTests](../../../Tests/XcircuiteTests/PhysicalCandidateFeedbackTests.swift)
+checks all four full-mask outputs, complete derivation/output equality, original
+source preservation and the actual LVS input-purpose binding. The existing
+missing-output-producer refusal remains owned by
+[SignoffFlowStageExecutorTests](../../../Tests/XcircuiteTests/SignoffFlowStageExecutorTests.swift).
+Producer changes require these focused writer tests and the candidate flow to
+recheck their direct assumptions; geometry and qualification authorities remain
+with their existing owners.
