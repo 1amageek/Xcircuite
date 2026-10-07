@@ -457,6 +457,7 @@ let package = Package(
                 .product(name: "MaskGeometry", package: "swift-mask-data"),
                 .product(name: "LayoutIR", package: "swift-mask-data"),
                 .product(name: "LEF", package: "swift-mask-data"),
+                .product(name: "DEF", package: "swift-mask-data"),
                 .product(name: "PhysicalDesignEngine", package: "PhysicalDesignEngine"),
                 .product(name: "LayoutIO", package: "semiconductor-layout"),
                 .product(name: "LayoutTech", package: "semiconductor-layout"),

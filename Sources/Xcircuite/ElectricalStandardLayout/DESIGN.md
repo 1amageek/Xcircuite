@@ -44,9 +44,27 @@ Exact standard source + source technology + explicit layer map + selected cell L
   candidate is admitted only when dividing it by the scale reconstructs the
   original micrometer Double exactly. Standard decoders generate coordinates by
   that same division; sub-grid caller values are rejected rather than rounded.
-  Placed cell frame extents are computed by subtracting admitted integer minimum
-  and maximum coordinates. Floating-point subtraction of micrometer bounds is
-  not a new source coordinate and must not be re-admitted as a source dimension.
+  Cell placement frames admit original source dimensions and pose coordinates
+  before arithmetic. Explicit LEF SIZE is the primary frame authority. Without
+  LEF SIZE, source rectangles (origin and dimensions) and polygon vertices define
+  the frame; their integer bounds are combined without floating-point unions.
+  A no-LEF PATH frame is outside this bounded profile and fails explicitly rather
+  than using an approximate or privately reconstructed footprint.
+  The builder uses the public DEF orientation admission contract: exactly eight
+  orthogonal orientations and unit magnification. Rotation is reduced modulo
+  360 before adding the mirror-X 180-degree adjustment, so large finite equivalent
+  angles cannot erase the adjustment through floating-point addition. The reduced
+  source rotation and magnification must themselves pass the public DEF admission
+  before the adjustment; a near-orthogonal source angle cannot become supported
+  because addition erases its difference. No guessed finite-angle ceiling is
+  imposed. It transforms admitted frame
+  corners with checked Int64 reflection, quarter turns and translation, then
+  computes positive extents by checked integer subtraction. Original instance
+  translation and repetition steps are independently admitted; row-major array
+  offsets use checked integer multiplication and addition, preserving occurrence
+  ordinals and IDs; returned cells retain the existing ID sort. Off-grid source values, unsupported transforms and arithmetic
+  overflow fail before a successful snapshot. Derived floating-point corner,
+  union, translation or extent values are never re-admitted as source coordinates.
 - Every admitted route segment retains its actual positive even `widthDBU`.
   Source-free geometry and a profile/configuration width cannot supply a missing
   width. The builder does not infer process width from a technology rule.
@@ -148,6 +166,10 @@ signoff executor retains its actual result and artifact-integrity gate.
 Builder and stage configuration are Sendable values. Projection arrays and
 lookup tables are invocation-local. Workspace infrastructure owns materialized
 inputs, persistence and run lifetime. No shared mutable state is introduced.
+Private cell-frame point/bounds helpers own only invocation-local integer values;
+their mutation and checked arithmetic do not escape the builder call. Native,
+WASM and Embedded share this same value ownership, with no conditional storage
+or synchronization implementation.
 
 ## Failure, Concurrency, and Constraints
 
@@ -198,6 +220,23 @@ provenance. This does not qualify hierarchical device-pin extraction.
 Unknown width, unsupported cap/polygon and numeric grid/range failures must remain
 observable. Changes to source conversion or material semantics require rechecking
 this boundary and its direct electrical consumers.
+
+[ElectricalStandardCellFrameTests](../../../Tests/XcircuiteTests/ElectricalStandardCellFrameTests.swift)
+owns canonical builder eight-pose projection and source-admission failures;
+actual standard-import composition remains scoped to the same-candidate N pose.
+Cell-frame regression evidence must exercise the public builder with the actual
+LEF frame width 1.8 micrometers and DEF translation 10.4 micrometers at 1000 DBU
+per micrometer: the maximum x is the integer 12200, independent of floating-point
+addition. Tests also cover all eight orientations, row-major repetition, no-LEF
+rectangle/polygon frames and explicit off-grid/overflow/unsupported refusals.
+This frame profile intentionally excludes no-LEF PATH masters; their prior
+floating-point envelope does not establish canonical placement dimensions.
+Eight-orientation and repetition evidence proves the builder's admitted canonical
+LayoutDocument boundary. Layout I/O still owns normalization of actual DEF poses;
+its floating-point non-N normalization may produce a translation that fails this
+strict admission. This change does not repair that independent conversion limit
+or generalize canonical-frame tests to all standard DEF orientations. The actual
+same-candidate N pose remains the standard-input composition proof.
 
 The actual native DEF fixture binds the selected standard-cell LEF used by native
 routing, checks source access endpoints and scoped identities, and executes native

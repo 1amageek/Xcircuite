@@ -542,52 +542,169 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         }.sorted { $0.id < $1.id }
     }
 
+    private struct CellFramePoint {
+        let x: Int64
+        let y: Int64
+    }
+
+    private struct CellFrameBounds {
+        let minX: Int64
+        let minY: Int64
+        let maxX: Int64
+        let maxY: Int64
+
+        var corners: [CellFramePoint] {
+            [.init(x: minX, y: minY), .init(x: maxX, y: minY),
+             .init(x: maxX, y: maxY), .init(x: minX, y: maxY)]
+        }
+
+        func union(_ other: Self) -> Self {
+            .init(minX: min(minX, other.minX), minY: min(minY, other.minY),
+                  maxX: max(maxX, other.maxX), maxY: max(maxY, other.maxY))
+        }
+    }
+
+    private func cellFrameBounds(_ points: [CellFramePoint]) throws -> CellFrameBounds {
+        guard let first = points.first else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("cell frame has no source coordinates")
+        }
+        return points.dropFirst().reduce(.init(minX: first.x, minY: first.y, maxX: first.x, maxY: first.y)) {
+            $0.union(.init(minX: $1.x, minY: $1.y, maxX: $1.x, maxY: $1.y))
+        }
+    }
+
+    private func cellFramePoint(_ point: LayoutPoint, scale: Double, field: String) throws -> CellFramePoint {
+        .init(x: try databaseValue(point.x, scale: scale, field: "\(field) x"),
+              y: try databaseValue(point.y, scale: scale, field: "\(field) y"))
+    }
+
+    private func cellFrameAdd(_ a: Int64, _ b: Int64) throws -> Int64 {
+        let (value, overflow) = a.addingReportingOverflow(b)
+        guard !overflow else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("cell frame coordinate arithmetic overflows")
+        }
+        return value
+    }
+
+    private func cellFrameNegate(_ value: Int64) throws -> Int64 {
+        let (negated, overflow) = Int64.zero.subtractingReportingOverflow(value)
+        guard !overflow else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("cell frame reflection overflows")
+        }
+        return negated
+    }
+
+    private func cellFrameMultiply(_ value: Int64, by index: Int) throws -> Int64 {
+        guard let multiplier = Int64(exactly: index) else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("cell frame occurrence index is not representable")
+        }
+        let (product, overflow) = value.multipliedReportingOverflow(by: multiplier)
+        guard !overflow else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("cell frame occurrence offset overflows")
+        }
+        return product
+    }
+
+    private func cellFrameSource(_ master: LayoutCell, scale: Double) throws -> CellFrameBounds {
+        if master.properties["lef.macro.widthMicrometers"] != nil || master.properties["lef.macro.heightMicrometers"] != nil {
+            guard let widthText = master.properties["lef.macro.widthMicrometers"],
+                  let heightText = master.properties["lef.macro.heightMicrometers"],
+                  let width = Double(widthText), let height = Double(heightText),
+                  width.isFinite, height.isFinite, width > 0, height > 0 else {
+                throw ElectricalStandardLayoutImportError.malformedGeometry("invalid source SIZE for \(master.name)")
+            }
+            return .init(minX: 0, minY: 0,
+                         maxX: try databaseValue(width, scale: scale, field: "cell source width"),
+                         maxY: try databaseValue(height, scale: scale, field: "cell source height"))
+        }
+        var frame: CellFrameBounds?
+        for shape in master.shapes {
+            let bounds: CellFrameBounds
+            switch shape.geometry {
+            case let .rect(rect):
+                let origin = try cellFramePoint(rect.origin, scale: scale, field: "cell source rectangle origin")
+                let width = try databaseValue(rect.size.width, scale: scale, field: "cell source rectangle width")
+                let height = try databaseValue(rect.size.height, scale: scale, field: "cell source rectangle height")
+                bounds = try cellFrameBounds([origin, .init(x: cellFrameAdd(origin.x, width),
+                                                           y: cellFrameAdd(origin.y, height))])
+            case let .polygon(polygon):
+                bounds = try cellFrameBounds(polygon.points.map {
+                    try cellFramePoint($0, scale: scale, field: "cell source polygon vertex")
+                })
+            case .path:
+                throw ElectricalStandardLayoutImportError.malformedGeometry(
+                    "cell frame without LEF SIZE requires rectangle or polygon source geometry; PATH is unsupported")
+            }
+            frame = frame.map { $0.union(bounds) } ?? bounds
+        }
+        guard let frame else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("master \(master.name) has no source frame")
+        }
+        return frame
+    }
+
+    private func cellFrameOrient(_ point: CellFramePoint, orientation: DEFOrientation) throws -> CellFramePoint {
+        switch orientation {
+        case .n: return point
+        case .s: return try .init(x: cellFrameNegate(point.x), y: cellFrameNegate(point.y))
+        case .w: return try .init(x: cellFrameNegate(point.y), y: point.x)
+        case .e: return try .init(x: point.y, y: cellFrameNegate(point.x))
+        case .fn: return try .init(x: cellFrameNegate(point.x), y: point.y)
+        case .fs: return try .init(x: point.x, y: cellFrameNegate(point.y))
+        case .fw: return .init(x: point.y, y: point.x)
+        case .fe: return try .init(x: cellFrameNegate(point.y), y: cellFrameNegate(point.x))
+        }
+    }
+
     private func makeCells(
         document: LayoutDocument, topCell: LayoutCell, scale: Double
     ) throws -> [PhysicalDesignSnapshot.Cell] {
-        try topCell.instances.flatMap { instance -> [PhysicalDesignSnapshot.Cell] in
+        var cells: [PhysicalDesignSnapshot.Cell] = []
+        for instance in topCell.instances {
             guard let master = document.cell(withID: instance.cellID) else {
                 throw ElectricalStandardLayoutImportError.malformedGeometry("missing master for \(instance.name)")
             }
-            let frame: LayoutRect
-            if master.properties["lef.macro.widthMicrometers"] != nil || master.properties["lef.macro.heightMicrometers"] != nil {
-                guard let widthText = master.properties["lef.macro.widthMicrometers"],
-               let heightText = master.properties["lef.macro.heightMicrometers"],
-               let width = Double(widthText), let height = Double(heightText),
-               width.isFinite, height.isFinite, width > 0, height > 0 else {
-                    throw ElectricalStandardLayoutImportError.malformedGeometry("invalid source SIZE for \(master.name)")
-                }
-                frame = .init(origin: .zero, size: .init(width: width, height: height))
-            } else {
-                let boxes = master.shapes.map { LayoutGeometryAnalysis.boundingBox(for: $0.geometry) }
-                guard let first = boxes.first else {
-                    throw ElectricalStandardLayoutImportError.malformedGeometry("master \(master.name) has no source frame")
-                }
-                frame = boxes.dropFirst().reduce(first) { $0.union($1) }
+            let frame = try cellFrameSource(master, scale: scale)
+            let transform = instance.transform
+            let rotation = transform.rotationDegrees.truncatingRemainder(dividingBy: 360)
+            _ = try DEFIRConverter.transformToOrientation(.init(
+                magnification: transform.magnification, angle: rotation))
+            let orientation = try DEFIRConverter.transformToOrientation(.init(
+                mirrorX: transform.mirrorX != transform.mirrorY, magnification: transform.magnification,
+                angle: rotation + (transform.mirrorX ? 180 : 0)))
+            let origin = try cellFramePoint(transform.translation, scale: scale, field: "cell translation")
+            let columns = instance.repetition?.columns ?? 1, rows = instance.repetition?.rows ?? 1
+            let (count, countOverflow) = columns.multipliedReportingOverflow(by: rows)
+            guard columns > 0, rows > 0, !countOverflow else {
+                throw ElectricalStandardLayoutImportError.malformedGeometry("cell frame occurrence count is invalid or overflows")
             }
-            let transforms = instance.occurrenceTransforms()
-            return try transforms.enumerated().map { index, transform in
-                let bounds = LayoutGeometryAnalysis.boundingBox(for: LayoutGeometry.rect(frame).transformed(by: transform))
-                let x = try databaseValue(bounds.minX, scale: scale, field: "cell x")
-                let y = try databaseValue(bounds.minY, scale: scale, field: "cell y")
-                let maxX = try databaseValue(bounds.maxX, scale: scale, field: "cell maximum x")
-                let maxY = try databaseValue(bounds.maxY, scale: scale, field: "cell maximum y")
-                let (width, widthOverflow) = maxX.subtractingReportingOverflow(x)
-                let (height, heightOverflow) = maxY.subtractingReportingOverflow(y)
-                guard !widthOverflow, !heightOverflow, width > 0, height > 0 else {
-                    throw ElectricalStandardLayoutImportError.malformedGeometry("cell frame extent is invalid or overflows")
+            let columnStep = try cellFramePoint(instance.repetition?.columnStep ?? .zero,
+                                                scale: scale, field: "cell column step")
+            let rowStep = try cellFramePoint(instance.repetition?.rowStep ?? .zero,
+                                             scale: scale, field: "cell row step")
+            let corners = try frame.corners.map { try cellFrameOrient($0, orientation: orientation) }
+            for row in 0..<rows {
+                for column in 0..<columns {
+                    let x = try cellFrameAdd(cellFrameAdd(origin.x, cellFrameMultiply(columnStep.x, by: column)),
+                                             cellFrameMultiply(rowStep.x, by: row))
+                    let y = try cellFrameAdd(cellFrameAdd(origin.y, cellFrameMultiply(columnStep.y, by: column)),
+                                             cellFrameMultiply(rowStep.y, by: row))
+                    let bounds = try cellFrameBounds(corners.map {
+                        try .init(x: cellFrameAdd($0.x, x), y: cellFrameAdd($0.y, y))
+                    })
+                    let (width, widthOverflow) = bounds.maxX.subtractingReportingOverflow(bounds.minX)
+                    let (height, heightOverflow) = bounds.maxY.subtractingReportingOverflow(bounds.minY)
+                    guard !widthOverflow, !heightOverflow, width > 0, height > 0 else {
+                        throw ElectricalStandardLayoutImportError.malformedGeometry("cell frame extent is invalid or overflows")
+                    }
+                    let index = row * columns + column
+                    cells.append(.init(id: count == 1 ? instance.name : "\(instance.name)#\(index)",
+                        master: master.name, x: bounds.minX, y: bounds.minY, width: width, height: height,
+                        placed: true, orientation: orientation))
                 }
-                return PhysicalDesignSnapshot.Cell(
-                    id: transforms.count == 1 ? instance.name : "\(instance.name)#\(index)",
-                    master: master.name,
-                    x: x, y: y, width: width, height: height,
-                    placed: true,
-                    orientation: try DEFIRConverter.transformToOrientation(.init(
-                        mirrorX: transform.mirrorX != transform.mirrorY, magnification: transform.magnification,
-                        angle: transform.rotationDegrees + (transform.mirrorX ? 180 : 0)))
-                )
             }
-        }.sorted { $0.id < $1.id }
+        }
+        return cells.sorted { $0.id < $1.id }
     }
 
     private func makePowerStructures(
