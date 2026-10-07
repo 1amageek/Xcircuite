@@ -1,3 +1,4 @@
+import PhysicalInverterTestSupport
 import CryptoKit
 import Foundation
 import CircuiteFoundation

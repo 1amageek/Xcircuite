@@ -239,9 +239,43 @@ let package = Package(
             name: "XcircuiteFlowCLI",
             dependencies: ["XcircuiteFlowCLISupport"]
         ),
+        .target(
+            name: "PhysicalInverterTestSupport",
+            dependencies: [
+                .product(name: "LayoutAutoGen", package: "semiconductor-layout"),
+                .product(name: "LayoutCore", package: "semiconductor-layout"),
+                .product(name: "LayoutIO", package: "semiconductor-layout"),
+                .product(name: "LayoutTech", package: "semiconductor-layout"),
+            ],
+            path: "Tests/PhysicalInverterTestSupport",
+            exclude: ["DESIGN.md"]
+        ),
+        .testTarget(
+            name: "PhysicalInverterCharacterizationTests",
+            dependencies: [
+                "PhysicalInverterTestSupport",
+                .product(name: "CoreSpice", package: "CoreSpice"),
+                .product(name: "CoreSpiceIO", package: "CoreSpice"),
+                .product(name: "TimingCore", package: "TimingEngine"),
+            ],
+            exclude: ["DESIGN.md"]
+        ),
+        .testTarget(
+            name: "XcircuiteDatabaseProvidersTests",
+            dependencies: [
+                "XcircuiteDatabaseProviders",
+                .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),
+                .product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"),
+                .product(name: "Database", package: "database-framework"),
+                .product(name: "DesignDatabaseCore", package: "DesignDatabase"),
+                .product(name: "DesignDatabaseRuntime", package: "DesignDatabase"),
+            ],
+            exclude: ["DESIGN.md"]
+        ),
         .testTarget(
             name: "XcircuiteTests",
             dependencies: [
+                "PhysicalInverterTestSupport",
                 "Xcircuite",
                 "XcircuiteFlowCLISupport",
                 .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),

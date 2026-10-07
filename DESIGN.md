@@ -7,6 +7,9 @@ input resolution, run ledger and domain composition. Its detailed host relations
 are recorded in [platform architecture](../docs/platform-architecture.md).
 Module: [Xcircuite](Sources/Xcircuite/DESIGN.md).
 Module: [Database providers](Sources/XcircuiteDatabaseProviders/DESIGN.md).
+Test support: [Physical inverter master](Tests/PhysicalInverterTestSupport/DESIGN.md).
+Test module: [Physical inverter characterization](Tests/PhysicalInverterCharacterizationTests/DESIGN.md).
+Test module: [Database providers](Tests/XcircuiteDatabaseProvidersTests/DESIGN.md).
 
 ## Responsibilities and Boundaries
 
@@ -92,3 +95,22 @@ Use affected adapter and flow-runtime tests plus the cumulative exact-input
 native repair/review/release check. An engine schema/semantic change affects its
 request binder, artifact projections, fixtures and downstream consumers. Package
 tests cannot establish the unexecuted production profile.
+
+### Test compilation ownership
+
+```text
+XcircuiteDatabaseProvidersTests -> XcircuiteDatabaseProviders + database public API
+PhysicalInverterCharacterizationTests -> CoreSpice + CoreSpiceIO + TimingCore
+                                    -> PhysicalInverterTestSupport -> layout public API
+XcircuiteTests -> Xcircuite + CLI support + PhysicalInverterTestSupport
+```
+
+Each isolated test product compiles only its transitive target dependencies.
+Selected execution filters choose behavior within the selected product; they do
+not establish compilation isolation. On the verified Apple Swift 6.4 release
+with its default `swiftbuild` engine, focused preparation uses `swift build
+--product <test-target>` and execution uses `swift test --test-product
+<test-target> --skip-build --filter <suite>`. `--build-tests` owns package-wide preparation and must not be used to
+prove focused compilation. The selected build plan and actual test events prove
+these boundaries. All original behavioral assertions and the single master
+fixture remain owned by their corresponding test modules.

@@ -6,14 +6,14 @@ import LayoutIO
 import LayoutTech
 
 /// Candidate-before sample-process inputs shared by the physical feedback fixture.
-struct PhysicalInverterMasterFixture: Sendable {
-    let technology: LayoutTechDatabase
-    let document: LayoutDocument
-    let ports: [String: LayoutRect]
-    let size: LayoutSize
-    let contentDigests: [String: String]
+package struct PhysicalInverterMasterFixture: Sendable {
+    package let technology: LayoutTechDatabase
+    package let document: LayoutDocument
+    package let ports: [String: LayoutRect]
+    package let size: LayoutSize
+    package let contentDigests: [String: String]
 
-    static func write(to root: URL) throws -> Self {
+    package static func write(to root: URL) throws -> Self {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let tech = LayoutTechDatabase.sampleProcess()
         let n = try device("nmos", name: "M2", nets: ["drain": "out", "gate": "in", "source": "vss", "bulk": "vss"], tech: tech)

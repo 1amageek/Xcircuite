@@ -91,7 +91,7 @@ belongs to DesignDatabase Runtime and the host acceptance fixture; a mock lease 
 cannot prove host qualification. Changes to lease transfer require Runtime lifecycle
 revalidation; changes to provider selection require workspace mount revalidation.
 
-[ManagedLocalSQLiteAuthorityTests](../../Tests/XcircuiteTests/ManagedLocalSQLiteAuthorityTests.swift) owns the actual local provider, public Runtime transfer, process contention and retirement outcome evidence.
+[ManagedLocalSQLiteAuthorityTests](../../Tests/XcircuiteDatabaseProvidersTests/ManagedLocalSQLiteAuthorityTests.swift) owns the actual local provider, public Runtime transfer, process contention and retirement outcome evidence.
 
 | State | Native Darwin storage/isolation | Read/mutation entry | Shutdown/release | WASM / Embedded |
 |---|---|---|---|---|
@@ -102,3 +102,5 @@ execute on Apple Swift 6.4 native macOS. Their event streams, exact fifty-checko
 closure and source hashes are retained in the workspace verification run
 `b722-prerequisite-closure`. This evidence does not qualify remote, WASM or Embedded
 providers or the upper same-inverter retention workflow.
+
+The isolated [provider test module](../../Tests/XcircuiteDatabaseProvidersTests/DESIGN.md) owns focused compilation and execution without the host or CLI targets.

@@ -1,3 +1,4 @@
+import PhysicalInverterTestSupport
 import CoreSpice
 import CoreSpiceIO
 import CryptoKit

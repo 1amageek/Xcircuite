@@ -196,8 +196,10 @@ qualification. Changes to those factories require rechecking all host bind paths
 
 ### Sample-process inverter characterization proof
 
-`PhysicalInverterCharacterizationFixture` in the test target owns a nominal,
-nonproduction characterization of the unchanged `PhysicalInverterMasterFixture`
+[`PhysicalInverterCharacterizationFixture`](../../Tests/PhysicalInverterCharacterizationTests/DESIGN.md)
+in its isolated test module owns a nominal,
+nonproduction characterization of the unchanged
+[`PhysicalInverterMasterFixture`](../../Tests/PhysicalInverterTestSupport/DESIGN.md)
 four-port INV and its W=2 um/L=0.18 um transistors. The explicit Level1 analytical
 coefficients come from CoreSpice's C16 CMOS transient fixture; they do not represent
 a foundry model. CoreSpice owns the model equations, preparation, transient work
