@@ -12,6 +12,7 @@ Test support: [Physical inverter characterization](Tests/PhysicalInverterCharact
 Test support: [Physical inverter electrical law](Tests/PhysicalInverterElectricalTestSupport/DESIGN.md).
 Test module: [Physical inverter characterization](Tests/PhysicalInverterCharacterizationTests/DESIGN.md).
 Test module: [Physical inverter electrical flow](Tests/PhysicalInverterElectricalFlowTests/DESIGN.md).
+Test module: [Physical inverter physical candidate lifecycle](Tests/PhysicalInverterPhysicalCandidateFlowTests/DESIGN.md).
 Test module: [Release timing scope admission](Tests/ReleaseTimingScopeAdmissionTests/DESIGN.md).
 Test module: [Database providers](Tests/XcircuiteDatabaseProvidersTests/DESIGN.md).
 
