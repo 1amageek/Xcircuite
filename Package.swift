@@ -272,6 +272,28 @@ let package = Package(
             exclude: ["DESIGN.md"]
         ),
         .testTarget(
+            name: "PhysicalInverterElectricalFlowTests",
+            dependencies: [
+                "PhysicalInverterTestSupport",
+                "PhysicalInverterCharacterizationSupport",
+                "Xcircuite",
+                .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),
+                .product(name: "DesignFlowKernel", package: "DesignFlowKernel"),
+                .product(name: "ToolQualification", package: "ToolQualification"),
+                .product(name: "LayoutCore", package: "semiconductor-layout"),
+                .product(name: "LayoutTech", package: "semiconductor-layout"),
+                .product(name: "LayoutIO", package: "semiconductor-layout"),
+                .product(name: "LayoutVerify", package: "semiconductor-layout"),
+                .product(name: "PEXCore", package: "PEXEngine"),
+                .product(name: "PEXNative", package: "PEXEngine"),
+                .product(name: "PEXParsers", package: "PEXEngine"),
+                .product(name: "TimingCore", package: "TimingEngine"),
+                .product(name: "STAEngine", package: "TimingEngine"),
+                .product(name: "PDKCore", package: "PDKKit"),
+            ],
+            exclude: ["DESIGN.md"]
+        ),
+        .testTarget(
             name: "ReleaseTimingScopeAdmissionTests",
             dependencies: [
                 "Xcircuite",

@@ -10,6 +10,7 @@ Module: [Database providers](Sources/XcircuiteDatabaseProviders/DESIGN.md).
 Test support: [Physical inverter master](Tests/PhysicalInverterTestSupport/DESIGN.md).
 Test support: [Physical inverter characterization](Tests/PhysicalInverterCharacterizationSupport/DESIGN.md).
 Test module: [Physical inverter characterization](Tests/PhysicalInverterCharacterizationTests/DESIGN.md).
+Test module: [Physical inverter electrical flow](Tests/PhysicalInverterElectricalFlowTests/DESIGN.md).
 Test module: [Release timing scope admission](Tests/ReleaseTimingScopeAdmissionTests/DESIGN.md).
 Test module: [Database providers](Tests/XcircuiteDatabaseProvidersTests/DESIGN.md).
 
