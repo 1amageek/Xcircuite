@@ -5,8 +5,8 @@ import CryptoKit
 import Foundation
 
 /// Retained CPU analytical evidence for the unchanged sample-process INV, never a foundry library.
-struct PhysicalInverterCharacterizationFixture: Sendable {
-    enum Failure: Error, Equatable {
+package struct PhysicalInverterCharacterizationFixture: Sendable {
+    package enum Failure: Error, Equatable {
         case invalidPolicy
         case missingImplementationIdentity
         case masterMismatch(String)
@@ -21,26 +21,26 @@ struct PhysicalInverterCharacterizationFixture: Sendable {
         case cleanup(original: String, cleanup: String)
     }
 
-    enum Edge: String, Codable, CaseIterable, Sendable { case rising, falling }
+    package enum Edge: String, Codable, CaseIterable, Sendable { case rising, falling }
 
-    struct Policy: Codable, Sendable {
-        var slews = [0.3e-9, 0.6e-9]
-        var loads = [50e-15, 100e-15]
-        var stopTime = 4e-9
-        var delay = 0.5e-9
-        var maxTimeStep = 2e-12
-        var lowFraction = 0.2
-        var highFraction = 0.8
-        var midpointFraction = 0.5
-        var sourceByteLimit = 16_384
-        var artifactByteLimit = 8_388_608
-        var limits = TransientExecutionLimits(maximumAcceptedSteps: 20_000,
+    package struct Policy: Codable, Sendable {
+        package var slews = [0.3e-9, 0.6e-9]
+        package var loads = [50e-15, 100e-15]
+        package var stopTime = 4e-9
+        package var delay = 0.5e-9
+        package var maxTimeStep = 2e-12
+        package var lowFraction = 0.2
+        package var highFraction = 0.8
+        package var midpointFraction = 0.5
+        package var sourceByteLimit = 16_384
+        package var artifactByteLimit = 8_388_608
+        package var limits = TransientExecutionLimits(maximumAcceptedSteps: 20_000,
             maximumSolveAttempts: 40_000, maximumNewtonIterations: 200_000,
             maximumSavedScalars: 200_000, maximumMatrixDimension: 8,
             maximumWorkUnits: 200_000_000, maximumBreakpoints: 8)
 
         // These numerical settings are explicit analytical-fixture choices, not process data.
-        var numericalSettings: [String: Double] = [
+        package var numericalSettings: [String: Double] = [
             "voltage": 3.3, "temperatureKelvin": 300.15, "abstol": 1e-12,
             "reltol": 1e-3, "vntol": 1e-4, "gmin": 1e-6,
             "maxIterations": 200, "minDamping": 0.1, "opticalPowerTolerance": 1e-9,
@@ -49,6 +49,8 @@ struct PhysicalInverterCharacterizationFixture: Sendable {
             "initialGmin": 1e-3, "finalGmin": 1e-12, "gminReductionFactor": 10,
             "gminMaxSteps": 5, "loweringExpansionDepth": 4, "randomSeed": 1
         ]
+
+        package init() {}
 
         func validate() throws {
             guard slews.count == 2, loads.count == 2,
@@ -65,36 +67,36 @@ struct PhysicalInverterCharacterizationFixture: Sendable {
         }
     }
 
-    struct Run: Codable, Sendable {
-        let id: String
-        let edge: Edge
-        let slewIndex: Int
-        let loadIndex: Int
-        let requestedSlew: Double
-        let load: Double
-        let inputSlew: Double
-        let inputCrossing: Double
-        let outputCrossing: Double
-        let delay: Double
-        let transition: Double
-        let statistics: TransientExecutionStatistics
+    package struct Run: Codable, Sendable {
+        package let id: String
+        package let edge: Edge
+        package let slewIndex: Int
+        package let loadIndex: Int
+        package let requestedSlew: Double
+        package let load: Double
+        package let inputSlew: Double
+        package let inputCrossing: Double
+        package let outputCrossing: Double
+        package let delay: Double
+        package let transition: Double
+        package let statistics: TransientExecutionStatistics
         /// Preparation, solve and measurement time; artifact serialization is measured by the test runner.
-        let wallSeconds: Double
+        package let wallSeconds: Double
     }
 
-    struct Manifest: Codable, Sendable {
-        let schema: String
-        let scope: String
-        let cell: String
-        let ports: [String]
-        let coreSpiceSourceRevision: String
-        let backend: String
-        let area: Double
-        let policy: Policy
-        let masterDigests: [String: String]
-        let semanticDigest: String
-        let runs: [Run]
-        let files: [String: String]
+    package struct Manifest: Codable, Sendable {
+        package let schema: String
+        package let scope: String
+        package let cell: String
+        package let ports: [String]
+        package let coreSpiceSourceRevision: String
+        package let backend: String
+        package let area: Double
+        package let policy: Policy
+        package let masterDigests: [String: String]
+        package let semanticDigest: String
+        package let runs: [Run]
+        package let files: [String: String]
     }
 
     static let modelSource = """
@@ -103,7 +105,7 @@ struct PhysicalInverterCharacterizationFixture: Sendable {
     .model pmos PMOS (LEVEL=1 VTO=-0.7 KP=5e-5 GAMMA=0 PHI=0.6 LAMBDA=0 TOX=0 CGSO=0 CGDO=0 CGBO=0 CJ=0 CJSW=0 MJ=0.5 MJSW=0.33 PB=0.8 AD=0 AS=0 PD=0 PS=0)
     """
 
-    static func implementationIdentity() throws -> String {
+    package static func implementationIdentity() throws -> String {
         guard let revision = ProcessInfo.processInfo.environment["LSI_CHARACTERIZATION_CORESPICE_REVISION"],
               revision.count == 40, revision.allSatisfy({ $0.isHexDigit }) else {
             throw Failure.missingImplementationIdentity
@@ -111,7 +113,7 @@ struct PhysicalInverterCharacterizationFixture: Sendable {
         return revision
     }
 
-    static func characterize(masterRoot: URL, baseline: PhysicalInverterMasterFixture,
+    package static func characterize(masterRoot: URL, baseline: PhysicalInverterMasterFixture,
         destination: URL, coreSpiceSourceRevision: String, policy: Policy = Policy(),
         cancellation: CancellationToken = CancellationToken(),
         onStepAccepted: (@Sendable (Double, [Double]) -> Void)? = nil) async throws -> Manifest {
@@ -184,7 +186,7 @@ struct PhysicalInverterCharacterizationFixture: Sendable {
         }
     }
 
-    static func representative(masterRoot: URL, policy: Policy = Policy(),
+    package static func representative(masterRoot: URL, policy: Policy = Policy(),
         cancellation: CancellationToken = CancellationToken()) async throws -> Run {
         try policy.validate()
         let master = try String(contentsOf: masterRoot.appending(path: "master.spice"), encoding: .utf8)
@@ -262,7 +264,7 @@ struct PhysicalInverterCharacterizationFixture: Sendable {
             statistics: statistics, wallSeconds: seconds), waveform)
     }
 
-    static func measurements(waveform: WaveformData, edge: Edge, policy: Policy) throws
+    package static func measurements(waveform: WaveformData, edge: Edge, policy: Policy) throws
         -> (inputSlew: Double, inputCrossing: Double, outputCrossing: Double, transition: Double) {
         let evaluator = SPICEMeasureEvaluator()
         let low = 3.3 * policy.lowFraction
@@ -377,7 +379,7 @@ struct PhysicalInverterCharacterizationFixture: Sendable {
         """
     }
 
-    static func validateRetained(at root: URL) throws -> Manifest {
+    package static func validateRetained(at root: URL) throws -> Manifest {
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: root.appending(path: "manifest.json")))
         guard manifest.schema == "analytic-level1-inverter-characterization-v1",
               manifest.scope == "nonproduction-analytical-fixture-nominal", manifest.runs.count == 8,
@@ -433,11 +435,11 @@ struct PhysicalInverterCharacterizationFixture: Sendable {
         if token.isCancelled || Task.isCancelled { throw AnalysisError.cancelled }
     }
 
-    static func digest(_ bytes: Data) -> String {
+    package static func digest(_ bytes: Data) -> String {
         SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
 
-    static func encode<T: Encodable>(_ value: T) throws -> Data {
+    package static func encode<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         return try encoder.encode(value)

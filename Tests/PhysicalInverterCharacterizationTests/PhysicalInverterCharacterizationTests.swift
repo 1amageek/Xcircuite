@@ -1,3 +1,4 @@
+import PhysicalInverterCharacterizationSupport
 import PhysicalInverterTestSupport
 import CoreSpice
 import CoreSpiceIO

@@ -250,9 +250,20 @@ let package = Package(
             path: "Tests/PhysicalInverterTestSupport",
             exclude: ["DESIGN.md"]
         ),
+        .target(
+            name: "PhysicalInverterCharacterizationSupport",
+            dependencies: [
+                "PhysicalInverterTestSupport",
+                .product(name: "CoreSpice", package: "CoreSpice"),
+                .product(name: "CoreSpiceIO", package: "CoreSpice"),
+            ],
+            path: "Tests/PhysicalInverterCharacterizationSupport",
+            exclude: ["DESIGN.md"]
+        ),
         .testTarget(
             name: "PhysicalInverterCharacterizationTests",
             dependencies: [
+                "PhysicalInverterCharacterizationSupport",
                 "PhysicalInverterTestSupport",
                 .product(name: "CoreSpice", package: "CoreSpice"),
                 .product(name: "CoreSpiceIO", package: "CoreSpice"),
