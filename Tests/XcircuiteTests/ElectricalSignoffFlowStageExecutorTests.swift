@@ -494,12 +494,11 @@ struct ElectricalSignoffFlowStageExecutorTests {
                 topCell: "top",
                 layoutDigest: "layout"
             ),
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdkBinding.reference,
                 manifestLocator: try pdkBinding.localLocator(),
                 processID: "fixture",
-                version: "1",
-                digest: pdkBinding.reference.digest.hexadecimalValue
+                version: "1"
             )
         )
     }

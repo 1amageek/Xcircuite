@@ -400,8 +400,8 @@ struct ElectricalRouteWidthTests {
             design: .init(artifact: designBinding.reference, topDesignName: "top", designDigest: try #require(design.designDigest)),
             physicalDesign: .init(layoutArtifact: try .init(logicalID: physicalBinding.logicalID, reference: physicalBinding.reference, availability: physicalBinding.availability),
                                   topCell: "top", layoutDigest: physicalBinding.reference.digest.hexadecimalValue),
-            pdk: .init(manifest: pdkBinding.reference, manifestLocator: .init(location: try .init(workspaceRelativePath: pdkBinding.sourcePath), role: .input, kind: .technology, format: .json),
-                       processID: pdk.processID, version: pdk.version, digest: pdkBinding.reference.digest.hexadecimalValue),
+            pdk: try .init(manifest: pdkBinding.reference, manifestLocator: .init(location: try .init(workspaceRelativePath: pdkBinding.sourcePath), role: .input, kind: .technology, format: .json),
+                       processID: pdk.processID, version: pdk.version),
             parasitics: parasiticBinding.reference, topologyProfileArtifact: profileBinding.reference, processRuleArtifact: processBinding.reference,
             configuration: .init(requiredAxes: [.powerIntegrity]))
     }
@@ -451,9 +451,9 @@ struct ElectricalRouteWidthTests {
         return .init(runID: "native-def-signoff", inputBindings: [designBinding, physicalBinding, pdkBinding, profileBinding, processBinding, parasiticBinding],
             design: .init(artifact: designBinding.reference, topDesignName: "top", designDigest: try #require(design.designDigest)),
             physicalDesign: .init(layoutArtifact: try .init(flowBinding: physical), topCell: "top", layoutDigest: physical.reference.digest.hexadecimalValue),
-            pdk: .init(manifest: pdkBinding.reference, manifestLocator: .init(location: try .init(workspaceRelativePath: pdkBinding.sourcePath),
+            pdk: try .init(manifest: pdkBinding.reference, manifestLocator: .init(location: try .init(workspaceRelativePath: pdkBinding.sourcePath),
                 role: pdkBinding.reference.descriptor.role, kind: .technology, format: .json), processID: pdk.processID,
-                version: pdk.version, digest: pdkBinding.reference.digest.hexadecimalValue),
+                version: pdk.version),
             parasitics: parasiticBinding.reference, topologyProfileArtifact: profileBinding.reference,
             processRuleArtifact: processBinding.reference, configuration: .init(requiredAxes: [.powerIntegrity]))
     }
@@ -551,8 +551,8 @@ struct ElectricalRouteWidthTests {
         let request = PhysicalDesignRequest(runID: "native-source-route", inputBindings: [pdk, design, constraints],
             design: .init(artifact: design.reference, topDesignName: "top", designDigest: try #require(logical.designDigest)),
             constraints: constraints, requestedModeIDs: ["geometry"],
-            pdk: .init(manifest: pdk.reference, manifestLocator: .init(location: try .init(workspaceRelativePath: pdk.path), role: pdk.descriptor.role,
-                      kind: pdk.descriptor.kind, format: pdk.descriptor.format), processID: "fixture", version: "1", digest: pdk.reference.digest.hexadecimalValue),
+            pdk: try .init(manifest: pdk.reference, manifestLocator: .init(location: try .init(workspaceRelativePath: pdk.path), role: pdk.descriptor.role,
+                      kind: pdk.descriptor.kind, format: pdk.descriptor.format), processID: "fixture", version: "1"),
             stage: .globalRouting, configuration: configuration, initialSnapshot: snapshot, processAssets: ["tech": tech, "cells": cells])
         return (request, store)
     }

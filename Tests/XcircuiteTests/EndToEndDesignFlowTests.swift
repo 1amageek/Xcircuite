@@ -132,12 +132,11 @@ struct EndToEndDesignFlowTests {
             ),
             constraints: constraintsDomainBinding,
             requestedModeIDs: ["functional"],
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdkBinding.reference,
                 manifestLocator: try pdkBinding.localLocator(),
                 processID: "fixture-process",
-                version: "1",
-                digest: pdkBinding.reference.digest.hexadecimalValue
+                version: "1"
             ),
             stage: .floorplan,
             initialSnapshot: PhysicalDesignSnapshot(

@@ -388,7 +388,7 @@ struct PhysicalDesignFlowStageExecutorTests {
         let pdk = try PhysicalDesignArtifactBinding(logicalID: "inputs/process.json", reference: pdkFlow.reference, availability: pdkFlow.availability)
         template = PhysicalDesignRequest(runID: runID, inputBindings: [try template.requireBinding(for: template.design.artifact), template.constraints, pdk],
             design: template.design, constraints: template.constraints, requestedModeIDs: template.requestedModeIDs,
-            pdk: .init(manifest: pdk.reference, manifestLocator: try pdkFlow.localLocator(), processID: "fixture-130nm", version: "1", digest: pdk.reference.digest.hexadecimalValue),
+            pdk: try .init(manifest: pdk.reference, manifestLocator: try pdkFlow.localLocator(), processID: "fixture-130nm", version: "1"),
             configuration: template.configuration, initialSnapshot: template.initialSnapshot, processAssets: ["tech": tech, "cells": cell])
         template.configuration.rowHeight = 1000
         template.configuration.siteWidth = 1000
@@ -441,12 +441,11 @@ struct PhysicalDesignFlowStageExecutorTests {
             ),
             constraints: constraintsBinding,
             requestedModeIDs: ["func"],
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdk.reference,
                 manifestLocator: try pdk.localLocator(),
                 processID: "fixture-130nm",
-                version: "1",
-                digest: pdk.digest.hexadecimalValue
+                version: "1"
             ),
             stage: stage,
             initialSnapshot: snapshot

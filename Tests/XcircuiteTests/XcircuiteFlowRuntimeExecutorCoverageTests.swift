@@ -348,12 +348,11 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
             topCell: "TOP",
             layoutDigest: artifacts.layout.reference.digest.hexadecimalValue
         )
-        let pdk = PDKReference(
+        let pdk = try PDKReference(
             manifest: artifacts.pdk.reference,
             manifestLocator: try artifacts.pdk.localLocator(),
             processID: "process",
-            version: "1",
-            digest: artifacts.pdk.reference.digest.hexadecimalValue
+            version: "1"
         )
         let electricalRequest = ElectricalSignoffRequest(
             runID: "runtime-coverage",

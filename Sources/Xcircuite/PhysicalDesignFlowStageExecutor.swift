@@ -3,6 +3,8 @@ import CircuiteFoundation
 import DesignFlowKernel
 import LogicIR
 import PDKCore
+import PDKDiscovery
+import PDKSourceCapture
 import PhysicalDesignCore
 import PhysicalDesignEngine
 
@@ -230,6 +232,24 @@ public struct PhysicalDesignFlowStageExecutor: FlowStageExecutor {
         } else {
             try template.requireBinding(for: template.pdk.manifest)
         }
+        let pdk: PDKReference
+        if pdkInput != nil {
+            let loaded = try await LocalPDKManifestLoader().loadExact(
+                reference: pdkBinding.reference,
+                at: pdkBinding.flowBinding().localLocator(),
+                relativeTo: projectRoot,
+                captureBudget: PDKSourceCapturePolicy.defaultBudget
+            )
+            guard loaded.reference.processID == template.pdk.processID,
+                  loaded.reference.version == template.pdk.version else {
+                throw XcircuiteRuntimeError.invalidInputReference(
+                    "Replacement PDK process/version differs from the physical request template."
+                )
+            }
+            pdk = loaded.reference
+        } else {
+            pdk = template.pdk
+        }
         let inputLayoutBinding: PhysicalDesignArtifactBinding? = if let inputLayoutInput {
             try PhysicalDesignArtifactBinding(flowBinding: try await inputLayoutInput.resolveArtifactReference(
                 projectRoot: projectRoot,
@@ -267,13 +287,7 @@ public struct PhysicalDesignFlowStageExecutor: FlowStageExecutor {
             ),
             constraints: constraintsBinding,
             requestedModeIDs: template.requestedModeIDs,
-            pdk: PDKReference(
-                manifest: pdkBinding.reference,
-                manifestLocator: try (pdkInput == nil ? template.pdk.manifestLocator : pdkBinding.flowBinding().localLocator()),
-                processID: template.pdk.processID,
-                version: template.pdk.version,
-                digest: pdkBinding.reference.digest.hexadecimalValue
-            ),
+            pdk: pdk,
             inputLayout: inputLayout,
             stage: template.stage,
             configuration: template.configuration,

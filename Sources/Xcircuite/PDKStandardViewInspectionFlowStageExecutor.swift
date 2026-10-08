@@ -1,6 +1,8 @@
 import DesignFlowKernel
 import Foundation
 import PDKCore
+import PDKDiscovery
+import PDKSourceCapture
 import PDKKit
 import PDKStandardViews
 
@@ -87,9 +89,12 @@ public struct PDKStandardViewInspectionFlowStageExecutor: FlowStageExecutor {
                 kind: .technology,
                 format: .json
             )
-            let manifestURL = try manifestBinding.localLocator().location
-                .resolvedFileURL(relativeTo: projectRoot)
-            let pdk = try PDKManifestReferenceBuilder().makeReference(for: manifestURL)
+            let pdk = try await LocalPDKManifestLoader().loadExact(
+                reference: manifestBinding.reference,
+                at: manifestBinding.localLocator(),
+                relativeTo: projectRoot,
+                captureBudget: PDKSourceCapturePolicy.defaultBudget
+            ).reference
             let request = PDKManifestViewInspectionRequest(
                 runID: context.runID,
                 inputs: [pdk.manifestLocator],

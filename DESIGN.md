@@ -56,6 +56,7 @@ Changing a domain input binding must update the exact request consumed by the
 engine and preserve every other required binding. `PhysicalDesignFlowStageExecutor`
 and `PEXFlowStageExecutor` own the corresponding adapters. Physical request
 rebinding preserves the complete asset-ID/binding map and exact retained sources.
+PDK handoff and replacement admission are owned by the [module contract](Sources/Xcircuite/DESIGN.md#exact-pdk-manifest-handoff).
 An explicitly selected layout replaces the template initial snapshot; an unchanged
 layout/template preserves its existing authority. The domain constructor retains
 layout and process bindings in provenance. A changed PDK/source identity remains
@@ -102,6 +103,10 @@ request binder, artifact projections, fixtures and downstream consumers. Package
 tests cannot establish the unexecuted production profile.
 
 ### Test compilation ownership
+
+[PDKIdentityHandoffTests](Tests/PDKIdentityHandoffTests/DESIGN.md) independently
+verifies native PDK stage provenance, physical replacement admission and database
+source identity composition. It does not compile the broad XcircuiteTests target.
 
 ```text
 XcircuiteDatabaseProvidersTests -> XcircuiteDatabaseProviders + database public API

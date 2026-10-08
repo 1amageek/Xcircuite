@@ -2,6 +2,8 @@ import CircuiteFoundation
 import DesignFlowKernel
 import Foundation
 import PDKCore
+import PDKDiscovery
+import PDKSourceCapture
 import PDKKit
 import PDKStandardViews
 
@@ -48,17 +50,26 @@ public struct PDKOracleFlowStageExecutor: FlowStageExecutor {
         do {
             try await context.checkCancellation()
             try support.validate(stage: stage, stageID: stageID, toolID: toolID)
-            let manifestURL = try await manifestInput.resolveExisting(
-                projectRoot: try context.xcircuiteProjectRoot(),
+            let projectRoot = try context.xcircuiteProjectRoot()
+            let manifestBinding = try await manifestInput.resolveArtifactReference(
+                projectRoot: projectRoot,
                 runDirectory: try context.xcircuiteRunDirectory(),
-                infrastructure: context.infrastructure
+                infrastructure: context.infrastructure,
+                artifactID: "pdk-manifest",
+                kind: .technology,
+                format: .json
             )
             let oracleURL = try await oracleInput.resolveExisting(
                 projectRoot: try context.xcircuiteProjectRoot(),
                 runDirectory: try context.xcircuiteRunDirectory(),
                 infrastructure: context.infrastructure
             )
-            let pdk = try PDKManifestReferenceBuilder().makeReference(for: manifestURL)
+            let pdk = try await LocalPDKManifestLoader().loadExact(
+                reference: manifestBinding.reference,
+                at: manifestBinding.localLocator(),
+                relativeTo: projectRoot,
+                captureBudget: PDKSourceCapturePolicy.defaultBudget
+            ).reference
             let oracle = try support.inputReference(
                 for: oracleURL,
                 context: context,

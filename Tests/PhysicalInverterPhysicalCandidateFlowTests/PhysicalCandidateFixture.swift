@@ -165,8 +165,8 @@ struct PhysicalCandidateFixture: Sendable {
             ecoAction: .moveCell, ecoTargetCellID: "U1", ecoDeltaX: delta, ecoDeltaY: 0,
             implementationConstraints: .init(routeWidth: 240, routeSpacing: 240))
         configuration.maximumRoutingCandidateChecks = 65_536
-        let reference = PDKReference(manifest: pdk.reference, manifestLocator: try timing.pdk.localLocator(),
-            processID: timing.manifest.processID, version: timing.manifest.version, digest: pdk.reference.digest.hexadecimalValue)
+        let reference = try PDKReference(manifest: pdk.reference, manifestLocator: try timing.pdk.localLocator(),
+            processID: timing.manifest.processID, version: timing.manifest.version)
         let source: PhysicalDesignSnapshot
         if let base { source = base } else { source = try await initialSnapshot() }
         if base == nil { #expect(source.routes.isEmpty) }

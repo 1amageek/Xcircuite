@@ -470,12 +470,11 @@ struct ReleaseFlowStageExecutorTests {
             ),
             authorizationBinding: try authorizationArtifact.releaseBinding(),
             physicalDesign: physical,
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdkArtifact.reference,
                 manifestLocator: try pdkArtifact.localLocator(),
                 processID: "sky130",
-                version: "1",
-                digest: pdkArtifact.digest.hexadecimalValue
+                version: "1"
             ),
             pdkManifestBinding: try pdkArtifact.releaseBinding(),
             streamOut: StreamOutGenerationRequest(
@@ -705,12 +704,11 @@ struct ReleaseFlowStageExecutorTests {
             exactReleaseBundle: exactReleaseBundle,
             authorizationBinding: try authorizationArtifact.releaseBinding(),
             physicalDesign: physicalDesign,
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdkManifest.reference,
                 manifestLocator: try pdkManifest.localLocator(),
                 processID: "fixture-process",
-                version: "1",
-                digest: pdkManifest.digest.hexadecimalValue
+                version: "1"
             ),
             pdkManifestBinding: try pdkManifest.releaseBinding(),
             streamOut: StreamOutGenerationRequest(

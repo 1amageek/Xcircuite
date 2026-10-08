@@ -273,12 +273,11 @@ struct LogicEngineFlowStageExecutorTests {
                 cornerIDs: ["typical"]
             )],
             constraints: try constraints.logicArtifactBinding(),
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdk.reference,
                 manifestLocator: try pdk.localLocator(),
                 processID: "fixture",
-                version: "1",
-                digest: pdkDigest
+                version: "1"
             )
         )
         let requestPath = try writeRequest(request, name: "synthesis-request.json", root: root)
@@ -387,12 +386,11 @@ struct LogicEngineFlowStageExecutorTests {
                 cornerIDs: ["typical"]
             )],
             constraints: try constraints.logicArtifactBinding(),
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdk.reference,
                 manifestLocator: try pdk.localLocator(),
                 processID: "fixture",
-                version: "1",
-                digest: pdk.digest.hexadecimalValue
+                version: "1"
             )
         )
         let requestBinding = try writeJSON(
@@ -546,12 +544,11 @@ struct LogicEngineFlowStageExecutorTests {
                 cornerIDs: ["typical"]
             )],
             constraints: try constraints.logicArtifactBinding(),
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdk.reference,
                 manifestLocator: try pdk.localLocator(),
                 processID: "fixture",
-                version: "1",
-                digest: pdk.digest.hexadecimalValue
+                version: "1"
             )
         )
         let synthesisRequestBinding = try writeJSON(
@@ -763,12 +760,11 @@ struct LogicEngineFlowStageExecutorTests {
                 cornerIDs: ["typical"]
             )],
             constraints: try constraints.logicArtifactBinding(),
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdk.reference,
                 manifestLocator: try pdk.localLocator(),
                 processID: "fixture",
-                version: "1",
-                digest: pdkDigest
+                version: "1"
             )
         )
         let synthesisRequestPath = try writeRequest(

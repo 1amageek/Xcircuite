@@ -673,8 +673,7 @@ struct DFTFlowStageExecutorTests {
         designDigest: String,
         cellLibraryReference: DFTCellLibraryReference? = nil,
         additionalInputBindings: [DFTArtifactBinding] = [],
-        pdkArtifact: DFTArtifactBinding? = nil,
-        pdkDigest: String? = nil
+        pdkArtifact: DFTArtifactBinding? = nil
     ) throws -> DFTRequest {
         let constraints = try writeArtifact(
             root: root,
@@ -719,12 +718,11 @@ struct DFTFlowStageExecutorTests {
                 artifact: constraints.reference,
                 modeIDs: ["test"]
             ),
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdk.reference,
                 manifestLocator: try pdk.flowArtifactBinding().localLocator(),
                 processID: "fixture-process",
-                version: "1",
-                digest: pdkDigest ?? pdk.reference.digest.hexadecimalValue
+                version: "1"
             ),
             cellLibrary: cellLibraryReference,
             operation: .scanInsertion,

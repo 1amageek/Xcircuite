@@ -137,12 +137,11 @@ struct ElectricalSignoffRepairRevisionFlowStageExecutorTests {
             ),
             constraints: constraintArtifact,
             requestedModeIDs: ["functional"],
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdkBinding.reference,
                 manifestLocator: try pdkBinding.localLocator(),
                 processID: "fixture",
-                version: "1",
-                digest: pdkDigest
+                version: "1"
             ),
             inputLayout: PhysicalDesignReference(
                 layoutArtifact: layoutArtifact,

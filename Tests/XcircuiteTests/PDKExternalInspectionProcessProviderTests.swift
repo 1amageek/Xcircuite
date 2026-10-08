@@ -4,6 +4,8 @@ import DesignFlowKernel
 import PDKKit
 import PDKCore
 import PDKDiscovery
+import PDKSourceCapture
+import PDKDiscovery
 import PDKStandardViews
 import PDKValidation
 import Testing
@@ -114,7 +116,7 @@ struct PDKExternalInspectionProcessProviderTests {
         _ = try await makeContext(root: root, runID: "pdk-external-rule-deck-failure")
         let fixtureRoot = try makeFixtureProject(root: root)
         let manifestURL = fixtureRoot.appending(path: "valid-pdk/pdk.json")
-        let pdk = try PDKManifestReferenceBuilder().makeReference(for: manifestURL)
+        let pdk = try await LocalPDKManifestLoader().discover(at: ArtifactLocator(location: try ArtifactLocation(fileURL: manifestURL), role: .input, kind: .technology, format: .json), relativeTo: root, captureBudget: PDKSourceCapturePolicy.defaultBudget).reference
         let request = PDKRuleDeckInspectionRequest(
             runID: "pdk-external-rule-deck-failure",
             inputs: [pdk.manifestLocator],

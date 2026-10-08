@@ -1,6 +1,8 @@
 import DesignFlowKernel
 import Foundation
 import PDKCore
+import PDKDiscovery
+import PDKSourceCapture
 import PDKValidation
 
 public struct PDKValidationFlowStageExecutor: FlowStageExecutor {
@@ -70,9 +72,12 @@ public struct PDKValidationFlowStageExecutor: FlowStageExecutor {
                 kind: .technology,
                 format: .json
             )
-            let manifestURL = try manifestBinding.localLocator().location
-                .resolvedFileURL(relativeTo: projectRoot)
-            let pdk = try PDKManifestReferenceBuilder().makeReference(for: manifestURL)
+            let pdk = try await LocalPDKManifestLoader().loadExact(
+                reference: manifestBinding.reference,
+                at: manifestBinding.localLocator(),
+                relativeTo: projectRoot,
+                captureBudget: PDKSourceCapturePolicy.defaultBudget
+            ).reference
             let request = PDKValidationRequest(
                 runID: context.runID,
                 inputs: [pdk.manifestLocator],
@@ -80,7 +85,8 @@ public struct PDKValidationFlowStageExecutor: FlowStageExecutor {
                 requiredAssetRoles: requiredAssetRoles,
                 requiredCornerIDs: requiredCornerIDs,
                 requireAssetIdentity: requireAssetIdentity,
-                validateCrossViews: validateCrossViews
+                validateCrossViews: validateCrossViews,
+                projectRootPath: projectRoot.path(percentEncoded: false)
             )
             let result = try await engine.execute(request)
             try await XcircuiteCandidateStageInputConsumer()

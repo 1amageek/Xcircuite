@@ -372,12 +372,11 @@ struct Sky130AgentLoopAcceptanceFixture {
                 cornerIDs: ["typical"]
             )],
             constraints: try synthesisConstraints.logicArtifactBinding(),
-            pdk: PDKReference(
+            pdk: try PDKReference(
                 manifest: pdk.reference,
                 manifestLocator: try pdk.localLocator(),
                 processID: "sky130A",
-                version: "open-reference-v1",
-                digest: pdk.reference.digest.hexadecimalValue
+                version: "open-reference-v1"
             )
         )
         let synthesisRequestArtifact = try await persistProjectArtifact(

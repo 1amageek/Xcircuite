@@ -40,6 +40,24 @@ Runtime spec -> validated domain stage adapter -> exact artifact resolver
 
 ## Contracts and Invariants
 
+### Exact PDK manifest handoff
+
+PDK validation, view, rule and oracle adapters resolve a complete flow binding and
+call [PDKManifestLoading](../../../PDKKit/Sources/PDKDiscovery/ManifestLoading/DESIGN.md)
+`loadExact` with that reference and availability. They preserve producer role,
+kind, format, digest and byte count. Path inputs discover identity once through
+the host resolver; already-bound inputs retain upstream identity. Loader failure
+prevents engine invocation and successful artifacts. The domain engine retains
+its own exact input admission; host capture does not establish qualification.
+
+An explicitly replaced PhysicalDesign PDK is loaded exactly and its process/version
+must match the template before rebuilding the schema-7 request. Unchanged PDK
+bindings retain the template reference and locator. Snapshot/source compatibility
+remains the domain owner's responsibility. Tests must exercise actual native stage
+execution, retained provenance, output-role inputs, source mismatch refusal and
+replacement metadata mismatch before engine invocation.
+
+
 Native timing release intake distinguishes ordinary analytical completion from
 production scope. [TimingEngine cap-load reduction](../../../TimingEngine/Sources/TimingCore/ParasiticReduction/DESIGN.md)
 and its native STA/SI contracts own the approximation and retained loss evidence.
