@@ -1,0 +1,176 @@
+# Profile Execution Composition
+
+## Purpose and Scope
+
+Status: proposed, not implemented. Parent: [Xcircuite module](../DESIGN.md).
+No children. Own exact profile replay, domain preparation/matching invocation and
+retained execution lineage for profile-aware stages. PN5 initially composes Native
+CPU SPICE op/DC/transient and native STA; other requested scopes require real
+domain coverage or explicit blocked outcomes. No AgentHarness facade is introduced.
+
+## Responsibilities and Boundaries
+
+Resolve mount/provider availability and exact database references; compose the
+existing PDK admission/matcher, domain prepared APIs and database profile adapter.
+Do not implement domain parsing, configuration hashing, numerical dispatch or
+storage/recovery. DesignFlowKernel owns lifecycle/approval/resume policy; this
+component supplies exact evidence and explicit failures to that owner.
+
+## Related Designs
+
+| Design | Relationship | Contract Used | Summary | Cautions |
+|---|---|---|---|---|
+| [Module](../DESIGN.md) | parent | Flow artifact resolution and result persistence | Stage composition | Existing manifest handoff remains separate evidence |
+| [PDK binding](../../../../PDKKit/Sources/PDKProfileAdmission/Consumption/ExecutionBinding/DESIGN.md) | depends on | Non-overridable source/profile comparison | Exact expectation match | Matched inputs are not numerical/qualification success |
+| [CoreSpice](../../../../CoreSpice/Sources/CoreSpice/NativeExecution/DESIGN.md) | depends on | Native prepared owner and actual numerical output | Simulation | Host stops owning numerical dispatch |
+| [STA](../../../../TimingEngine/Sources/STAEngine/PreparedExecution/DESIGN.md) | depends on | Prepared library/configuration/scenarios | Timing | Preserve strict process/source join |
+| [Timing inspection](../../../../TimingEngine/Sources/TimingPDKProfileInspection/DESIGN.md) | depends on | Actual retained Liberty catalog | Shared parse through replay/execution | Session lifetime must be closed explicitly |
+| [PDK DB runtime](../../../../PDKDesignDatabaseIntegration/Sources/PDKDesignDatabaseRuntimeAdapter/ProfileRetention/DESIGN.md) | depends on | Exact snapshot reader, fresh replay and separate contribution | Canonical retained claim | Public retained value is not DB authority |
+| [Workspace](../../../../DESIGN_WORKSPACE_ARCHITECTURE.md) | coordinates with | Exact mounts/locks and single-database plans | Canonical state | No implicit latest or cross-database write |
+| [Flow kernel](../../../../DesignFlowKernel/DESIGN.md) | depends on | Ledger, terminal state and resume decision | Flow policy | No input success substitutes for approval |
+
+## Architecture
+
+```mermaid
+flowchart TD
+  Exact[Exact DB revision or explicit standalone profile] --> Read[Read immutable retained definition/claim]
+  Read --> Admit[Fresh admission with exact availability]
+  Admit --> Prepare[Domain preparation and actual identities]
+  Prepare --> Match[PDK scoped projection and execution-source match]
+  Match --> Run[Execute same prepared owner]
+  Run --> Verify[Bind actual output to prepared identities]
+  Verify --> Persist[Persist request, claims, observations and outputs]
+  Persist --> Gate[FlowKernel result and policy]
+```
+
+## Contracts and Invariants
+
+Current facts: SimulationExecutionRequest accepts String/fileName/caller inputs;
+SimulationFlowStageExecutor checks root-only lineage; CoreSpiceSimulationEngine
+owns numerical dispatch. Canonical contribution composition currently registers
+only the older process adapter. The new profile reader/replayer already works,
+but these host calls are absent. References:
+[request](../SimulationExecuting.swift), [stage](../SimulationFlowStageExecutor.swift),
+[driver](../CoreSpiceSimulationEngine.swift),
+[registration](../XcircuiteCanonicalDesignDatabaseContributions.swift).
+
+HE-01: A profile stage request contains explicit requirement/corner IDs, exact
+definition/manifest references, retained claim identity, domain typed settings and
+condition policy. Database mode also requires database ID, exact revision, profile
+facet root and dependency-lock digest. Standalone mode supplies explicit input
+bindings and no invented DB authority. Availability/resolution evidence is separate
+from semantic identity. Caller expected configuration identity may constrain a
+replay; the domain must always compute actual identity independently.
+
+HE-02: Register PDKDatabaseProfileRuntimeAdapter.contribution() explicitly beside
+the old process contribution. Read profile state from the authenticated exact
+snapshot and compare returned revision/facet root with the requested values.
+Copy the required immutable profile/lock state while the snapshot lease is valid;
+await close before releasing its lifetime. Resolve exact source availability and
+call existing fresh replay. A caller-created PDKDatabaseRetainedProfile is data,
+not an authenticated snapshot. Never trust its public fields without the exact
+read. No implicit latest revision, mount override of canonical dependency or
+decoded-claim-to-admission conversion is allowed.
+
+HE-03: Create scoped inspector/accounting owners, freshly admit, then obtain actual
+domain preparation. The circuit root and design/constraints/parasitic inputs are
+outside the PDK source subset but inside full execution provenance. Their active
+PDK include entries retain actual parent/context. Build PDKConsumerRequirement
+with the domain-computed configuration identity; project explicit requirements and
+invoke the EB/CP matcher using domain observations. Expected projection data cannot
+supply actual sources, parameters, mappings, selected raw condition or runtime PVT.
+Retain all exact owner objects through completion; perform no second source read
+or parse to generate an apparently matching claim.
+
+HE-04: Persist an immutable domain preparation observation artifact and the matched
+input claim before numerical dispatch. Its domainEvidenceReference authenticates
+that preparation observation, not a completed run. Execute exactly that prepared
+owner. Verify the output retains its full input/configuration identities, actual
+schedule and completed domain status. Persist the result and actual model/run
+receipts separately, joined to the preparation/binding identities. An input match
+or declared model inventory cannot be promoted to executed-model coverage.
+
+HE-05: Simulation lineage changes from one root reference to the exact ordered
+full input table plus occurrence/context graph identity. Capture-backed references
+are producer-defined roles; retained inputs are not relabeled output artifacts.
+Repeated occurrences may share bytes but remain distinct provenance records.
+STA retains manifest/libraries/design/SDC/optional SPEF plus actual config and
+characterization selection. Hash/count and producer-lineage checks cover every
+persisted preparation/result artifact. Store under one run/candidate identity;
+partial persistence is failure and publishes no successful stage gate.
+
+HE-06: Resume reopens the same authoritative revision/facet/lock, resolves exact
+content, freshly admits, prepares the retained typed request and recomputes actual
+input/configuration/selection/binding identities. Reuse evidence only if all match
+the retained supported schema/algorithm scope and all required artifacts verify.
+Changed include bytes, inherited parameters, section, selected corner, config,
+semantic dependencies or algorithm invalidate reuse explicitly. Changed availability
+alone may change resolution-evidence digest while semantic identities remain equal.
+FlowKernel decides a new verification/candidate action; no silent rerun/overwrite
+or compatibility default repairs an obsolete record.
+
+HE-07: Canonical profile ingestion remains an explicit single-database immutable
+plan/submit operation using the existing ingester and actual admitted owner.
+Retain exact existing input-role references and all selected source bindings.
+Run preparation/consumption/results are immutable artifacts in the existing ledger;
+this sprint does not add a second canonical consumption facet, dependency lock or
+database implementation. Unknown mutation outcome uses existing reconciliation,
+not a second write. Record-only domain condition policy is an explicit scope,
+never implied production/nominal-condition assurance.
+
+Proposed host interfaces are deliberately domain-specific: a profile simulation
+stage depends on SPICESimulationPreparing, SPICENativePreparing and
+SPICENativeExecuting; timing depends on STAExecutionPreparing and
+STAPreparedExecuting. Profile reads/replay depend on the existing
+PDKDatabaseProfileReading/Replaying protocols. Resolver/read/persist interfaces
+remain the current host contracts. No additional universal execution service is
+required; this directory owns their composition and tests.
+
+## Runtime Flows
+
+The diagram is causal stage execution, not new FlowKernel lifecycle states.
+Any read/admission/preparation/match failure prevents dispatch. Cancellation joins
+active domain work and awaited resource/session closure before returning. Execution
+or persistence failure records its precise phase and available immutable artifacts,
+but cannot publish a completed domain/flow gate. Cleanup failure propagates through
+existing typed host error handling and is not dropped by fire-and-forget tasks.
+
+## State, Ownership, and Lifecycle
+
+Snapshot/read sessions have scoped leases. Admission owns captured input backing;
+domain preparation owns parsed/lowered/configuration state; matched consumption
+retains its projection and new stage storage; numerical run owns mutable workspace.
+The host retains each until its publication boundary and awaits async closure.
+Persistent DB state stays in DesignDatabase; `.xcircuite` owns mounts/availability
+and run metadata only. No callback or I/O runs inside resource-accountant locks.
+
+## Failure, Concurrency, and Constraints
+
+Host errors preserve lower typed causes and identify exact-reference/facet/lock,
+profile mismatch, entry/context, preparation/config, output-lineage, unsupported
+coverage, cancellation, cleanup and persistence failures. Resource policies are
+explicit per owner: DB query/document/page bounds, PDK shared invocation budget,
+stage/domain preparation budget, numerical limits and artifact write bounds.
+The existing DB profile JSON codec checks output size after encoding; its proof is
+bounded document I/O, not cooperative allocation admission. Do not generalize it.
+No new numeric quotas or operating ranges are guessed in this design.
+Native CPU/SQLite scope is distinct from Metal, external backend and WASM/Embedded.
+
+## Verification and Change Impact
+
+Proposed dedicated ProfileExecutionTests standard shard depends on host composition;
+it runs real public APIs/CLI on small deterministic fixtures, without the broad
+qualification test product. Prove actual transient IC waveform, stimulus/supply
+distinction, distinct STA corner delays, full include lineage, wrong context/section/
+config refusal before a spy's dispatch, output identity tampering, SQLite close/reopen
+with fresh admission, wrong revision/root/lock, changed include and config on resume,
+relocation with stable semantic identity, missing retained artifact and cancellation.
+Normal-graph execution is required after dependency adoption; override proof is
+explicitly temporary and does not establish that integration.
+
+Host retained profile-run/consumption records receive a new required schema-1
+document and exact artifact bindings; existing flow runtime-spec/result schemas
+advance wherever those fields are added. No reader defaults absent new fields.
+STA's v4 request/result migration is domain-owned. Process/profile DB facets retain
+their existing independent v1 schemas because no canonical state contract changes.
+Inventory/help/CLI readers and standard test shard selection migrate together.

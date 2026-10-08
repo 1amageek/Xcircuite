@@ -35,7 +35,7 @@ The database/provider boundary is owned by the
 | [ElectricalSignoffEngine](../ElectricalSignoffEngine/DESIGN.md) | depends on | Native topology and explicit sheet-material profile | Preserve actual route width and retain typed unknown failure |
 | [Timing integration](../TimingDesignDatabaseIntegration/DESIGN.md) | depends on | Exact timing facet schema and runtime adapter | Adopt the same TimingEngine revision |
 | [DFT integration](../DFTDesignDatabaseIntegration/DESIGN.md) | depends on | Exact DFT facet schema and runtime adapter | Timing integration revision must match the host |
-| [PDKKit](../PDKKit/DESIGN.md) | planned depends on | Exact selected profile admission and consumer projection | Preserve domain capability and qualification checks |
+| [PDKKit](../PDKKit/DESIGN.md) | depends on | Current exact manifest handoff; proposed profile admission/consumption | Profile composition remains pending; preserve domain capability and qualification |
 | [TimingEngine](../TimingEngine/DESIGN.md) | depends on | Exact process/corner Liberty admission | Library corner support cannot be inferred from selected global corners |
 | [PEXEngine](../PEXEngine/DESIGN.md) | depends on | Actual native extraction request/result and capture/retry | Exact revision adoption requires real backend evidence |
 | [ReleaseEngine](../ReleaseEngine/DESIGN.md) | depends on | Exact release authorization | A host status cannot promote trust |
