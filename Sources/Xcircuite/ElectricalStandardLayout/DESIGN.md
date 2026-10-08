@@ -22,6 +22,7 @@ The electrical engine owns topology, resistance, current and electrical findings
 | [Module](../DESIGN.md) | parent | Exact source identity and flow failure | Host composition | Successful preparation is not process qualification |
 | [Layout path geometry](../../../../semiconductor-layout/Sources/LayoutCore/PathGeometry/DESIGN.md) | depends on | Actual path width and endpoint cap | Geometry authority | Cap styles are part of the footprint |
 | [Layout I/O](../../../../semiconductor-layout/Sources/LayoutIO/DESIGN.md) | depends on | Standard source conversion | Document decoding | A default DEF width must match source LEF preferred WIDTH |
+| [Conductor capture](../../../../semiconductor-layout/Sources/LayoutVerify/ConductorCapture/DESIGN.md) | depends on | Captured integer pin bands, coordinate units and actual contact incidence | Pin access geometry authority | Raw hierarchy geometry is not the captured integer geometry |
 | [DEF](../../../../swift-mask-data/Sources/DEF/DESIGN.md) | depends on | Default and explicit routing-point extensions | Standard geometry | The normal-wire IR width placeholder is not process width |
 | [Physical routing](../../../../PhysicalDesignEngine/Sources/PhysicalDesignCore/RoutingGeometry/DESIGN.md) | depends on | Known per-segment width and square-ended native conductors | Canonical geometry | Nil width remains unknown; canonical JSON is resume authority |
 | [Electrical core](../../../../ElectricalSignoffEngine/DESIGN.md) | used by | Actual route width, units and explicit material profile | Native signoff input | Measured PEX resistance and sheet resistance have distinct authority |
@@ -100,12 +101,24 @@ Exact standard source + source technology + explicit layer map + selected cell L
   source wire endpoint graph on its layer. The source port layer remains access-layer authority; the contacted wire layer
   and incident via/master references are retained separately. Source shape/endpoint ordinal, exact
   instance/master/pin, normalized pose, port rectangle and net are retained as
-  snapshot metadata. Centers, nearest points and fabricated endpoints are not
+  snapshot metadata. Each `sourcePinAccess` record retains `capturedPort` with
+  integer `minX`, `minY`, `maxX`, `maxY` and `unitsPerMicron` from the same captured
+  pin band. Its existing `port` rectangle is a micrometer display projection of
+  those integer bounds, not numerical admission authority. Existing endpoint,
+  source wire, layer and via identity fields retain their meaning.
+  Centers, nearest points and fabricated endpoints are not
   access authority. Zero/multiple supported endpoints block preparation.
-  Public hierarchy capture represents transformed rectangles as polygons. The
-  host admits this representation only when its four distinct vertices are the
-  exact four rectangle corners and all consecutive edges are axis aligned;
-  arbitrary polygon envelopes never supply port authority.
+  The host admits exactly one positive-area captured pin band. It never unions
+  bands or uses an arbitrary polygon envelope. Public native capture owns source
+  pin admission and checked integer orthogonal transformation; transformed raw
+  hierarchy Double polygons do not supply bounds for endpoint selection.
+  Document and capture DBU scales must be positive exactly representable Int64
+  integers, with the capture scale an integer multiple of the document scale.
+  Existing source endpoint coordinates are multiplied by that ratio with checked
+  Int64 arithmetic and compared inclusively with the captured bounds. Overflow
+  or an inexact scale relationship fails explicitly. Captured half-grid bounds
+  remain on the capture lattice rather than being rounded back to document DBU;
+  endpoint coordinates in the returned snapshot remain the original source DBU.
 - Direct component pins retain exact DEF instance name as `cellID` and exact pin
   name. Arrays/nested occurrences lack proven canonical identity mapping and are
   typed unsupported. Source direction is preserved; role cannot supply direction.
@@ -203,6 +216,20 @@ master-body preservation are independently owned by LayoutIO.
 owns stage input bindings, normal-output producer persistence and blocked preparation.
 [ElectricalStandardPinAccessTests](../../../Tests/XcircuiteTests/ElectricalStandardPinAccessTests.swift)
 owns source endpoint selection and missing/multiple/conflicting/direction refusal.
+Its typed admission failures, cancellation and the existing contact-probe budget
+remain required.
+[ElectricalStandardPinGridTests](../../../Tests/XcircuiteTests/ElectricalStandardPinGridTests.swift)
+owns the canonical FN boundary regression and actual source-bound DEF/LEF import
+under all eight standard orientations. The canonical regression must exercise
+source x400..800/y2000..2400 under FN translation 12200/10000 DBU: its world
+source-grid x bounds are 11400..11800, and the existing endpoint at x11800 must
+remain admitted even though the derived Double maximum is
+11.799999999999999 micrometers. Actual DEF cases must retain the original source
+placement, instance/master/pin/net identity and exact existing boundary endpoint
+through the public converter and builder for each orientation.
+The retained integer bounds and capture scale must agree with public capture;
+source endpoint/ordinal and contact identity must remain unchanged. These are
+focused completion conditions, not a claim of runtime success.
 [ElectricalRouteWidthTests](../../../Tests/XcircuiteTests/ElectricalRouteWidthTests.swift)
 owns actual native standard-footprint composition and width-dependent signoff.
 Actual native routing retained JSON/DEF must be decoded through this component
@@ -222,8 +249,7 @@ observable. Changes to source conversion or material semantics require recheckin
 this boundary and its direct electrical consumers.
 
 [ElectricalStandardCellFrameTests](../../../Tests/XcircuiteTests/ElectricalStandardCellFrameTests.swift)
-owns canonical builder eight-pose projection and source-admission failures;
-actual standard-import composition remains scoped to the same-candidate N pose.
+owns canonical builder eight-pose projection and source-admission failures.
 Cell-frame regression evidence must exercise the public builder with the actual
 LEF frame width 1.8 micrometers and DEF translation 10.4 micrometers at 1000 DBU
 per micrometer: the maximum x is the integer 12200, independent of floating-point
@@ -231,12 +257,14 @@ addition. Tests also cover all eight orientations, row-major repetition, no-LEF
 rectangle/polygon frames and explicit off-grid/overflow/unsupported refusals.
 This frame profile intentionally excludes no-LEF PATH masters; their prior
 floating-point envelope does not establish canonical placement dimensions.
-Eight-orientation and repetition evidence proves the builder's admitted canonical
-LayoutDocument boundary. Layout I/O still owns normalization of actual DEF poses;
-its floating-point non-N normalization may produce a translation that fails this
-strict admission. This change does not repair that independent conversion limit
-or generalize canonical-frame tests to all standard DEF orientations. The actual
-same-candidate N pose remains the standard-input composition proof.
+Eight-orientation and repetition checks establish the builder's admitted canonical
+LayoutDocument boundary. Original DEF/LEF numeric admission, integer SIZE-based
+pose normalization and inverse export are owned by
+[Layout I/O](../../../../semiconductor-layout/Sources/LayoutIO/DESIGN.md).
+The separate PinGrid tests must check adoption of that source normalization
+contract through actual eight-orientation standard import; canonical CellFrame
+tests do not replace that evidence. The B7 same-candidate lifecycle fixture remains
+specifically an N-pose composition fixture.
 
 The actual native DEF fixture binds the selected standard-cell LEF used by native
 routing, checks source access endpoints and scoped identities, and executes native

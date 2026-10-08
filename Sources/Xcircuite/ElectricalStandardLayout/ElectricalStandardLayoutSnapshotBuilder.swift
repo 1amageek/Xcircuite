@@ -144,6 +144,14 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         let ordinal: Int
     }
 
+    private struct CapturedPinPort: Codable {
+        let minX: Int64
+        let minY: Int64
+        let maxX: Int64
+        let maxY: Int64
+        let unitsPerMicron: Int64
+    }
+
     private struct PinAccess: Codable {
         let pinID: String
         let cellID: String?
@@ -151,6 +159,7 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
         let pin: String
         let net: String
         let port: LayoutRect
+        let capturedPort: CapturedPinPort
         let pose: [LayoutTransform]
         let sourceWireID: String
         let sourceSegmentID: String
@@ -176,6 +185,15 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
                 tech: technology, conductiveLayers: layers, cellID: topCell.id, limits: limits)
         } catch LayoutConductorCaptureError.cancelled {
             throw CancellationError()
+        }
+        guard let sourceUnits = Int64(exactly: scale), sourceUnits > 0,
+              let captureUnits = Int64(exactly: capture.coordinateUnits.scale.databaseUnitsPerMicrometer),
+              captureUnits > 0, captureUnits % sourceUnits == 0 else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("pin capture scales require positive integer DBU and an exact integer multiple")
+        }
+        let endpointMultiplier = captureUnits / sourceUnits
+        guard endpointMultiplier > 0 else {
+            throw ElectricalStandardLayoutImportError.malformedGeometry("pin capture scale must not coarsen source endpoint coordinates")
         }
         var degree: [EndpointKey: Int] = [:]
         var endpoints: [WireEndpoint] = []
@@ -226,9 +244,19 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
                   let net = netContext.nameByID[declared.netID],
                   let direction = sourcePin.direction,
                   let portLayer = technology.layerDefinition(for: sourcePin.layer)?.gdsLayer,
-                  let port = exactPortRectangle(capture.hierarchy.pinGeometries[capturedPin.sourcePinIndex]) else {
+                  capturedPin.bands.count == 1, let band = capturedPin.bands.first,
+                  band.minX < band.maxX, band.minY < band.maxY else {
                 throw ElectricalStandardLayoutImportError.pinAccessUnavailable("missing source net, direction or rectangular port for \(cellID ?? "top"):\(sourcePin.name)")
             }
+            let capturedPort = CapturedPinPort(minX: Int64(band.minX), minY: Int64(band.minY),
+                maxX: Int64(band.maxX), maxY: Int64(band.maxY), unitsPerMicron: captureUnits)
+            // Display geometry is derived from admitted integer bounds; endpoint
+            // membership and retained exact evidence use the captured lattice.
+            let displayScale = Double(captureUnits)
+            let port = LayoutRect(origin: .init(x: Double(capturedPort.minX) / displayScale,
+                                                y: Double(capturedPort.minY) / displayScale),
+                size: .init(width: Double(capturedPort.maxX - capturedPort.minX) / displayScale,
+                            height: Double(capturedPort.maxY - capturedPort.minY) / displayScale))
             guard capturedPin.componentIndices.count == 1,
                   let componentIndex = capturedPin.componentIndices.first,
                   !capture.shortComponentIndices.contains(componentIndex),
@@ -254,9 +282,16 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
                     throw ElectricalStandardLayoutImportError.pinAccessUnavailable("terminal contact probe budget exhausted")
                 }
                 remainingProbes -= 1
-                let x = Double(endpoint.key.x) / scale, y = Double(endpoint.key.y) / scale
-                if wireIDs.contains(endpoint.routeID), x >= port.minX, x <= port.maxX,
-                   y >= port.minY, y <= port.maxY { candidates.append(endpoint) }
+                guard wireIDs.contains(endpoint.routeID) else { continue }
+                let x = endpoint.key.x.multipliedReportingOverflow(by: endpointMultiplier)
+                let y = endpoint.key.y.multipliedReportingOverflow(by: endpointMultiplier)
+                guard !x.overflow, !y.overflow else {
+                    throw ElectricalStandardLayoutImportError.malformedGeometry("pin access endpoint coordinate arithmetic overflows")
+                }
+                if x.partialValue >= capturedPort.minX, x.partialValue <= capturedPort.maxX,
+                   y.partialValue >= capturedPort.minY, y.partialValue <= capturedPort.maxY {
+                    candidates.append(endpoint)
+                }
             }
             guard candidates.count == 1, let endpoint = candidates.first else {
                 throw ElectricalStandardLayoutImportError.pinAccessUnavailable("expected one source terminal for \(cellID ?? "top"):\(sourcePin.name), found \(candidates.count)")
@@ -272,39 +307,13 @@ public struct ElectricalStandardLayoutSnapshotBuilder: Sendable {
             })
             let vias = viaIndices.map { capture.hierarchy.vias[$0] }
             records.append(.init(pinID: id, cellID: cellID, master: master, pin: sourcePin.name,
-                net: net, port: port, pose: occurrence.transforms, sourceWireID: endpoint.routeID,
+                net: net, port: port, capturedPort: capturedPort, pose: occurrence.transforms, sourceWireID: endpoint.routeID,
                 sourceSegmentID: endpoint.segmentID, sourceEndpointOrdinal: endpoint.ordinal,
                 wireLayer: endpoint.key.layer, portLayer: portLayer,
                 contactedViaIDs: Set(vias.map { $0.id.uuidString }).sorted(),
                 contactedViaMasters: Set(vias.map(\.viaDefinitionID)).sorted()))
         }
         return (pins.sorted { $0.id < $1.id }, records.sorted { $0.pinID < $1.pinID })
-    }
-
-    private func exactPortRectangle(_ geometry: LayoutGeometry) -> LayoutRect? {
-        switch geometry {
-        case let .rect(rect):
-            return rect
-        case let .polygon(polygon):
-            let points = polygon.points
-            guard points.count == 4, Set(points).count == 4,
-                  let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
-                  let minY = points.map(\.y).min(), let maxY = points.map(\.y).max(),
-                  minX < maxX, minY < maxY else { return nil }
-            let corners: Set<LayoutPoint> = [
-                .init(x: minX, y: minY), .init(x: maxX, y: minY),
-                .init(x: maxX, y: maxY), .init(x: minX, y: maxY)
-            ]
-            guard Set(points) == corners else { return nil }
-            for index in points.indices {
-                let a = points[index], b = points[(index + 1) % 4]
-                guard (a.x == b.x) != (a.y == b.y) else { return nil }
-            }
-            return .init(origin: .init(x: minX, y: minY),
-                         size: .init(width: maxX - minX, height: maxY - minY))
-        case .path:
-            return nil
-        }
     }
 
     private func makeNets(
