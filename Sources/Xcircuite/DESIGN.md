@@ -284,3 +284,34 @@ order and slot names. Validation checks correspondence across these two orders
 through the explicit slot and input-purpose mapping without relaxing
 content/producer integrity. Actual numeric-candidate and direct LVS flow tests
 must execute the engine with arbitrary flow IDs and reject changed materializations.
+
+### Proposed exact PDK profile handoff
+
+Status: proposed successor composition, separate from implemented exact manifest
+handoff. [PDK profile admission](../../../PDKKit/Sources/PDKProfileAdmission/DESIGN.md)
+owns the selected process source guarantee; engines own executable semantics.
+The runtime carries an exact profile definition/claim plus an explicit stage
+requirement. It resolves availability, re-admits the profile and binds the stage
+projection into its typed request. Consumer intake and actual provenance are
+compared using the lower owner's consumption algorithm before a successful gate
+is published. `completed` inventory status or a decoded profile claim cannot
+substitute for admission. Persist the request, profile claim, actual consumption
+claim, budget observations and domain result under the same run/candidate identity.
+
+Native simulation must use CoreSpice's loaded-source graph rather than discarding
+include capture evidence after parse. Timing preserves its current strict
+corner/library selection. Physical/PEX/DRC/LVS/DFT and other profile-consuming
+adapters bind only their explicit required subset and retain actual view/deck/
+model/configuration evidence; a backend without consumption coverage remains
+blocked for that scope. Numerical capability, qualification, human approval and
+release authorization retain their owners. Existing release admission is not
+weakened by input-profile success.
+
+Resume reopens the same retained definition/revision and exact references, not
+current directory contents or a new latest PDK. Dependency/profile edits invalidate
+affected stage evidence and require a new explicit request/candidate; flow policy
+owns the re-verification decision. Database integration uses existing locks and
+single-database plans. Dedicated PDKIdentityHandoffTests (and planned profile
+cases) must be declared in the standard workspace shard inventory. Verify an
+actual include change, required optional asset absence, wrong corner/section,
+extra source, retained roundtrip and resume refusal through native stages.
