@@ -126,13 +126,13 @@ public struct XcircuiteFlowRuntime: Sendable {
             let ledger = try await workspaceStore.loadAttestedRunLedger(runID: request.runID)
             let context = FlowExecutionContext(workspaceID: request.workspaceID, runID: request.runID,
                 infrastructure: workspaceStore, toolRegistry: toolRegistry, healthResults: healthResults)
-            for stage in ledger.stages where stage.status == .succeeded {
+            for stage in ledger.stages {
                 if stage.artifacts.contains(where: { $0.logicalID == "profile-execution-record" }) {
                     guard let verifier = profileResumeVerifiers.first(where: { $0.stageID == stage.stageID }) else {
                         throw ProfileExecutionError.resumeMismatch("profile executor removed")
                     }
                     try await verifier.verifyReuse(stage: stage, context: context, store: workspaceStore)
-                } else if profileResumeVerifiers.contains(where: { $0.stageID == stage.stageID }) {
+                } else if stage.status == .succeeded, profileResumeVerifiers.contains(where: { $0.stageID == stage.stageID }) {
                     throw ProfileExecutionError.resumeMismatch("successful profile stage has no retained record")
                 }
             }

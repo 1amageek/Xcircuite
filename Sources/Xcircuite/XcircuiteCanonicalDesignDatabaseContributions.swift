@@ -16,6 +16,7 @@ enum XcircuiteCanonicalDesignDatabaseContributions {
             return [
                 try LogicDesignDatabaseRuntimeAdapter().contribution(),
                 try PDKDesignDatabaseRuntimeAdapter().contribution(),
+                try PDKDatabaseProfileRuntimeAdapter().contribution(),
                 try StandardCellLibraryDesignDatabaseRuntimeAdapter().contribution(),
                 try CircuitDesignDatabaseRuntimeAdapter().contribution(),
                 try LayoutDesignDatabaseRuntimeAdapter().contribution(),

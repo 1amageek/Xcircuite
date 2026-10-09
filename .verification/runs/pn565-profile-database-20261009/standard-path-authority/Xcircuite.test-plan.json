@@ -1,0 +1,230 @@
+{
+  "focusedShardIDs": [
+    "xcircuite-profile-execution"
+  ],
+  "registeredMethodIDs": [
+    "ProfileExecutionTests.ProfileCLITests/runAndResumeUseActualProfileFactoryAndImmutableEvidence()",
+    "ProfileExecutionTests.ProfileCancellationTests/contextCancellationJoinsExecutionBeforeReturn()",
+    "ProfileExecutionTests.ProfileCancellationTests/immutablePreparationAndMatchExistBeforeSameOwnerExecution()",
+    "ProfileExecutionTests.ProfileDatabaseTests/compilerRequiresFreshAdmissionAndExplicitSourceRootAuthority()",
+    "ProfileExecutionTests.ProfileDatabaseTests/databaseContextCLIApprovesHeldResultAndFreshResumeRefusesDrift()",
+    "ProfileExecutionTests.ProfileDatabaseTests/registeredCandidateColdReopenAndAuthenticatedExecutionRefuseWrongScope()",
+    "ProfileExecutionTests.ProfileRequestBoundaryTests/obsoleteRuntimeSchemaIsRejectedExplicitly()",
+    "ProfileExecutionTests.ProfileRequestBoundaryTests/oversizedPathRefusesBeforeUnboundedHashOrRead()",
+    "ProfileExecutionTests.ProfileResumeTests/actualFactoryRuntimeRefusesDriftBeforeSuccessfulStageReuse()",
+    "ProfileExecutionTests.ProfileResumeTests/freshReuseRefusesChangedConfigurationAndMissingRetainedArtifact()",
+    "ProfileExecutionTests.ProfileResumeTests/relocatedAvailabilityPreservesFreshSemanticPreparation()",
+    "ProfileExecutionTests.ProfileSimulationTests/actualOperatingPointAndStimulusSupplySweepDistinction()",
+    "ProfileExecutionTests.ProfileSimulationTests/actualTransientInitialVoltageFullLineageAndReceipts()",
+    "ProfileExecutionTests.ProfileSimulationTests/inheritedContextAndWrongConfigurationRefuseBeforeDispatch()",
+    "ProfileExecutionTests.ProfileSimulationTests/unsupportedPhysicsAndMissingExplicitRouteRefuseBeforeDispatch()",
+    "ProfileExecutionTests.ProfileSimulationTests/wrongActualLibrarySectionRefusesBeforeDispatch()",
+    "ProfileExecutionTests.ProfileTimingTests/distinctCornerDelaysAndSameOwnerAfterFilesChange()",
+    "ProfileExecutionTests.ProfileTimingTests/tamperedActualConsumptionCannotPublishCompletedRecord()"
+  ],
+  "schemaVersion": 1,
+  "selectedMethodIDs": [
+    "ProfileExecutionTests.ProfileCLITests/runAndResumeUseActualProfileFactoryAndImmutableEvidence()",
+    "ProfileExecutionTests.ProfileCancellationTests/contextCancellationJoinsExecutionBeforeReturn()",
+    "ProfileExecutionTests.ProfileCancellationTests/immutablePreparationAndMatchExistBeforeSameOwnerExecution()",
+    "ProfileExecutionTests.ProfileDatabaseTests/compilerRequiresFreshAdmissionAndExplicitSourceRootAuthority()",
+    "ProfileExecutionTests.ProfileDatabaseTests/databaseContextCLIApprovesHeldResultAndFreshResumeRefusesDrift()",
+    "ProfileExecutionTests.ProfileDatabaseTests/registeredCandidateColdReopenAndAuthenticatedExecutionRefuseWrongScope()",
+    "ProfileExecutionTests.ProfileRequestBoundaryTests/obsoleteRuntimeSchemaIsRejectedExplicitly()",
+    "ProfileExecutionTests.ProfileRequestBoundaryTests/oversizedPathRefusesBeforeUnboundedHashOrRead()",
+    "ProfileExecutionTests.ProfileResumeTests/actualFactoryRuntimeRefusesDriftBeforeSuccessfulStageReuse()",
+    "ProfileExecutionTests.ProfileResumeTests/freshReuseRefusesChangedConfigurationAndMissingRetainedArtifact()",
+    "ProfileExecutionTests.ProfileResumeTests/relocatedAvailabilityPreservesFreshSemanticPreparation()",
+    "ProfileExecutionTests.ProfileSimulationTests/actualOperatingPointAndStimulusSupplySweepDistinction()",
+    "ProfileExecutionTests.ProfileSimulationTests/actualTransientInitialVoltageFullLineageAndReceipts()",
+    "ProfileExecutionTests.ProfileSimulationTests/inheritedContextAndWrongConfigurationRefuseBeforeDispatch()",
+    "ProfileExecutionTests.ProfileSimulationTests/unsupportedPhysicsAndMissingExplicitRouteRefuseBeforeDispatch()",
+    "ProfileExecutionTests.ProfileSimulationTests/wrongActualLibrarySectionRefusesBeforeDispatch()",
+    "ProfileExecutionTests.ProfileTimingTests/distinctCornerDelaysAndSameOwnerAfterFilesChange()",
+    "ProfileExecutionTests.ProfileTimingTests/tamperedActualConsumptionCannotPublishCompletedRecord()"
+  ],
+  "shards": [
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-pdk-identity-handoff",
+      "purpose": "regression",
+      "selectors": [
+        "PDKIdentityHandoffTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-profile-execution",
+      "purpose": "regression",
+      "selectors": [
+        "ProfileExecutionTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-physical-electrical-flow",
+      "purpose": "regression",
+      "selectors": [
+        "PhysicalInverterElectricalFlowTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-physical-candidate-flow",
+      "purpose": "regression",
+      "selectors": [
+        "PhysicalInverterPhysicalCandidateFlowTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-release-timing-scope-admission",
+      "purpose": "regression",
+      "selectors": [
+        "ReleaseTimingScopeAdmissionTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-1",
+      "purpose": "regression",
+      "selectors": [
+        "XcircuiteTests/XcircuiteFlowRuntimeTests",
+        "XcircuiteTests/XcircuiteWorkspaceRuntimeTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-2",
+      "purpose": "regression",
+      "selectors": [
+        "XcircuiteTests/XcircuiteSymbolicPlannerSolverRunnerTests",
+        "XcircuiteTests/XcircuiteFlowScaffoldRunCLITests",
+        "XcircuiteTests/PDKFlowStageExecutorTests",
+        "XcircuiteTests/ElectricalSignoffPackageAuthorityBoundaryTests",
+        "XcircuiteTests/XcircuiteDiagnosticPlanningProblemBuilderPEXTests",
+        "XcircuiteTests/XcircuiteCurrentPlanningArtifactContractTests",
+        "XcircuiteTests/EndToEndDesignFlowTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-3",
+      "purpose": "regression",
+      "selectors": [
+        "XcircuiteTests/XcircuiteCandidatePlanVerifierTests",
+        "XcircuiteTests/SimulationGoldenComparisonTests",
+        "XcircuiteTests/XcircuiteSymbolicPlannerPDDLExporterTests",
+        "XcircuiteTests/XcircuiteQualificationRecordIntegrationTests",
+        "XcircuiteTests/ElectricalStandardLayoutImportTests",
+        "XcircuiteTests/PhysicalDesignFlowStageExecutorTests",
+        "XcircuiteTests/XcircuiteCandidatePlanVerifierCorrectnessGateTests",
+        "XcircuiteTests/XcircuiteRetainedSignoffReportTests",
+        "XcircuiteTests/FlowExecutionCancellationProbeTests",
+        "XcircuiteTests/ElectricalRouteWidthTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-4",
+      "purpose": "regression",
+      "selectors": [
+        "XcircuiteTests/SimulationFlowStageExecutorTests",
+        "XcircuiteTests/XcircuiteProblemTranslationAuditorTests",
+        "XcircuiteTests/PEXFlowStageExecutorTests",
+        "XcircuiteTests/DFTFlowStageExecutorTests",
+        "XcircuiteTests/RTLVerificationFlowStageExecutorTests",
+        "XcircuiteTests/XcircuiteSymbolicPlannerFeatureMatrixTests",
+        "XcircuiteTests/LogicDesignFlowStageExecutorTests",
+        "XcircuiteTests/XcircuiteDRCRepairLoopTests",
+        "XcircuiteTests/StageArtifactIntegrityGateBuilderTests",
+        "XcircuiteTests/PEXProductionFlowStageExecutorTests",
+        "XcircuiteTests/NativePEXFlowIntegrationTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-5",
+      "purpose": "regression",
+      "selectors": [
+        "XcircuiteTests/XcircuitePlatformCapabilityReadinessTests",
+        "XcircuiteTests/XcircuitePlatformCapabilityRetainedEvidenceTests",
+        "XcircuiteTests/XcircuiteRunLedgerPersistenceTests",
+        "XcircuiteTests/XcircuiteParameterCandidatePlanSynthesizerTests",
+        "XcircuiteTests/XcircuiteParameterCandidateGeneratorTests",
+        "XcircuiteTests/LVSStageArtifactManifestCoverageGateBuilderTests",
+        "XcircuiteTests/XcircuiteLVSRepairLoopTests",
+        "XcircuiteTests/ReleaseFlowStageExecutorTests",
+        "XcircuiteTests/XcircuiteEnginePackageCatalogTests",
+        "XcircuiteTests/XcircuiteProjectManifestContractTests",
+        "XcircuiteTests/LVSSummaryEnvelopeBuilderTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-6",
+      "purpose": "regression",
+      "selectors": [
+        "XcircuiteTests/SignoffFlowStageExecutorTests",
+        "XcircuiteTests/PostLayoutComparisonFlowStageExecutorTests",
+        "XcircuiteTests/SimulationGoldenCorpusTests",
+        "XcircuiteTests/ElectricalSignoffFlowStageExecutorTests",
+        "XcircuiteTests/LogicEngineFlowStageExecutorTests",
+        "XcircuiteTests/XcircuiteFlowLifecycleCLITests",
+        "XcircuiteTests/PDKExternalInspectionProcessProviderTests",
+        "XcircuiteTests/TimingHeadlessFlowTests",
+        "XcircuiteTests/XcircuiteWorkspaceStoreProjectIdentityTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-7",
+      "purpose": "regression",
+      "selectors": [
+        "XcircuiteTests/XcircuiteCandidatePlanGeneratorTests",
+        "XcircuiteTests/XcircuiteCandidatePlanExecutorTests",
+        "XcircuiteTests/XcircuitePlanningProblemValidatorTests",
+        "XcircuiteTests/XcircuitePlanningTranslatorRegistryTests",
+        "XcircuiteTests/XcircuiteSelectedSuggestedActionResolverTests",
+        "XcircuiteTests/WaveformCSVTests",
+        "XcircuiteTests/XcircuiteSymbolicPlannerPlanImporterTests",
+        "XcircuiteTests/SimulationWaveformCSVExporterTests",
+        "XcircuiteTests/XcircuiteAgentLoopCLITests",
+        "XcircuiteTests/TimingSTAFlowStageExecutorTests",
+        "XcircuiteTests/XcircuiteSymbolicPlannerPEXRepairDomainCorpusTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-8",
+      "purpose": "regression",
+      "selectors": [
+        "XcircuiteTests/XcircuiteDiagnosticPlanningProblemBuilderTests",
+        "XcircuiteTests/XcircuiteWorkspaceStoreTests",
+        "XcircuiteTests/XcircuiteImprovementPlanningArtifactTests",
+        "XcircuiteTests/XcircuiteVerifiedImprovementCorpusTests",
+        "XcircuiteTests/OpAmpDesignFlowTests",
+        "XcircuiteTests/ProjectPathBoundaryTests",
+        "XcircuiteTests/XcircuiteOperationRegistryTests",
+        "XcircuiteTests/XcircuiteNumericRepairLoopRunnerTests",
+        "XcircuiteTests/XcircuiteSymbolicPlannerLVSRepairDomainCorpusTests",
+        "XcircuiteTests/ElectricalSignoffRepairRevisionFlowStageExecutorTests"
+      ]
+    },
+    {
+      "excludedSelectors": [],
+      "id": "xcircuite-qualified-prerequisites",
+      "purpose": "regression",
+      "selectors": [
+        "XcircuiteDatabaseProvidersTests/ManagedLocalSQLiteAuthorityTests",
+        "PhysicalInverterCharacterizationTests/PhysicalInverterCharacterizationTests"
+      ]
+    }
+  ],
+  "testPurpose": "regression",
+  "unselectedMethodIDs": [],
+  "unverifiedSourceTestCount": 842,
+  "verifiedProductIDs": [
+    "ProfileExecutionTests"
+  ]
+}

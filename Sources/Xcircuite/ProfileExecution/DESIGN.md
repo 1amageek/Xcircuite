@@ -2,7 +2,7 @@
 
 ## Purpose and Scope
 
-Status: proposed, not implemented. Parent: [Xcircuite module](../DESIGN.md).
+Implemented native CPU composition. Parent: [Xcircuite module](../DESIGN.md).
 No children. Own exact profile replay, domain preparation/matching invocation and
 retained execution lineage for profile-aware stages. PN5 initially composes Native
 CPU SPICE op/DC/transient and native STA; other requested scopes require real
@@ -45,14 +45,10 @@ flowchart TD
 
 ## Contracts and Invariants
 
-Current facts: SimulationExecutionRequest accepts String/fileName/caller inputs;
-SimulationFlowStageExecutor checks root-only lineage; CoreSpiceSimulationEngine
-owns numerical dispatch. Canonical contribution composition currently registers
-only the older process adapter. The new profile reader/replayer already works,
-but these host calls are absent. References:
-[request](../SimulationExecuting.swift), [stage](../SimulationFlowStageExecutor.swift),
-[driver](../CoreSpiceSimulationEngine.swift),
-[registration](../XcircuiteCanonicalDesignDatabaseContributions.swift).
+The profile factories call the prepared public domain contracts directly. Legacy
+manifest stages retain their separate runtime paths. Canonical composition registers
+both process and profile adapters; profile mutation compilation uses fresh admission,
+never the generic decoded-document import compiler.
 
 HE-01: A profile stage request contains explicit requirement/corner IDs, exact
 definition/manifest references, retained claim identity, domain typed settings and
@@ -103,6 +99,9 @@ HE-06: Resume reopens the same authoritative revision/facet/lock, resolves exact
 content, freshly admits, prepares the retained typed request and recomputes actual
 input/configuration/selection/binding identities. Reuse evidence only if all match
 the retained supported schema/algorithm scope and all required artifacts verify.
+The pre-resumer check covers every retained completed profile record, including
+a blocked result held for content-bound human approval; successful profile stages
+without a record refuse. FlowKernel status alone is not the reuse authority.
 Changed include bytes, inherited parameters, section, selected corner, config,
 semantic dependencies or algorithm invalidate reuse explicitly. Changed availability
 alone may change resolution-evidence digest while semantic identities remain equal.
@@ -117,6 +116,28 @@ this sprint does not add a second canonical consumption facet, dependency lock o
 database implementation. Unknown mutation outcome uses existing reconciliation,
 not a second write. Record-only domain condition policy is an explicit scope,
 never implied production/nominal-condition assurance.
+
+Canonical registration uses `ProfileRegistrationRequest` schema 1 and the existing
+`canonical.replace.pdk.profile` operation/input schema. The factory accepts an input
+reader with `ProfileMutationSourceRootProviding`: its root is authorization to read
+exact local source bindings, not proof of admission. WorkspaceStore provides this
+capability; a reader without it receives typed authority refusal during compilation.
+The compiler checks exact base revision/schema/lock/semantic graph, bounded verified
+request bytes, fresh SPICE/Liberty admission, the required profile identity, then calls
+the existing ingester with the actual admitted closure. It does not accept a database
+retained-profile value or database-mode request as canonical registration evidence.
+
+| Owner | Assumption | Guarantee |
+|---|---|---|
+| Source-root provider | Host grants local source access | Availability root only |
+| Profile compiler | Exact base snapshot and schema-bound request | Fresh admitted owner and one immutable profile plan |
+| Existing candidate executor/registry | Authenticated handle and registered operation | Existing submit/reconciliation; review and approval remain required |
+| Profile stage | Exact authenticated snapshot | Close snapshot, fresh replay, prepare/match, same-owner execution |
+
+Profile registration has no flow-stage verification requirement: its guarantee is
+input-domain admission, not a numerical run or signoff. The existing human-review
+and human-approval requirements remain in its registration and candidate proposal.
+Registration does not promote a candidate revision or waive these requirements.
 
 Host interfaces are deliberately domain-specific: a profile simulation
 stage depends on SPICESimulationPreparing, SPICENativePreparing and

@@ -52,6 +52,9 @@ public struct XcircuiteCanonicalMutationVerificationContract:
                 canonicalResultLogicalID: "logic.power-intent-domain-result",
                 attestationLogicalID: "logic.power-intent-candidate-attestation"
             )]
+        case "pdk.profile":
+            // Fresh domain admission is mandatory in its compiler; numerical evidence remains separate.
+            return []
         case "pdk.process":
             return [Self(
                 stageID: "pdk.validate",

@@ -21,3 +21,12 @@ Every test owns a UUID workspace. Spies observe numerical dispatch while delegat
 
 ## Verification and Change Impact
 Run the standard focused `ProfileExecutionTests` product with a bounded timeout. Registry/start/end event counts must be nonzero and agree. Profile, preparation, persistence, factory or resume changes require the corresponding behavioral tests.
+
+The database fixture creates a real managed SQLite database through authenticated
+WorkspaceRuntime grants, invokes the registered profile compiler through the
+candidate executor, and preserves canonical review/approval requirements without
+promoting `main`. A new provider/session cold-opens the candidate's exact revision.
+The CLI test uses the real databaseHost context for run, content-bound human gate
+approval, and resume. Wrong database/revision/facet/lock, denied read authority,
+missing source-root authority, and changed source bytes must refuse. Both held
+approval results and successful results are freshly checked before reuse.

@@ -1,0 +1,54 @@
+􀟈  Test run started.
+􀄵  Testing Library Version: 2084
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite ProfileSimulationTests started.
+􀟈  Suite ProfileResumeTests started.
+􀟈  Suite ProfileTimingTests started.
+􀟈  Suite ProfileCancellationTests started.
+􀟈  Test actualTransientInitialVoltageFullLineageAndReceipts() started.
+􀟈  Test unsupportedPhysicsAndMissingExplicitRouteRefuseBeforeDispatch() started.
+􀟈  Test actualOperatingPointAndStimulusSupplySweepDistinction() started.
+􀟈  Test inheritedContextAndWrongConfigurationRefuseBeforeDispatch() started.
+􀟈  Test wrongActualLibrarySectionRefusesBeforeDispatch() started.
+􀟈  Suite ProfileCLITests started.
+􀟈  Test actualFactoryRuntimeRefusesDriftBeforeSuccessfulStageReuse() started.
+􀟈  Test freshReuseRefusesChangedConfigurationAndMissingRetainedArtifact() started.
+􀟈  Test immutablePreparationAndMatchExistBeforeSameOwnerExecution() started.
+􀟈  Test contextCancellationJoinsExecutionBeforeReturn() started.
+􀟈  Suite ProfileDatabaseTests started.
+􀟈  Suite ProfileRequestBoundaryTests started.
+􀟈  Test relocatedAvailabilityPreservesFreshSemanticPreparation() started.
+􀟈  Test tamperedActualConsumptionCannotPublishCompletedRecord() started.
+􀟈  Test distinctCornerDelaysAndSameOwnerAfterFilesChange() started.
+􀟈  Test registeredCandidateColdReopenAndAuthenticatedExecutionRefuseWrongScope() started.
+􀟈  Test compilerRequiresFreshAdmissionAndExplicitSourceRootAuthority() started.
+􀟈  Test databaseContextCLIApprovesHeldResultAndFreshResumeRefusesDrift() started.
+􀟈  Test oversizedPathRefusesBeforeUnboundedHashOrRead() started.
+􀟈  Test obsoleteRuntimeSchemaIsRejectedExplicitly() started.
+􀟈  Test runAndResumeUseActualProfileFactoryAndImmutableEvidence() started.
+􁁛  Test obsoleteRuntimeSchemaIsRejectedExplicitly() passed after 0.104 seconds.
+􁁛  Test oversizedPathRefusesBeforeUnboundedHashOrRead() passed after 0.200 seconds.
+􁁛  Suite ProfileRequestBoundaryTests passed after 0.204 seconds.
+􁁛  Test wrongActualLibrarySectionRefusesBeforeDispatch() passed after 0.697 seconds.
+􁁛  Test unsupportedPhysicsAndMissingExplicitRouteRefuseBeforeDispatch() passed after 0.739 seconds.
+􁁛  Test inheritedContextAndWrongConfigurationRefuseBeforeDispatch() passed after 0.806 seconds.
+􁁛  Test compilerRequiresFreshAdmissionAndExplicitSourceRootAuthority() passed after 0.828 seconds.
+􁁛  Test contextCancellationJoinsExecutionBeforeReturn() passed after 0.864 seconds.
+􁁛  Test tamperedActualConsumptionCannotPublishCompletedRecord() passed after 0.929 seconds.
+􁁛  Test actualTransientInitialVoltageFullLineageAndReceipts() passed after 0.975 seconds.
+􁁛  Test relocatedAvailabilityPreservesFreshSemanticPreparation() passed after 1.018 seconds.
+􁁛  Test immutablePreparationAndMatchExistBeforeSameOwnerExecution() passed after 1.028 seconds.
+􁁛  Suite ProfileCancellationTests passed after 1.029 seconds.
+􁁛  Test freshReuseRefusesChangedConfigurationAndMissingRetainedArtifact() passed after 1.146 seconds.
+􁁛  Test distinctCornerDelaysAndSameOwnerAfterFilesChange() passed after 1.285 seconds.
+􁁛  Suite ProfileTimingTests passed after 1.287 seconds.
+􁁛  Test actualOperatingPointAndStimulusSupplySweepDistinction() passed after 1.356 seconds.
+􁁛  Suite ProfileSimulationTests passed after 1.357 seconds.
+􁁛  Test registeredCandidateColdReopenAndAuthenticatedExecutionRefuseWrongScope() passed after 1.970 seconds.
+􁁛  Test runAndResumeUseActualProfileFactoryAndImmutableEvidence() passed after 2.337 seconds.
+􁁛  Suite ProfileCLITests passed after 2.349 seconds.
+􁁛  Test actualFactoryRuntimeRefusesDriftBeforeSuccessfulStageReuse() passed after 2.838 seconds.
+􁁛  Suite ProfileResumeTests passed after 2.839 seconds.
+􁁛  Test databaseContextCLIApprovesHeldResultAndFreshResumeRefusesDrift() passed after 3.775 seconds.
+􁁛  Suite ProfileDatabaseTests passed after 3.777 seconds.
+􁁛  Test run with 18 tests in 7 suites passed after 3.779 seconds.

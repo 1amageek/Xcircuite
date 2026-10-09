@@ -1,9 +1,10 @@
 import LogicDesignDatabaseSchema
+import PDKDesignDatabaseSchema
 
 enum XcircuiteDomainMutationPlanCompilerFactories {
     static func make() throws -> [XcircuiteMutationPlanCompilerFactory] {
         let schemaID = try LogicDesignDatabaseSchema.schemaID
-        return try LogicDatabaseFacet.allCases.map { facet in
+        let logic = try LogicDatabaseFacet.allCases.map { facet in
             XcircuiteMutationPlanCompilerFactory(
                 schemaID: schemaID,
                 facetID: try facet.designFacetID
@@ -11,5 +12,10 @@ enum XcircuiteDomainMutationPlanCompilerFactories {
                 try XcircuiteLogicMutationPlanCompiler(context: context)
             }
         }
+        let profile = try XcircuiteMutationPlanCompilerFactory(schemaID: PDKDatabaseProfileSchema.schemaID,
+            facetID: PDKDatabaseProfileSchema.facetID) { context in
+            try ProfileCanonicalMutationCompiler(context: context)
+        }
+        return logic + [profile]
     }
 }

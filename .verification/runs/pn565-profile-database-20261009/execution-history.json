@@ -1,0 +1,33 @@
+{
+  "scope": "PN5.6.5 canonical profile registration and authenticated replay",
+  "runs": [
+    {
+      "path": "production-build.log",
+      "status": "timeout",
+      "buildTimeoutSeconds": 600,
+      "reason": "External cache deletion required cold dependency compilation; no source diagnostics."
+    },
+    {
+      "path": "standard-first",
+      "status": "failed",
+      "reason": "Fixture authorizer attempted an untyped throwing ID construction in a typed throws function."
+    },
+    {
+      "path": "standard-runtime",
+      "status": "failed",
+      "registered": 18,
+      "executed": 18,
+      "reason": "17 passed; fixture root URL equality rejected a different directory hint for the same path."
+    },
+    {
+      "path": "standard-path-authority",
+      "status": "passed",
+      "registered": 18,
+      "started": 18,
+      "ended": 18,
+      "issues": 0,
+      "actualRuntimeSeconds": 3.779,
+      "buildSeconds": 34.16
+    }
+  ]
+}
