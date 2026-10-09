@@ -1,9 +1,4 @@
 # Progress
 
-- [x] FX1 Repair profile stage verdict and structured failure publication `depends:none` `parallel:none`
-  - [x] FX1.1 Fix contracts for phase/cause/context ownership, immutable failure artifacts and publication failure `depends:none` `parallel:none`
-  - [x] FX1.2 Reproduce both violations through behavioral regression tests on actual executors `depends:FX1.1` `parallel:none`
-  - [x] FX1.3 Implement consistent gates and typed failure records in both profile executors `depends:FX1.2` `parallel:none`
-  - [x] FX1.4 Review the complete change and verify regression, retry, publication and serialization boundaries `depends:FX1.3` `parallel:none`
-  - [x] FX1.5 Commit only the verified sprint changes on the current branch `depends:FX1.4` `parallel:none`
-- [ ] FX2 Verify cumulative profile execution through the normal exact dependency graph and record the integrated evidence `depends:FX1` `parallel:none`
+- [x] FX1 Repaired and reviewed profile verdict consistency and structured failure publication; actual red 3 methods and focused green 10 methods; intermediate artifact bindings, immutable retries, typed publication refusal and schema boundaries proven; commit 5286a6c; oversized-request assertion migrated to failure-only evidence; proof .verification/runs/profile-failure-fix-20261009/evidence.json `depends:none` `parallel:none`
+- [x] FX2 Integrated normal-graph verification passed 28/28 registered/selected/executed methods including real SQLite, CLI, resume and cancellation; 50 exact pristine dependency checkouts, no overrides, source snapshot stable; evidence .verification/runs/profile-failure-fix-20261009/evidence.json; Native CPU/SQLite scope; no automatic push due to 56 prior unrelated unpublished commits `depends:FX1` `parallel:none`

@@ -1,5 +1,5 @@
 {
-  "status": "sprint_verified",
+  "status": "passed",
   "findingsFixed": [
     "F01",
     "F02"
@@ -54,10 +54,21 @@
     "Sources/Xcircuite/ProfileExecution/ProfileSimulationOutput.swift": "a43cb6c2c91f517da47e3fc96378c02400f863437d74ef7ac84d64a7194a81df",
     "Sources/Xcircuite/ProfileExecution/ProfileSimulationRequest.swift": "0ff2fc43dd7c1fe7c9f73114dfcfc6dea34e50da875ca281bce12926ee33cecd",
     "Sources/Xcircuite/ProfileExecution/ProfileTimingArtifactReader.swift": "4cb36ecfd98ec7ad0e3c88c4add6a66e16cfa0cc461dc3e96fe8c3af113fa361",
-    "Tests/ProfileExecutionTests/ProfileFailureTests.swift": "b8aec8a62b38db2ec38e0f381ba7591c4300a7954f489edda7a2d5d54d9c800c"
+    "Tests/ProfileExecutionTests/ProfileFailureTests.swift": "b8aec8a62b38db2ec38e0f381ba7591c4300a7954f489edda7a2d5d54d9c800c",
+    "Tests/ProfileExecutionTests/ProfileRequestBoundaryTests.swift": "2adc7e7a55042b46cb23fe7b717421cbd5e0a7913d551bfbcf6e0be2100686f0"
   },
   "classificationPolicy": "Explicit known cause mappings; unknown lower/provider causes remain explicitly unclassified without hiding known wrapper codes",
   "verificationOwnership": "No new shared mutable state; phase/binding arrays are invocation-local, public failure data immutable; Host-only scope, no WASM/Embedded/Metal proof",
-  "integration": "pending",
-  "push": "Not automatic: 56 pre-existing unrelated unpublished commits"
+  "integration": {
+    "registeredAndExecutedMethods": 28,
+    "status": "passed",
+    "processSeconds": 2.736,
+    "sourceSnapshotChanged": [],
+    "normalCheckoutCount": 50,
+    "editedPackages": [],
+    "evidence": "/Users/1amageek/Desktop/LSI/.verification/runs/profile-failure-fix-20261009/integration-corrected/verification.json",
+    "obsoleteAssertionCorrection": "Oversized request may publish failure evidence only; no retained request/input captures; requestLoading phase and blocked gate are verified"
+  },
+  "push": "Not automatic: 56 pre-existing unrelated unpublished commits",
+  "implementationCommit": "5286a6c"
 }
