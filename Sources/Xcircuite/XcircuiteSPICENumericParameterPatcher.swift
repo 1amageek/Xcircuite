@@ -51,6 +51,14 @@ public struct XcircuiteSPICENumericParameterPatcher:
                     parameter: target.parameterName
                 )
             }
+            if component.passiveModelCandidate != nil,
+               (component.type == .resistor && target.parameterName == "r")
+                || (component.type == .capacitor && target.parameterName == "c") {
+                throw .ambiguousPassivePrimaryValue(
+                    instance: target.instanceName,
+                    parameter: target.parameterName
+                )
+            }
             var parameters = component.parameters
             parameters[target.parameterName] = .numeric(assignment.value)
             components[componentIndex] = ParsedComponent(
@@ -58,6 +66,7 @@ public struct XcircuiteSPICENumericParameterPatcher:
                 type: component.type,
                 nodes: component.nodes,
                 modelName: component.modelName,
+                passiveModelCandidate: component.passiveModelCandidate,
                 parameters: parameters,
                 location: component.location
             )

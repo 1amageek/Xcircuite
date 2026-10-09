@@ -13,4 +13,5 @@ public enum XcircuiteSPICENumericParameterPatchError:
     case sourceParseFailed(String)
     case instanceNotFound(String)
     case parameterNotFound(instance: String, parameter: String)
+    case ambiguousPassivePrimaryValue(instance: String, parameter: String)
 }

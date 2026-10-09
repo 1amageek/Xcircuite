@@ -146,3 +146,16 @@ preserve both original outputs in their build request inventories. No requested
 model IDs become completed receipts. Canonical schema and model-coverage authority
 remain in [ToolQualification](../ToolQualification/DESIGN.md); these fixtures
 establish native CPU consumer boundaries, not physical qualification.
+
+## SPICE Passive Source Patch Contract
+
+The exported numeric parameter patcher preserves CoreSpice `passiveModelCandidate`
+when reconstructing a component after editing another field. A numeric patch to
+the candidate's provisional primary `r/c` value is ambiguous: it could erase a
+model reference or replace a parameter value. The patcher returns a typed source
+role refusal rather than guessing. Explicit primary values and resolved model
+references retain their existing patch behavior. Tests patch a secondary C field,
+serialize/reparse the result and verify the bare role survives; primary-candidate
+patches fail explicitly. This contract consumes
+[ParsedIR passive source roles](../CoreSpice/Sources/CoreSpiceParsedIR/DESIGN.md#passive-source-candidate-contract)
+and does not introduce numerical capacitor model support.
