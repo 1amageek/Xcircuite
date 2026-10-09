@@ -177,6 +177,44 @@ bounded document I/O, not cooperative allocation admission. Do not generalize it
 No new numeric quotas or operating ranges are guessed in this design.
 Native CPU/SQLite scope is distinct from Metal, external backend and WASM/Embedded.
 
+### Failure Publication Contract
+
+The Host owns `ProfileExecutionFailure` schema 1 and its phase and ordered cause
+records. Each cause has a stable code and a string-keyed context; diagnostic text
+is for humans and is never parsed to classify a failure. Known Host, SPICE and STA
+error families explicitly covered by the classifier are translated at this boundary,
+including their nested causes. These families are Host/workspace, SPICE exact/
+prepared/native/numerical, STA prepared/timing/Liberty, and PDK admission/
+consumption/resource/value. An unrecognized lower or provider error is explicitly `PROFILE_UNCLASSIFIED_CAUSE`; it
+must not impersonate a known semantic failure. The existing `FlowDiagnostic.code`
+projects the most specific classified cause code, retaining an unclassified leaf
+explicitly in the cause chain. The typed failure artifact supplies the phase,
+cause context and any intermediate artifact bindings through the existing verified
+artifact API. Helper failures retain successfully persisted bindings before they
+escape; publication merges those bindings into the stage result.
+No DesignFlowKernel schema or dependency contract changes.
+
+| Boundary | Owner / failure phase | Publication guarantee |
+|---|---|---|
+| Load and validate request | Host / requestLoading | No numerical dispatch |
+| Admit and prepare actual inputs | Host / preparation | Preserve lower cause codes and context |
+| Retain request and source bytes | Host / inputPersistence | Preserve available immutable evidence |
+| Store preparation, match, store claim | Host / preparationPersistence, consumptionMatching, claimPersistence | Record the operation that actually failed |
+| Execute, validate output, retain output/record | Host / numericalExecution, outputValidation, outputPersistence, recordPersistence | A dispatched failure is failed, not blocked |
+| Check final artifact integrity | Host / integrityVerification | Both stage status and stage-named gate fail together |
+| Publish failure evidence | Host / failurePersistence | Await publication; a typed publication error retains primary and publication failures |
+
+The failure JSON is immutable and its file name includes its content digest.
+Distinct failed attempts can therefore retain distinct reasons without overwriting
+or conflicting with a prior failure artifact. Identical repeated failures reuse
+the same exact content. Failure publication does not create an execution-completion
+record and is not profile reuse authority. Existing cancellation exceptions continue
+to propagate and resource/session closure remains awaited.
+
+Both profile executors use the same verdict/publication owner. A blocked failure
+has a blocked stage-named gate; a dispatched or integrity failure has a failed
+stage-named gate. A passed stage-named gate requires final artifact integrity.
+
 ## Verification and Change Impact
 
 The dedicated [ProfileExecutionTests](../../../Tests/ProfileExecutionTests/DESIGN.md) standard shard depends on host composition;

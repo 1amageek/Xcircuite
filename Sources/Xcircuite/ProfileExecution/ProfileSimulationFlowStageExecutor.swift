@@ -25,6 +25,7 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
     public func execute(stage: FlowStageDefinition, context: FlowExecutionContext) async throws -> FlowStageResult {
         var artifacts: [FlowArtifactBinding] = []
         var dispatched = false
+        var phase = ProfileExecutionFailurePhase.requestLoading
         let persistence = ProfileExecutionArtifacts()
         do {
             guard stage.stageID == stageID else { throw ProfileExecutionError.invalidRequest("stageID") }
@@ -35,10 +36,12 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
             }
             let (request, source, bytes) = try await ProfileExecutionRequestLoading().load(ProfileSimulationRequest.self, input: requestInput, context: context)
             let preparation = try preparation(context: context)
+            phase = .preparation
             let prepared = try await ProfileExecutionCancellation().execute(context: context) {
                 try await preparation.prepare(request, stageID: stageID)
             }
             defer { prepared.resources.close() }
+            phase = .inputPersistence
             let requestArtifact = try await ProfileExecutionRequestLoading().retain(source, data: bytes, stageID: stageID, context: context)
             artifacts.append(requestArtifact)
             artifacts += try await persistence.capture(prepared.admitted, profile: request.profile, stageID: stageID, context: context, resources: prepared.resources)
@@ -51,16 +54,19 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
                 guard retained.reference == input.binding.reference else { throw ProfileExecutionError.outputMismatch("retained full simulation input") }
                 artifacts.append(retained)
             }
+            phase = .consumptionMatching
             let match = try await persistence.match(prepared.observation, projection: prepared.projection,
                 stageID: stageID, context: context, resources: prepared.resources)
             artifacts += [match.preparation, match.artifact]
             try await context.checkCancellation()
             let executing = self.executing
             dispatched = true
+            phase = .numericalExecution
             let output = try await ProfileExecutionCancellation().execute(context: context) {
                 try await executing.execute(prepared.domain, cancellation: .init())
             }
             try await context.checkCancellation()
+            phase = .outputValidation
             guard output.sourceInputIdentity == prepared.domain.input.sourceInputIdentity,
                   output.configurationIdentity == prepared.domain.configurationIdentity,
                   output.waveform.pointCount > 0,
@@ -71,6 +77,7 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
             if case .transient(let config) = prepared.domain.input.configuration.analysis,
                output.waveform.sweepValues.last != config.stopTime { throw ProfileExecutionError.outputMismatch("actual transient schedule") }
             let producer = try XcircuiteRuntimeProducerIdentity.current()
+            phase = .outputPersistence
             let waveform = try await context.persistArtifact(Data(SimulationWaveformCSVExporter().csv(from: output.waveform).utf8),
                 artifactID: "profile-simulation-waveform", stageID: stageID, fileName: "profile-waveform.csv",
                 kind: .waveform, format: .csv, producer: producer, mode: .immutable)
@@ -87,15 +94,18 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
             let record = ProfileExecutionRecord(schemaVersion: 1, stageID: stageID, requestReference: requestArtifact.reference,
                 preparation: prepared.observation, preparationReference: match.preparation.reference, claim: match.claim,
                 claimReference: match.artifact.reference, bindingIdentity: match.matched.bindingIdentity, resultReference: result.reference, completed: true)
+            phase = .recordPersistence
             artifacts.append(try await context.persistJSONArtifact(record, artifactID: "profile-execution-record", stageID: stageID,
                 fileName: "profile-execution-record.json", producer: producer, mode: .immutable))
             withExtendedLifetime((prepared, match.matched, output)) {}
-            return try persistence.result(stageID: stageID, artifacts: artifacts, context: context)
+            phase = .integrityVerification
+            return try await persistence.result(stageID: stageID, artifacts: artifacts, context: context)
         } catch let error as FlowRunCancellationError { throw error }
         catch is CancellationError { throw CancellationError() }
         catch {
             try Task.checkCancellation()
-            return persistence.failure(stageID: stageID, error: error, artifacts: artifacts, dispatched: dispatched)
+            return try await persistence.failure(stageID: stageID, error: error, artifacts: artifacts,
+                dispatched: dispatched, phase: phase, context: context)
         }
     }
     func verifyReuse(stage: FlowStageResult, context: FlowExecutionContext, store: XcircuiteWorkspaceStore) async throws {

@@ -97,6 +97,11 @@ Input resolution, engine failure, cancellation, integrity mismatch and unavailab
 semantics cannot become a passing gate. Process cleanup belongs to the process
 boundary; host lifecycle and checkpoint persistence belong to the flow runtime.
 
+Profile stage verdicts and typed failure evidence are owned by the
+[ProfileExecution failure publication contract](Sources/Xcircuite/ProfileExecution/DESIGN.md#failure-publication-contract).
+Generic flow diagnostics and artifact readers consume this contract without a
+DesignFlowKernel schema change.
+
 ## Verification and Change Impact
 
 Use affected adapter and flow-runtime tests plus the cumulative exact-input

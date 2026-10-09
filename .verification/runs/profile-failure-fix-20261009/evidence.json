@@ -1,0 +1,63 @@
+{
+  "status": "sprint_verified",
+  "findingsFixed": [
+    "F01",
+    "F02"
+  ],
+  "review": "One comprehensive review; partial artifact reference preservation corrected and covered by targeted recheck",
+  "toolchain": "swift-6.4.0-RELEASE",
+  "scope": "Native CPU profile failures; unchanged exact dependency graph",
+  "red": {
+    "registeredAndExecutedMethods": 3,
+    "status": "failed",
+    "evidence": "/Users/1amageek/Desktop/LSI/.verification/runs/profile-failure-fix-20261009/red-execution/verification.json"
+  },
+  "focused": {
+    "registeredAndExecutedMethods": 10,
+    "status": "passed",
+    "processSeconds": 1.591,
+    "evidence": "/Users/1amageek/Desktop/LSI/.verification/runs/profile-failure-fix-20261009/targeted-review/verification.json"
+  },
+  "normalCheckoutCount": 50,
+  "editedPackages": [],
+  "sourceHashes": {
+    "Sources/Xcircuite/ProfileExecution/PDKProfileReadPolicy.swift": "77d7e811142fc6242e1c009234a29da22ad444cfa3f600eaa820b4af5b522b1b",
+    "Sources/Xcircuite/ProfileExecution/ProfileCanonicalMutationCompiler.swift": "96702448cd86a0608761bb338503182c2667ca48c4ce5b22c49502b9962f073d",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionAdmission.swift": "bbe4d2c75053ffdf85089d487f4bc6b807f907f81b05906a961fbb7136b97190",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionArtifacts.swift": "6f3df3fbada0cdda6f175dfe1121f1043885070d55e11c3af7f20594877c2e6a",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionCancellation.swift": "6c0b866f3a1093712f0e99e4136afb350f32802730d4627ecb45b16d783fec99",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionError.swift": "09fe8d0a71ce1a684e1d2450932d7e85c5b8c564c438d06b299cd11d4c463c9c",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionFailure.swift": "afca87aabb916cb1661752786ca1ef0ac6b1dcd8e948914925939b539c5196d0",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionFailureCause.swift": "a970564425c393b9aaf08731f50f314c7acc4f20f7f123f4c396400a4bd97be0",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionFailureClassifier+Admission.swift": "d4cdf95738939bad970bc1c4fb0612d3886ddcb3d1cf4c0a23840e927d4ee5db",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionFailureClassifier+Host.swift": "9425f2aea27e94763011824da61ec7854f10c8b7c4e4517cae1355689ab4b1ba",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionFailureClassifier+Numerical.swift": "37863dbed793120ec64cb0b671b3dd81e2c83a6f484393871e94dcd52023befe",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionFailureClassifier.swift": "0ce2934c5d5f53c3a25deb5e6a463209739fd170c4c289042814f9ce135d4616",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionFailurePhase.swift": "d60cfe1bdc7bd1c5168bbfc3a23abaed6a64bcd93eb6f9e2d311aefc44da3b21",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionMatching.swift": "ca23af0869894ecd9d59f841174eaf9c889211ffc476cc0c385992518acde516",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionProfileRequest.swift": "f137f75e0c7780dc49a2170cd7e13db3f405e57d9e8ec628d57f8d6d0271041f",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionRecord.swift": "832cd224c53eaf5827e0a1c623a4859824d71e3d60a432d113d5798082e3110c",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionRequestLoading.swift": "aa521b5397e3cd26e17ffda61bff38213b6d6cbd097e6b91f2cfbe42ba0c5637",
+    "Sources/Xcircuite/ProfileExecution/ProfileExecutionResuming.swift": "284466079edcc56ec9b464bb90ea5c2a031c8a0bbd256dc774c330a533fda27b",
+    "Sources/Xcircuite/ProfileExecution/ProfileFailurePublicationError.swift": "a953c22648116ac0244832202f2d92c1a386ee0ce374bc120057734c0a6bb68e",
+    "Sources/Xcircuite/ProfileExecution/ProfileMutationInputReader.swift": "f5bb9f216150d938cb803e399cf187082afafd0c6dda0e9f769c5d69ea8ec712",
+    "Sources/Xcircuite/ProfileExecution/ProfileMutationSourceRootProviding.swift": "52a2396340c29aa26b116725517ba37902436a7fdf3255ae81f860ccd629edaa",
+    "Sources/Xcircuite/ProfileExecution/ProfilePreparationObservation.swift": "ae8464b65dc5cf92e0527e056e2115f9f23f315bf3ee2edac07c124e50c0eb25",
+    "Sources/Xcircuite/ProfileExecution/ProfileRegistrationRequest.swift": "8adea81f6f1484eca6b7b8fc7362d5e361bea4ae46ecfa0422a18fbaeb751154",
+    "Sources/Xcircuite/ProfileExecution/ProfileSPICEPreparation.swift": "cf3400601d122a7e59ce62d07cf02de2f172c943712043c4d8cb3151875cd7c0",
+    "Sources/Xcircuite/ProfileExecution/ProfileSPICERoute.swift": "2fe2f93b6abf878150f56b4d8628748d058a46a15582b20f686b123fb717261d",
+    "Sources/Xcircuite/ProfileExecution/ProfileSPICESettings.swift": "c7a3b5d117e53e893a75253695d4ef9c4ad04d9b91320645af1fe54a08841a73",
+    "Sources/Xcircuite/ProfileExecution/ProfileSTAFlowStageExecutor.swift": "0fda6e049eca7101fa5b1527c7661b70346c1a2101a228112f781ae807a79ba4",
+    "Sources/Xcircuite/ProfileExecution/ProfileSTAPreparation.swift": "e7c4c5b694a1ba7b458547a74d36886a9a4c6a7a12bd1249565232cbe123894c",
+    "Sources/Xcircuite/ProfileExecution/ProfileSTARequest.swift": "5a2a7509c590ee62a0ab34c99ba65ddab23bf68cdfcef70bf613a5087ae57cd4",
+    "Sources/Xcircuite/ProfileExecution/ProfileSimulationFlowStageExecutor.swift": "d36a60f6b7f138a451a5f39c823cbca1e9fb979b55982a55b4336319df8cc77e",
+    "Sources/Xcircuite/ProfileExecution/ProfileSimulationOutput.swift": "a43cb6c2c91f517da47e3fc96378c02400f863437d74ef7ac84d64a7194a81df",
+    "Sources/Xcircuite/ProfileExecution/ProfileSimulationRequest.swift": "0ff2fc43dd7c1fe7c9f73114dfcfc6dea34e50da875ca281bce12926ee33cecd",
+    "Sources/Xcircuite/ProfileExecution/ProfileTimingArtifactReader.swift": "4cb36ecfd98ec7ad0e3c88c4add6a66e16cfa0cc461dc3e96fe8c3af113fa361",
+    "Tests/ProfileExecutionTests/ProfileFailureTests.swift": "b8aec8a62b38db2ec38e0f381ba7591c4300a7954f489edda7a2d5d54d9c800c"
+  },
+  "classificationPolicy": "Explicit known cause mappings; unknown lower/provider causes remain explicitly unclassified without hiding known wrapper codes",
+  "verificationOwnership": "No new shared mutable state; phase/binding arrays are invocation-local, public failure data immutable; Host-only scope, no WASM/Embedded/Metal proof",
+  "integration": "pending",
+  "push": "Not automatic: 56 pre-existing unrelated unpublished commits"
+}

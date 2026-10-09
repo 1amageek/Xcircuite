@@ -20,6 +20,7 @@ public struct ProfileSTAFlowStageExecutor: FlowStageExecutor, ProfileExecutionRe
     public func execute(stage: FlowStageDefinition, context: FlowExecutionContext) async throws -> FlowStageResult {
         var artifacts: [FlowArtifactBinding] = []
         var dispatched = false
+        var phase = ProfileExecutionFailurePhase.requestLoading
         let persistence = ProfileExecutionArtifacts()
         do {
             guard stage.stageID == stageID else { throw ProfileExecutionError.invalidRequest("stageID") }
@@ -32,10 +33,12 @@ public struct ProfileSTAFlowStageExecutor: FlowStageExecutor, ProfileExecutionRe
             guard request.request.runID == context.runID else { throw ProfileExecutionError.invalidRequest("STA runID") }
             let engine = NativeSTAEngine(workspaceRoot: try context.xcircuiteProjectRoot())
             let preparation = try preparation(context: context, engine: engine)
+            phase = .preparation
             let prepared = try await ProfileExecutionCancellation().execute(context: context) {
                 try await preparation.prepare(request, stageID: stageID)
             }
             defer { prepared.resources.close() }
+            phase = .inputPersistence
             let requestArtifact = try await ProfileExecutionRequestLoading().retain(source, data: bytes, stageID: stageID, context: context)
             artifacts.append(requestArtifact)
             artifacts += try await persistence.capture(prepared.admitted, profile: request.profile, stageID: stageID, context: context, resources: prepared.resources)
@@ -47,14 +50,17 @@ public struct ProfileSTAFlowStageExecutor: FlowStageExecutor, ProfileExecutionRe
                 guard retained.reference == input.reference else { throw ProfileExecutionError.outputMismatch("retained STA input") }
                 artifacts.append(retained)
             }
+            phase = .consumptionMatching
             let match = try await persistence.match(prepared.observation, projection: prepared.projection,
                 stageID: stageID, context: context, resources: prepared.resources)
             artifacts += [match.preparation, match.artifact]
             try await context.checkCancellation()
             let executing: any STAPreparedExecuting = self.executing ?? engine
             dispatched = true
+            phase = .numericalExecution
             let output = try await ProfileExecutionCancellation().execute(context: context) { try await executing.execute(prepared.domain) }
             try await context.checkCancellation()
+            phase = .outputValidation
             guard output.status == .completed, output.runID == context.runID,
                   output.inputBindings.map(\.reference) == prepared.domain.inputReferences,
                   output.evidence.provenance.inputs == prepared.domain.inputReferences,
@@ -64,21 +70,25 @@ public struct ProfileSTAFlowStageExecutor: FlowStageExecutor, ProfileExecutionRe
                   output.payload.processSelection == prepared.domain.processSelection else {
                 throw ProfileExecutionError.outputMismatch("STA actual input/configuration/selection/completion")
             }
+            phase = .outputPersistence
             let result = try await context.persistJSONArtifact(output, artifactID: "profile-sta-result", stageID: stageID,
                 fileName: "profile-sta-result.json", producer: output.evidence.provenance.producer, mode: .immutable)
             artifacts.append(result)
             let record = ProfileExecutionRecord(schemaVersion: 1, stageID: stageID, requestReference: requestArtifact.reference,
                 preparation: prepared.observation, preparationReference: match.preparation.reference, claim: match.claim,
                 claimReference: match.artifact.reference, bindingIdentity: match.matched.bindingIdentity, resultReference: result.reference, completed: true)
+            phase = .recordPersistence
             artifacts.append(try await context.persistJSONArtifact(record, artifactID: "profile-execution-record", stageID: stageID,
                 fileName: "profile-execution-record.json", producer: output.evidence.provenance.producer, mode: .immutable))
             withExtendedLifetime((prepared, match.matched)) {}
-            return try persistence.result(stageID: stageID, artifacts: artifacts, context: context)
+            phase = .integrityVerification
+            return try await persistence.result(stageID: stageID, artifacts: artifacts, context: context)
         } catch let error as FlowRunCancellationError { throw error }
         catch is CancellationError { throw CancellationError() }
         catch {
             try Task.checkCancellation()
-            return persistence.failure(stageID: stageID, error: error, artifacts: artifacts, dispatched: dispatched)
+            return try await persistence.failure(stageID: stageID, error: error, artifacts: artifacts,
+                dispatched: dispatched, phase: phase, context: context)
         }
     }
     func verifyReuse(stage: FlowStageResult, context: FlowExecutionContext, store: XcircuiteWorkspaceStore) async throws {

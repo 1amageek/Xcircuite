@@ -30,3 +30,11 @@ The CLI test uses the real databaseHost context for run, content-bound human gat
 approval, and resume. Wrong database/revision/facet/lock, denied read authority,
 missing source-root authority, and changed source bytes must refuse. Both held
 approval results and successful results are freshly checked before reuse.
+
+`ProfileFailureTests` owns regression evidence for verdict consistency and failure
+publication: real prepared CPU execution with corrupted retained evidence,
+undeclared include versus configuration mismatch, exact cause context and phase,
+immutable reasons across failed retries, typed failure-publication refusal, and
+strict schema decoding. STA uses the same publication path and is checked through
+the real prepared timing fixture. These proofs require actual API execution and
+verified JSON artifacts; diagnostic text matching is not a cause classification.
