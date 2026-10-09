@@ -38,3 +38,10 @@ immutable reasons across failed retries, typed failure-publication refusal, and
 strict schema decoding. STA uses the same publication path and is checked through
 the real prepared timing fixture. These proofs require actual API execution and
 verified JSON artifacts; diagnostic text matching is not a cause classification.
+
+Runtime-resistance composition verifies the current boundary explicitly: ordinary
+CoreSpice APIs own the runtime resistor law, while the bounded prepared SPICE
+transform rejects nonliteral expressions before numerical dispatch. The host
+regression must retain a preparation failure, dispatch count zero, and no
+simulation waveform/result artifact; lower runtime success must not be promoted
+into an unadmitted prepared capability.

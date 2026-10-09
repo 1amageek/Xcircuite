@@ -38,6 +38,20 @@ struct ProfileSimulationTests {
         #expect(record.preparationReference == record.claim.scopedClaim.domainEvidenceReference)
         #expect(result.artifacts.filter { record.preparation.inputs.contains($0.reference) }.allSatisfy { $0.role == .input })
     }
+    @Test func runtimeResistanceRefusesUnadmittedBoundedTransformBeforeDispatch() async throws {
+        let fixture = try await ProfileFixture.make(deck: "runtime profile boundary\n.include \"model.sp\"\nI1 0 out dc .00025\nR1 out 0 r=1000*(1+v(out))\n.op\n.end\n")
+        defer { fixture.remove() }
+        let spy = DispatchSpy()
+        let stage = try await fixture.execute(fixture.request(), executing: spy)
+        #expect(stage.status == .blocked)
+        #expect(spy.count == 0)
+        let failure = try await fixture.decode(ProfileExecutionFailure.self, stage: stage,
+            logicalID: "profile-execution-failure")
+        #expect(failure.phase == .preparation)
+        #expect(failure.causes.last?.code == "SPICE_UNSUPPORTED_CAPABILITY")
+        #expect(failure.causes.last?.context["capability"] == "Nonliteral bounded value")
+        #expect(!stage.artifacts.contains { ["profile-simulation-waveform", "profile-simulation-result"].contains($0.logicalID) })
+    }
     @Test func inheritedContextAndWrongConfigurationRefuseBeforeDispatch() async throws {
         let fixture = try await ProfileFixture.make(deck: "bad\n.param inherited=2\n.include \"model.sp\"\nV1 out 0 1\nR1 out 0 metal\n.op\n.end\n")
         defer { fixture.remove() }
