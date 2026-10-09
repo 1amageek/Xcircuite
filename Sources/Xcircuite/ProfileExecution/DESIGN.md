@@ -118,7 +118,7 @@ database implementation. Unknown mutation outcome uses existing reconciliation,
 not a second write. Record-only domain condition policy is an explicit scope,
 never implied production/nominal-condition assurance.
 
-Proposed host interfaces are deliberately domain-specific: a profile simulation
+Host interfaces are deliberately domain-specific: a profile simulation
 stage depends on SPICESimulationPreparing, SPICENativePreparing and
 SPICENativeExecuting; timing depends on STAExecutionPreparing and
 STAPreparedExecuting. Profile reads/replay depend on the existing
@@ -158,7 +158,7 @@ Native CPU/SQLite scope is distinct from Metal, external backend and WASM/Embedd
 
 ## Verification and Change Impact
 
-Proposed dedicated ProfileExecutionTests standard shard depends on host composition;
+The dedicated [ProfileExecutionTests](../../../Tests/ProfileExecutionTests/DESIGN.md) standard shard depends on host composition;
 it runs real public APIs/CLI on small deterministic fixtures, without the broad
 qualification test product. Prove actual transient IC waveform, stimulus/supply
 distinction, distinct STA corner delays, full include lineage, wrong context/section/
@@ -174,3 +174,5 @@ advance wherever those fields are added. No reader defaults absent new fields.
 STA's v4 request/result migration is domain-owned. Process/profile DB facets retain
 their existing independent v1 schemas because no canonical state contract changes.
 Inventory/help/CLI readers and standard test shard selection migrate together.
+
+The Host request reader discovers path inputs through bounded secure source capture before hashing or materialization. Its explicit request ceiling is 16 MiB; accounting ceilings derive from that byte ceiling, with 4 KiB pages and a 30 second read scope. Exact artifact and stage-selected request inputs use the same bounded capture. STA non-PDK inputs are captured once with a per-reference byte ceiling before preparation and are served from immutable retained bytes. Preparation records read algorithm and solver implementation identities from the actual domain prepared owner. The native simulation output and model receipts have domain-internal constructors; this sealed output guarantee composes with the Host exact identity/completion checks.

@@ -4,7 +4,7 @@ import Foundation
 import ToolQualification
 
 public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
-    public static let currentSchemaVersion = 7
+    public static let currentSchemaVersion = 8
 
     public var schemaVersion: Int
     public var toolchainProfile: XcircuiteFlowToolchainProfile?
@@ -53,12 +53,12 @@ public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
         return try JSONDecoder().decode(XcircuiteFlowRuntimeSpec.self, from: data)
     }
 
-    public func makeRuntime(projectRoot: URL) async throws -> XcircuiteFlowRuntime {
+    public func makeRuntime(projectRoot: URL, workspaceSession: XcircuiteWorkspaceSession? = nil) async throws -> XcircuiteFlowRuntime {
         try validate(projectRoot: projectRoot)
 
         let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
         let executors = try executors.map {
-            try $0.makeExecutor(projectRoot: projectRoot, toolchainProfile: toolchainProfile)
+            try $0.makeExecutor(projectRoot: projectRoot, toolchainProfile: toolchainProfile, workspaceSession: workspaceSession)
         }
         let operationRegistry = try makeOperationRegistry(
             mutationInputReader: workspaceStore

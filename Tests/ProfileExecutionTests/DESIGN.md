@@ -1,0 +1,23 @@
+# ProfileExecutionTests
+
+## Purpose and Scope
+This dedicated host test target proves the [ProfileExecution component](../../Sources/Xcircuite/ProfileExecution/DESIGN.md) using finite, independent temporary workspaces and real CPU simulation, STA, and SQLite inputs. Parent: [Xcircuite](../../DESIGN.md). Children: none.
+
+## Responsibilities and Boundaries
+Own actual composition evidence, before-dispatch refusal, retained input lineage, resume admission, and resource shutdown. Domain numerical/parser contracts belong to their lower test owners.
+
+## Related Designs
+| Design | Relationship | Contract Used | Summary | Cautions |
+|---|---|---|---|---|
+| [ProfileExecution](../../Sources/Xcircuite/ProfileExecution/DESIGN.md) | depends on | Prepared execution and exact profile replay | Host behavioral proof | CPU/macOS only |
+
+## Architecture
+```text
+Fixture exact inputs -> public Host executor/runtime -> real domain prepared owner -> immutable ledger
+```
+
+## Contracts and Invariants
+Every test owns a UUID workspace. Spies observe numerical dispatch while delegating successful execution to the real engine. Evidence must show actual values and full references; source declarations alone cannot establish execution.
+
+## Verification and Change Impact
+Run the standard focused `ProfileExecutionTests` product with a bounded timeout. Registry/start/end event counts must be nonzero and agree. Profile, preparation, persistence, factory or resume changes require the corresponding behavioral tests.

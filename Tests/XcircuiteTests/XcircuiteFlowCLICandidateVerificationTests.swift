@@ -81,7 +81,7 @@ struct XcircuiteFlowCLICandidateVerificationTests {
             to: requestURL,
             options: .atomic
         )
-        try Data(#"{"schemaVersion":7,"executors":[]}"#.utf8).write(
+        try Data(#"{"schemaVersion":8,"executors":[]}"#.utf8).write(
             to: runtimeURL,
             options: .atomic
         )

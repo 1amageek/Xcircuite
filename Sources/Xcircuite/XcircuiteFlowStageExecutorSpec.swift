@@ -27,6 +27,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
     case nativeDRC(NativeDRC)
     case nativeLVS(NativeLVS)
     case pex(PEX)
+    case profileSimulation(ProfileExecution)
+    case profileSTA(ProfileExecution)
     case coreSpiceSimulation(CoreSpiceSimulation)
     case postLayoutComparison(PostLayoutComparison)
     case rtlVerification(RTLVerification)
@@ -969,6 +971,15 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         }
     }
 
+    public struct ProfileExecution: Sendable, Hashable, Codable {
+        public var stageID: String
+        public var requestInput: XcircuiteFlowInputReference
+        public var tool: XcircuiteFlowToolSpec
+        public init(stageID: String, requestInput: XcircuiteFlowInputReference, tool: XcircuiteFlowToolSpec = .init()) {
+            self.stageID = stageID; self.requestInput = requestInput; self.tool = tool
+        }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case kind
         case value
@@ -983,6 +994,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         case nativeDRC
         case nativeLVS
         case pex
+        case profileSimulation
+        case profileSTA
         case coreSpiceSimulation
         case postLayoutComparison
         case rtlVerification
@@ -1019,6 +1032,10 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             throw XcircuiteFlowRuntimeSpecError.unknownExecutorKind(rawKind)
         }
         switch kind {
+        case .profileSimulation:
+            self = .profileSimulation(try container.decode(ProfileExecution.self, forKey: .value))
+        case .profileSTA:
+            self = .profileSTA(try container.decode(ProfileExecution.self, forKey: .value))
         case .logicElaboration:
             self = .logicElaboration(try container.decode(LogicElaboration.self, forKey: .value))
         case .logicLowering:
@@ -1095,6 +1112,12 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case .profileSimulation(let value):
+            try container.encode(Kind.profileSimulation, forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case .profileSTA(let value):
+            try container.encode(Kind.profileSTA, forKey: .kind)
+            try container.encode(value, forKey: .value)
         case .logicElaboration(let value):
             try container.encode(Kind.logicElaboration, forKey: .kind)
             try container.encode(value, forKey: .value)
@@ -1205,9 +1228,14 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
 
     func makeExecutor(
         projectRoot: URL,
-        toolchainProfile: XcircuiteFlowToolchainProfile? = nil
+        toolchainProfile: XcircuiteFlowToolchainProfile? = nil,
+        workspaceSession: XcircuiteWorkspaceSession? = nil
     ) throws -> any FlowStageExecutor {
         switch self {
+        case .profileSimulation(let spec):
+            return ProfileSimulationFlowStageExecutor(stageID: spec.stageID, requestInput: spec.requestInput, workspaceSession: workspaceSession)
+        case .profileSTA(let spec):
+            return ProfileSTAFlowStageExecutor(stageID: spec.stageID, requestInput: spec.requestInput, workspaceSession: workspaceSession)
         case .logicElaboration(let spec):
             return LogicElaborationFlowStageExecutor(
                 stageID: spec.stageID,
@@ -1602,6 +1630,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
 
     public func makeDescriptor() -> ToolDescriptor {
         switch self {
+        case .profileSimulation: SignoffToolDescriptors.coreSpiceSimulation()
+        case .profileSTA: TimingToolDescriptors.staticTimingAnalysis()
         case .logicElaboration:
             LogicToolDescriptors.elaboration()
         case .logicLowering:
@@ -1716,6 +1746,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
 
     private var toolSpec: XcircuiteFlowToolSpec {
         switch self {
+        case .profileSimulation(let spec), .profileSTA(let spec): spec.tool
         case .logicElaboration(let spec):
             spec.tool
         case .logicLowering(let spec):

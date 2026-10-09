@@ -26,6 +26,7 @@ public extension XcircuiteFlowRuntimeSpec {
 public extension XcircuiteFlowStageExecutorSpec {
     var stageID: String {
         switch self {
+        case .profileSimulation(let spec), .profileSTA(let spec): spec.stageID
         case .logicElaboration(let spec): spec.stageID
         case .logicLowering(let spec): spec.stageID
         case .logicSimulation(let spec): spec.stageID
@@ -66,6 +67,8 @@ public extension XcircuiteFlowStageExecutorSpec {
 
     func attachingQualificationRecord(_ reference: FlowArtifactBinding) -> Self {
         switch self {
+        case .profileSimulation(var spec): spec.tool.qualificationRecord = reference; return .profileSimulation(spec)
+        case .profileSTA(var spec): spec.tool.qualificationRecord = reference; return .profileSTA(spec)
         case .logicElaboration(var spec): spec.tool.qualificationRecord = reference; return .logicElaboration(spec)
         case .logicLowering(var spec): spec.tool.qualificationRecord = reference; return .logicLowering(spec)
         case .logicSimulation(var spec): spec.tool.qualificationRecord = reference; return .logicSimulation(spec)

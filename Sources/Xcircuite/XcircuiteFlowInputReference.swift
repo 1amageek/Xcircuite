@@ -277,7 +277,8 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
         _ selector: StageArtifact,
         projectRoot: URL,
         runDirectory: URL,
-        infrastructure: any FlowRunInfrastructure
+        infrastructure: any FlowRunInfrastructure,
+        boundedRead: (@Sendable (FlowArtifactBinding) async throws -> Data)? = nil
     ) async throws -> FlowArtifactBinding {
         do {
             try XcircuiteStageArtifactBindingSelector().validate(selector)
@@ -325,9 +326,14 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
                 "stage result \(selector.stageID) does not match its retained ledger location"
             )
         }
-        let resultIntegrity = await infrastructure.verifyArtifact(retainedResult)
-        try Self.requireVerified(resultIntegrity, binding: retainedResult)
-        let resultData = try await infrastructure.loadArtifactContent(for: retainedResult)
+        let resultData: Data
+        if let boundedRead {
+            resultData = try await boundedRead(retainedResult)
+        } else {
+            let resultIntegrity = await infrastructure.verifyArtifact(retainedResult)
+            try Self.requireVerified(resultIntegrity, binding: retainedResult)
+            resultData = try await infrastructure.loadArtifactContent(for: retainedResult)
+        }
         let result = try JSONDecoder().decode(FlowStageResult.self, from: resultData)
         guard result.stageID == selector.stageID,
               result.status == .succeeded else {
@@ -353,8 +359,12 @@ public enum XcircuiteFlowInputReference: Sendable, Hashable, Codable {
                 String(describing: error)
             )
         }
-        let integrity = await infrastructure.verifyArtifact(binding)
-        try Self.requireVerified(integrity, binding: binding)
+        if let boundedRead {
+            _ = try await boundedRead(binding)
+        } else {
+            let integrity = await infrastructure.verifyArtifact(binding)
+            try Self.requireVerified(integrity, binding: binding)
+        }
         _ = try Self.localURL(for: binding, projectRoot: projectRoot)
         return binding
     }

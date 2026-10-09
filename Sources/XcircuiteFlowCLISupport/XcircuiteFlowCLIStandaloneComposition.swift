@@ -204,6 +204,8 @@ struct XcircuiteFlowCLIStandaloneComposition: Sendable {
     }
 
     private static let hostedCommands: Set<String> = [
+        "run",
+        "resume-run",
         "create-database",
         "open-database-mount",
         "resolve-database-edit-context",

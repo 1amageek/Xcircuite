@@ -14,6 +14,7 @@ Test module: [Physical inverter characterization](Tests/PhysicalInverterCharacte
 Test module: [Physical inverter electrical flow](Tests/PhysicalInverterElectricalFlowTests/DESIGN.md).
 Test module: [Physical inverter physical candidate lifecycle](Tests/PhysicalInverterPhysicalCandidateFlowTests/DESIGN.md).
 Test module: [Release timing scope admission](Tests/ReleaseTimingScopeAdmissionTests/DESIGN.md).
+Test module: [Profile execution](Tests/ProfileExecutionTests/DESIGN.md).
 Test module: [Database providers](Tests/XcircuiteDatabaseProvidersTests/DESIGN.md).
 
 ## Responsibilities and Boundaries

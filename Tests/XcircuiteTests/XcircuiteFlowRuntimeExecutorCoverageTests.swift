@@ -15,7 +15,7 @@ import Testing
 
 @Suite("Flow runtime executor schema coverage")
 struct XcircuiteFlowRuntimeExecutorCoverageTests {
-    @Test("schema v7 decodes, validates, and constructs every executor kind")
+    @Test("schema v8 decodes, validates, and constructs retained legacy executor kinds")
     func schemaConstructsEveryExecutorKind() async throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "runtime-executor-coverage-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -36,7 +36,7 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
         let discriminators = try JSONDecoder().decode(RuntimeSpecKindProbe.self, from: data)
         let decoded = try JSONDecoder().decode(XcircuiteFlowRuntimeSpec.self, from: data)
 
-        #expect(decoded.schemaVersion == 7)
+        #expect(decoded.schemaVersion == 8)
         #expect(decoded.executors.count == 35)
         #expect(discriminators.executors.count == 35)
         #expect(Set(discriminators.executors.map(\.kind)).count == 35)
@@ -67,7 +67,7 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
     @Test("unknown executor discriminator fails with a typed error")
     func unknownExecutorKindIsTypedFailure() throws {
         let data = Data("""
-        {"executors":[{"kind":"unregisteredExecutor","value":{}}],"schemaVersion":7}
+        {"executors":[{"kind":"unregisteredExecutor","value":{}}],"schemaVersion":8}
         """.utf8)
 
         do {

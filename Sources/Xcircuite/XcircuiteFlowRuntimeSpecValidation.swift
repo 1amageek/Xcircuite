@@ -37,6 +37,8 @@ public extension XcircuiteFlowRuntimeSpec {
 private extension XcircuiteFlowStageExecutorSpec {
     func validateRequiredInputs(toolchainProfile: XcircuiteFlowToolchainProfile?) throws {
         switch self {
+        case .profileSimulation(let spec), .profileSTA(let spec):
+            try validateInput(spec.requestInput, stageID: spec.stageID, field: "requestInput")
         case .logicElaboration(let spec):
             try validateInput(spec.sourceInput, stageID: spec.stageID, field: "sourceInput")
             guard !spec.topDesignName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -662,6 +664,7 @@ private extension XcircuiteFlowStageExecutorSpec {
 
     var toolSpec: XcircuiteFlowToolSpec {
         switch self {
+        case .profileSimulation(let spec), .profileSTA(let spec): spec.tool
         case .logicElaboration(let spec):
             spec.tool
         case .logicLowering(let spec):

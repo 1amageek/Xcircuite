@@ -30,8 +30,8 @@ extension XcircuiteFlowCLICommand {
           xcircuite-flow inspect-platform-capabilities [--run-id <id>] [--generated-at <timestamp>] [--test-evidence <path> --evidence-root <path> [--execute-tests]] [--pretty]
           xcircuite-flow compare-simulation-golden --golden-csv <path> --candidate-csv <path> [--max-absolute-delta <number>] [--max-relative-delta <number>] [--relative-delta-denominator-floor <number>] [--required-variable <name> ...] [--compare-variable <name> ...] [--no-interpolation] [--out <path>] [--pretty]
           xcircuite-flow assess-simulation-golden-corpus --project-root <path> --suite <path> [--artifact-dir <path>] [--out <path>] [--pretty]
-          xcircuite-flow run --project-root <path> --run-spec <path> --runtime-config <path> [--pretty]
-          xcircuite-flow resume-run --project-root <path> --run-id <id> --runtime-config <path> [--pretty]
+          xcircuite-flow run --project-root <path> --run-spec <path> --runtime-config <path> [--database-host-config <path>] [--pretty]
+          xcircuite-flow resume-run --project-root <path> --run-id <id> --runtime-config <path> [--database-host-config <path>] [--pretty]
           xcircuite-flow inspect-run --project-root <path> --run-id <id> [--pretty]
           xcircuite-flow review-run --project-root <path> --run-id <id> [--pretty]
           xcircuite-flow approve-gate --project-root <path> --run-id <id> --stage-id <id> --verdict <approved|rejected> --reviewer <id> [--reviewer-kind <human|agent|cli|system>] [--note <text>] [--pretty]
@@ -457,18 +457,18 @@ extension XcircuiteFlowCLICommand {
     public static var resumeRunHelpText: String {
         """
         Usage:
-          xcircuite-flow resume-run --project-root <path> --run-id <id> --runtime-config <path> [--pretty]
+          xcircuite-flow resume-run --project-root <path> --run-id <id> --runtime-config <path> [--database-host-config <path>] [--pretty]
 
-        Loads an XcircuiteFlowRuntimeSpec JSON file and resumes the stored run plan.
+        Loads runtime schema 8 and resumes the stored run plan. Successful profile stages require fresh preparation and exact input/configuration matching before reuse. Database-backed profiles require the configured authenticated host.
         """
     }
 
     public static var runHelpText: String {
         """
         Usage:
-          xcircuite-flow run --project-root <path> --run-spec <path> --runtime-config <path> [--pretty]
+          xcircuite-flow run --project-root <path> --run-spec <path> --runtime-config <path> [--database-host-config <path>] [--pretty]
 
-        Loads an XcircuiteFlowRunSpec and XcircuiteFlowRuntimeSpec, then executes the flow.
+        Loads a run spec and runtime schema 8, then executes the flow. Profile stages persist immutable preparation and matched inputs before native CPU dispatch; database-backed profiles use --database-host-config for authenticated exact snapshot replay.
         """
     }
 

@@ -129,9 +129,9 @@ public enum XcircuiteFlowCLICommand {
                 arguments: Array(arguments.dropFirst())
             )
         case "run":
-            return try await runFlow(arguments: Array(arguments.dropFirst()))
+            return try await runFlow(arguments: Array(arguments.dropFirst()), context: context)
         case "resume-run":
-            return try await resumeRun(arguments: Array(arguments.dropFirst()))
+            return try await resumeRun(arguments: Array(arguments.dropFirst()), context: context)
         case "attach-qualification-record":
             return try await attachQualificationRecord(arguments: Array(arguments.dropFirst()))
         case "scaffold-run":

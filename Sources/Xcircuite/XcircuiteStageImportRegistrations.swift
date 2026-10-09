@@ -53,7 +53,7 @@ public enum XcircuiteStageImportRegistrations {
         )
         return XcircuiteStageThenImportRegistration(
             domainID: key.domainID,
-            handlerVersion: "flow-runtime-schema-7+layout-db-adapter-\(LayoutDesignDatabaseSchema.adapterVersion)",
+            handlerVersion: "flow-runtime-schema-8+layout-db-adapter-\(LayoutDesignDatabaseSchema.adapterVersion)",
             handlerIdentity: "Xcircuite.LayoutCommandFlowStageExecutor+LayoutDatabaseImportPlanner",
             spec: spec,
             inputSchemaID: XcircuiteLayoutDesignImportPlanner.inputSchemaID,
@@ -82,7 +82,7 @@ public enum XcircuiteStageImportRegistrations {
         )
         return XcircuiteStageThenImportRegistration(
             domainID: key.domainID,
-            handlerVersion: "flow-runtime-schema-7+dft-db-adapter-\(DFTDesignDatabaseSchema.adapterVersion)",
+            handlerVersion: "flow-runtime-schema-8+dft-db-adapter-\(DFTDesignDatabaseSchema.adapterVersion)",
             handlerIdentity: "Xcircuite.DFTFlowStageExecutor+DFTDatabaseImportPlanner",
             spec: spec,
             inputSchemaID: XcircuiteDFTDesignImportPlanner.inputSchemaID,
@@ -108,7 +108,7 @@ public enum XcircuiteStageImportRegistrations {
         let key = XcircuiteOperationKey(domainID: domainID, operationID: spec.stageID)
         return XcircuiteStageThenImportRegistration(
             domainID: key.domainID,
-            handlerVersion: "flow-runtime-schema-7+physical-db-adapter-\(PhysicalDesignDatabaseSchema.adapterVersion)",
+            handlerVersion: "flow-runtime-schema-8+physical-db-adapter-\(PhysicalDesignDatabaseSchema.adapterVersion)",
             handlerIdentity: "Xcircuite.PhysicalDesignFlowStageExecutor+PhysicalDatabaseMutationPlanCompiler",
             spec: spec, inputSchemaID: XcircuitePhysicalDesignImportPlanner.inputSchemaID,
             targetFacetIDs: [facetID], requiredVerification: requirements,

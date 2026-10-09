@@ -1,0 +1,974 @@
+{
+  "status": "passed",
+  "testBuild": {
+    "status": "passed",
+    "products": [
+      "ProfileExecutionTests"
+    ],
+    "commands": [
+      {
+        "status": "passed",
+        "command": [
+          "xcrun",
+          "swift",
+          "build",
+          "--scratch-path",
+          "/Users/1amageek/Desktop/LSI/Xcircuite/.build/b5-pex",
+          "--config-path",
+          "/Users/1amageek/Desktop/LSI/Xcircuite/.build/b5-pex/config",
+          "--force-resolved-versions",
+          "--product",
+          "ProfileExecutionTests"
+        ],
+        "exitCode": 0,
+        "timedOut": false,
+        "durationSeconds": 17.059,
+        "logs": {
+          "standardOutput": {
+            "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/logs/Xcircuite.build-1.stdout.log",
+            "sha256": "deee14d0d64d93c7ce95388581f65a26bc4595b4da3af3ecb842380ddc271534",
+            "byteCount": 392
+          },
+          "standardError": {
+            "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/logs/Xcircuite.build-1.stderr.log",
+            "sha256": "441478706c66f67fb0596320408b8bf36d8e99564499a1adc8a470436468cdc6",
+            "byteCount": 966
+          }
+        }
+      }
+    ]
+  },
+  "derivedDataCache": {
+    "status": "retained",
+    "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.build/b5-pex"
+  },
+  "swiftPMConfiguration": {
+    "selection": "explicit",
+    "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.build/b5-pex/config",
+    "files": [
+      {
+        "path": "mirrors.json",
+        "sha256": "89658dd18de93a7bc1c6b37e226cffdc2555b77466049264435ef36e319ebb50",
+        "byteCount": 4908
+      }
+    ]
+  },
+  "testRegistries": [
+    {
+      "status": "passed",
+      "command": [
+        "xcrun",
+        "swift",
+        "test",
+        "--scratch-path",
+        "/Users/1amageek/Desktop/LSI/Xcircuite/.build/b5-pex",
+        "--config-path",
+        "/Users/1amageek/Desktop/LSI/Xcircuite/.build/b5-pex/config",
+        "--force-resolved-versions",
+        "list",
+        "--skip-build",
+        "--test-product",
+        "ProfileExecutionTests"
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "durationSeconds": 4.046,
+      "logs": {
+        "standardOutput": {
+          "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/logs/Xcircuite.registry-1.stdout.log",
+          "sha256": "31e564c81d3f27bf04ef0e89ce5d030a480dbb07f93ebb49a3ef71d96071f993",
+          "byteCount": 1494
+        },
+        "standardError": {
+          "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/logs/Xcircuite.registry-1.stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "byteCount": 0
+        }
+      }
+    }
+  ],
+  "testPlan": {
+    "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/Xcircuite.test-plan.json",
+    "sha256": "9ec2326492f4949be8c230f86dc123c101ff40358fc58c8ccffdde9a5b99e46a",
+    "byteCount": 10291,
+    "registeredTestCount": 15,
+    "selectedTestCount": 15,
+    "unselectedTestCount": 0,
+    "testPurpose": "regression",
+    "verifiedProductIDs": [
+      "ProfileExecutionTests"
+    ],
+    "unverifiedSourceTestCount": 842,
+    "focusedShardIDs": [
+      "xcircuite-profile-execution"
+    ],
+    "unselectedShards": [
+      {
+        "id": "xcircuite-pdk-identity-handoff",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-physical-electrical-flow",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-physical-candidate-flow",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-release-timing-scope-admission",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-1",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-2",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-3",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-4",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-5",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-6",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-7",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-8",
+        "purpose": "regression"
+      },
+      {
+        "id": "xcircuite-qualified-prerequisites",
+        "purpose": "regression"
+      }
+    ]
+  },
+  "testShards": [
+    {
+      "status": "passed",
+      "command": [
+        "xcrun",
+        "swift",
+        "test",
+        "--scratch-path",
+        "/Users/1amageek/Desktop/LSI/Xcircuite/.build/b5-pex",
+        "--config-path",
+        "/Users/1amageek/Desktop/LSI/Xcircuite/.build/b5-pex/config",
+        "--force-resolved-versions",
+        "--skip-build",
+        "--test-product",
+        "ProfileExecutionTests",
+        "--event-stream-output-path",
+        "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/Xcircuite-1.events.jsonl",
+        "--event-stream-version",
+        "0",
+        "--filter",
+        "^ProfileExecutionTests\\."
+      ],
+      "exitCode": 0,
+      "timedOut": false,
+      "durationSeconds": 3.538,
+      "id": "xcircuite-profile-execution",
+      "purpose": "regression",
+      "selectors": [
+        "ProfileExecutionTests"
+      ],
+      "excludedSelectors": [],
+      "executedTestCount": 15,
+      "processTimeoutSeconds": 120,
+      "logs": {
+        "standardOutput": {
+          "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/logs/Xcircuite.shard-1.stdout.log",
+          "sha256": "4db224b343799921f645efdd63f29b9245308b4ccc3aca60cd9c1503bbc5b2f2",
+          "byteCount": 3350
+        },
+        "standardError": {
+          "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/logs/Xcircuite.shard-1.stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "byteCount": 0
+        }
+      },
+      "testEvidence": {
+        "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/Xcircuite-1.events.jsonl",
+        "sha256": "8cceae4c9636699b6655b8e5ea6b9438de004da475d06fa1c41bdb01022545aa",
+        "byteCount": 22269,
+        "executedTestIDs": [
+          "ProfileExecutionTests.ProfileCLITests/runAndResumeUseActualProfileFactoryAndImmutableEvidence()/ProfileCLITests.swift:9:6",
+          "ProfileExecutionTests.ProfileCancellationTests/contextCancellationJoinsExecutionBeforeReturn()/ProfileCancellationTests.swift:37:6",
+          "ProfileExecutionTests.ProfileCancellationTests/immutablePreparationAndMatchExistBeforeSameOwnerExecution()/ProfileCancellationTests.swift:47:6",
+          "ProfileExecutionTests.ProfileRequestBoundaryTests/obsoleteRuntimeSchemaIsRejectedExplicitly()/ProfileRequestBoundaryTests.swift:19:6",
+          "ProfileExecutionTests.ProfileRequestBoundaryTests/oversizedPathRefusesBeforeUnboundedHashOrRead()/ProfileRequestBoundaryTests.swift:8:6",
+          "ProfileExecutionTests.ProfileResumeTests/actualFactoryRuntimeRefusesDriftBeforeSuccessfulStageReuse()/ProfileResumeTests.swift:10:6",
+          "ProfileExecutionTests.ProfileResumeTests/freshReuseRefusesChangedConfigurationAndMissingRetainedArtifact()/ProfileResumeTests.swift:35:6",
+          "ProfileExecutionTests.ProfileResumeTests/relocatedAvailabilityPreservesFreshSemanticPreparation()/ProfileResumeTests.swift:53:6",
+          "ProfileExecutionTests.ProfileSimulationTests/actualOperatingPointAndStimulusSupplySweepDistinction()/ProfileSimulationTests.swift:51:6",
+          "ProfileExecutionTests.ProfileSimulationTests/actualTransientInitialVoltageFullLineageAndReceipts()/ProfileSimulationTests.swift:19:6",
+          "ProfileExecutionTests.ProfileSimulationTests/inheritedContextAndWrongConfigurationRefuseBeforeDispatch()/ProfileSimulationTests.swift:41:6",
+          "ProfileExecutionTests.ProfileSimulationTests/unsupportedPhysicsAndMissingExplicitRouteRefuseBeforeDispatch()/ProfileSimulationTests.swift:68:6",
+          "ProfileExecutionTests.ProfileSimulationTests/wrongActualLibrarySectionRefusesBeforeDispatch()/ProfileSimulationTests.swift:79:6",
+          "ProfileExecutionTests.ProfileTimingTests/distinctCornerDelaysAndSameOwnerAfterFilesChange()/ProfileTimingTests.swift:28:6",
+          "ProfileExecutionTests.ProfileTimingTests/tamperedActualConsumptionCannotPublishCompletedRecord()/ProfileTimingTests.swift:46:6"
+        ]
+      }
+    }
+  ],
+  "executedTestCount": 15,
+  "selectedTestCount": 15,
+  "testPurpose": "regression",
+  "durationSeconds": 3.538,
+  "timedOut": false,
+  "dependencyLock": {
+    "status": "admitted",
+    "selection": "explicit",
+    "selectedPath": "/Users/1amageek/Desktop/LSI/.verification/runs/pdk-prepared-host-20261009/normal-graph-consumed.Package.resolved",
+    "frozenVersions": true,
+    "selectedSHA256": "abe079901d1c4e4bd2508bc33b08dbc560a82f96a20f9d428343171360ce5989",
+    "backendLockPath": "/Users/1amageek/Desktop/LSI/Xcircuite/Package.resolved",
+    "preparedPinStates": {
+      "circuitdesigndatabaseintegration": {
+        "revision": "92b0a6ac466e5d2216005ca6bceeb461f048d524"
+      },
+      "circuitefoundation": {
+        "revision": "ae88104c556f5802819713ed741f5b2fffffc2d9"
+      },
+      "corespice": {
+        "revision": "fce8ca02194eabc63b4455f80070c1b8847a3377"
+      },
+      "database-framework": {
+        "revision": "be27247ebe88a7e0e11fd992e97344488bca5de2",
+        "version": "26.809.1"
+      },
+      "database-kit": {
+        "revision": "fb38c3a7f1a72de3e52190cf9e34a6ce11e551f2",
+        "version": "26.809.4"
+      },
+      "database-types": {
+        "revision": "4b0c81a9c322cbfa5628e411ee1fa931c2890e5d",
+        "version": "26.730.0"
+      },
+      "designdatabase": {
+        "revision": "11df4ff7d905d642b5935defb3bc1fbcfefda038"
+      },
+      "designflowkernel": {
+        "revision": "04c3fbb3b8d3e144e974a51b6460fc12e576ca35"
+      },
+      "dftdesigndatabaseintegration": {
+        "revision": "9749988b90af3a49ece9ac55109df115e055ae39"
+      },
+      "dftengine": {
+        "revision": "75cd8b0b2fbccd0d5edc499d973a0f9a6382886b"
+      },
+      "drcengine": {
+        "revision": "dc29ff96621024e391bbd0d1191f0b44fde0a380"
+      },
+      "edainteroperability": {
+        "revision": "d563da2da8781155522a0a2bb3e8b391099b6e5c"
+      },
+      "electricalsignoffengine": {
+        "revision": "9cb7b1d2b142455dfc4cf293265fb6f4e00632bd"
+      },
+      "fdb-swift-bindings": {
+        "revision": "47e6b4215d331661e5cf030eac4ff206c932d6bf",
+        "version": "0.3.3"
+      },
+      "layoutdesigndatabaseintegration": {
+        "revision": "dc36a013eb199fe5399983b11c92c16c2a5d117d"
+      },
+      "logicdesign": {
+        "revision": "d13cebf1454e124a352f87186a22a70ef47d99a5"
+      },
+      "logicdesigndatabaseintegration": {
+        "revision": "20077f5a8a11b026289e0e4b4588e7afcd883fa6"
+      },
+      "logicengine": {
+        "revision": "942110cb08261edc691dabdd17eba6830aa65deb"
+      },
+      "lvsengine": {
+        "revision": "b7b267d3136cf85e079317203f8f67d5b0a7b6ec"
+      },
+      "parasiticdesigndatabaseintegration": {
+        "revision": "9f1dbb534f8b2d18b4432cd6ad957babb1677f61"
+      },
+      "pdkdesigndatabaseintegration": {
+        "revision": "71a6d5666a69281bcb3e18eb8752556457697b83"
+      },
+      "pdkkit": {
+        "revision": "a2a1a3529f89d9c589aa6b1a3ea7c9b60e39c995"
+      },
+      "pexengine": {
+        "revision": "6fdd2e1a6a8183e5e1196455bc8741063111206e"
+      },
+      "physicaldesigndatabaseintegration": {
+        "revision": "d530768b62474669a1e6cfbc43d36047dbf34576"
+      },
+      "physicaldesignengine": {
+        "revision": "295342a732e8e2cd4e898257b1420cf6c6b8278d"
+      },
+      "postgres-nio": {
+        "revision": "39ce38a93408937bcd27f521f3cdf88266136b80",
+        "version": "1.33.1"
+      },
+      "releaseengine": {
+        "revision": "75c14d8e8485716c623fd2446476779b05918fbf"
+      },
+      "rtlverificationengine": {
+        "revision": "acd71dde15cce846a971392f1eb413e86ccf6ca9"
+      },
+      "semiconductor-layout": {
+        "revision": "17278fb7340e98a7af5a960766083c0e0c39f69b"
+      },
+      "signofftoolsupport": {
+        "revision": "5220613a31c472a29eb687211f7f7e9330c9b582",
+        "version": "26.812.0"
+      },
+      "standardcelllibrarydesigndatabaseintegration": {
+        "revision": "c785ece4e6833ce563b616e3dda5b59f12ba8c9c"
+      },
+      "storage-kit": {
+        "revision": "8ee5376c3df7526ed21921a3e3d418fc5150a51f",
+        "version": "26.807.0"
+      },
+      "swift-asn1": {
+        "revision": "a9a5efd40eaf558a2bcd48d64b1d1646be686008",
+        "version": "1.7.1"
+      },
+      "swift-async-algorithms": {
+        "revision": "3da39bbc4e687d4192af7c9cf4eab805745a0b9c",
+        "version": "1.1.5"
+      },
+      "swift-atomics": {
+        "revision": "0442cb5a3f98ab802acb777929fdb446bda11a34",
+        "version": "1.3.1"
+      },
+      "swift-collections": {
+        "revision": "a0cb0954ecb21e4e31b0070e6ed5674e8556685a",
+        "version": "1.6.0"
+      },
+      "swift-crypto": {
+        "revision": "47d3869a7291f085c1fb9fb1e6d3b97a793f45c6",
+        "version": "4.5.1"
+      },
+      "swift-hnsw": {
+        "revision": "e427a41eeb6a8190b188ebb695694ba719f3e0e8",
+        "version": "1.1.4"
+      },
+      "swift-log": {
+        "revision": "3ffafb9722d5d918c614feb496c8789a3b59d222",
+        "version": "1.15.0"
+      },
+      "swift-mask-data": {
+        "revision": "b505ffd739b8fd4b8df9695423e9cdd4469b4f92"
+      },
+      "swift-metrics": {
+        "revision": "087e8074afa97040c3b870c8664fe5482fb87cc4",
+        "version": "2.11.0"
+      },
+      "swift-nio": {
+        "revision": "0b18836bd8b0162e7e17a995a3fbee20ed8f3b2b",
+        "version": "2.101.3"
+      },
+      "swift-nio-ssl": {
+        "revision": "d930168b86f46ca51a4bc09c5ca45c1833db8067",
+        "version": "2.37.2"
+      },
+      "swift-nio-transport-services": {
+        "revision": "67787bb645a5e67d2edcdfbe48a216cc549222d5",
+        "version": "1.28.0"
+      },
+      "swift-service-lifecycle": {
+        "revision": "9829955b385e5bb88128b73f1b8389e9b9c3191a",
+        "version": "2.11.0"
+      },
+      "swift-syntax": {
+        "revision": "79e4b74a295b6eb74a8b585e3a39d29e70c1dbd1",
+        "version": "603.0.2"
+      },
+      "swift-system": {
+        "revision": "704705c5c51156ede21172a38654d522ce487074",
+        "version": "1.8.0"
+      },
+      "timingdesigndatabaseintegration": {
+        "revision": "6dc077496772815825ba6dea8d3ef08e27246dc3"
+      },
+      "timingengine": {
+        "revision": "652a5e806299a67443f7e26a09f9b9ca8e0d28e0"
+      },
+      "toolqualification": {
+        "revision": "23ec40063c97417d0446e43dda9383308371f09a"
+      }
+    },
+    "selectedPinStates": {
+      "circuitdesigndatabaseintegration": {
+        "revision": "92b0a6ac466e5d2216005ca6bceeb461f048d524"
+      },
+      "circuitefoundation": {
+        "revision": "ae88104c556f5802819713ed741f5b2fffffc2d9"
+      },
+      "corespice": {
+        "revision": "fce8ca02194eabc63b4455f80070c1b8847a3377"
+      },
+      "database-framework": {
+        "revision": "be27247ebe88a7e0e11fd992e97344488bca5de2",
+        "version": "26.809.1"
+      },
+      "database-kit": {
+        "revision": "fb38c3a7f1a72de3e52190cf9e34a6ce11e551f2",
+        "version": "26.809.4"
+      },
+      "database-types": {
+        "revision": "4b0c81a9c322cbfa5628e411ee1fa931c2890e5d",
+        "version": "26.730.0"
+      },
+      "designdatabase": {
+        "revision": "11df4ff7d905d642b5935defb3bc1fbcfefda038"
+      },
+      "designflowkernel": {
+        "revision": "04c3fbb3b8d3e144e974a51b6460fc12e576ca35"
+      },
+      "dftdesigndatabaseintegration": {
+        "revision": "9749988b90af3a49ece9ac55109df115e055ae39"
+      },
+      "dftengine": {
+        "revision": "75cd8b0b2fbccd0d5edc499d973a0f9a6382886b"
+      },
+      "drcengine": {
+        "revision": "dc29ff96621024e391bbd0d1191f0b44fde0a380"
+      },
+      "edainteroperability": {
+        "revision": "d563da2da8781155522a0a2bb3e8b391099b6e5c"
+      },
+      "electricalsignoffengine": {
+        "revision": "9cb7b1d2b142455dfc4cf293265fb6f4e00632bd"
+      },
+      "fdb-swift-bindings": {
+        "revision": "47e6b4215d331661e5cf030eac4ff206c932d6bf",
+        "version": "0.3.3"
+      },
+      "layoutdesigndatabaseintegration": {
+        "revision": "dc36a013eb199fe5399983b11c92c16c2a5d117d"
+      },
+      "logicdesign": {
+        "revision": "d13cebf1454e124a352f87186a22a70ef47d99a5"
+      },
+      "logicdesigndatabaseintegration": {
+        "revision": "20077f5a8a11b026289e0e4b4588e7afcd883fa6"
+      },
+      "logicengine": {
+        "revision": "942110cb08261edc691dabdd17eba6830aa65deb"
+      },
+      "lvsengine": {
+        "revision": "b7b267d3136cf85e079317203f8f67d5b0a7b6ec"
+      },
+      "parasiticdesigndatabaseintegration": {
+        "revision": "9f1dbb534f8b2d18b4432cd6ad957babb1677f61"
+      },
+      "pdkdesigndatabaseintegration": {
+        "revision": "71a6d5666a69281bcb3e18eb8752556457697b83"
+      },
+      "pdkkit": {
+        "revision": "a2a1a3529f89d9c589aa6b1a3ea7c9b60e39c995"
+      },
+      "pexengine": {
+        "revision": "6fdd2e1a6a8183e5e1196455bc8741063111206e"
+      },
+      "physicaldesigndatabaseintegration": {
+        "revision": "d530768b62474669a1e6cfbc43d36047dbf34576"
+      },
+      "physicaldesignengine": {
+        "revision": "295342a732e8e2cd4e898257b1420cf6c6b8278d"
+      },
+      "postgres-nio": {
+        "revision": "39ce38a93408937bcd27f521f3cdf88266136b80",
+        "version": "1.33.1"
+      },
+      "releaseengine": {
+        "revision": "75c14d8e8485716c623fd2446476779b05918fbf"
+      },
+      "rtlverificationengine": {
+        "revision": "acd71dde15cce846a971392f1eb413e86ccf6ca9"
+      },
+      "semiconductor-layout": {
+        "revision": "17278fb7340e98a7af5a960766083c0e0c39f69b"
+      },
+      "signofftoolsupport": {
+        "revision": "5220613a31c472a29eb687211f7f7e9330c9b582",
+        "version": "26.812.0"
+      },
+      "standardcelllibrarydesigndatabaseintegration": {
+        "revision": "c785ece4e6833ce563b616e3dda5b59f12ba8c9c"
+      },
+      "storage-kit": {
+        "revision": "8ee5376c3df7526ed21921a3e3d418fc5150a51f",
+        "version": "26.807.0"
+      },
+      "swift-asn1": {
+        "revision": "a9a5efd40eaf558a2bcd48d64b1d1646be686008",
+        "version": "1.7.1"
+      },
+      "swift-async-algorithms": {
+        "revision": "3da39bbc4e687d4192af7c9cf4eab805745a0b9c",
+        "version": "1.1.5"
+      },
+      "swift-atomics": {
+        "revision": "0442cb5a3f98ab802acb777929fdb446bda11a34",
+        "version": "1.3.1"
+      },
+      "swift-collections": {
+        "revision": "a0cb0954ecb21e4e31b0070e6ed5674e8556685a",
+        "version": "1.6.0"
+      },
+      "swift-crypto": {
+        "revision": "47d3869a7291f085c1fb9fb1e6d3b97a793f45c6",
+        "version": "4.5.1"
+      },
+      "swift-hnsw": {
+        "revision": "e427a41eeb6a8190b188ebb695694ba719f3e0e8",
+        "version": "1.1.4"
+      },
+      "swift-log": {
+        "revision": "3ffafb9722d5d918c614feb496c8789a3b59d222",
+        "version": "1.15.0"
+      },
+      "swift-mask-data": {
+        "revision": "b505ffd739b8fd4b8df9695423e9cdd4469b4f92"
+      },
+      "swift-metrics": {
+        "revision": "087e8074afa97040c3b870c8664fe5482fb87cc4",
+        "version": "2.11.0"
+      },
+      "swift-nio": {
+        "revision": "0b18836bd8b0162e7e17a995a3fbee20ed8f3b2b",
+        "version": "2.101.3"
+      },
+      "swift-nio-ssl": {
+        "revision": "d930168b86f46ca51a4bc09c5ca45c1833db8067",
+        "version": "2.37.2"
+      },
+      "swift-nio-transport-services": {
+        "revision": "67787bb645a5e67d2edcdfbe48a216cc549222d5",
+        "version": "1.28.0"
+      },
+      "swift-service-lifecycle": {
+        "revision": "9829955b385e5bb88128b73f1b8389e9b9c3191a",
+        "version": "2.11.0"
+      },
+      "swift-syntax": {
+        "revision": "79e4b74a295b6eb74a8b585e3a39d29e70c1dbd1",
+        "version": "603.0.2"
+      },
+      "swift-system": {
+        "revision": "704705c5c51156ede21172a38654d522ce487074",
+        "version": "1.8.0"
+      },
+      "timingdesigndatabaseintegration": {
+        "revision": "6dc077496772815825ba6dea8d3ef08e27246dc3"
+      },
+      "timingengine": {
+        "revision": "652a5e806299a67443f7e26a09f9b9ca8e0d28e0"
+      },
+      "toolqualification": {
+        "revision": "23ec40063c97417d0446e43dda9383308371f09a"
+      }
+    },
+    "consumedPinStates": {
+      "circuitdesigndatabaseintegration": {
+        "revision": "92b0a6ac466e5d2216005ca6bceeb461f048d524"
+      },
+      "circuitefoundation": {
+        "revision": "ae88104c556f5802819713ed741f5b2fffffc2d9"
+      },
+      "corespice": {
+        "revision": "fce8ca02194eabc63b4455f80070c1b8847a3377"
+      },
+      "database-framework": {
+        "revision": "be27247ebe88a7e0e11fd992e97344488bca5de2",
+        "version": "26.809.1"
+      },
+      "database-kit": {
+        "revision": "fb38c3a7f1a72de3e52190cf9e34a6ce11e551f2",
+        "version": "26.809.4"
+      },
+      "database-types": {
+        "revision": "4b0c81a9c322cbfa5628e411ee1fa931c2890e5d",
+        "version": "26.730.0"
+      },
+      "designdatabase": {
+        "revision": "11df4ff7d905d642b5935defb3bc1fbcfefda038"
+      },
+      "designflowkernel": {
+        "revision": "04c3fbb3b8d3e144e974a51b6460fc12e576ca35"
+      },
+      "dftdesigndatabaseintegration": {
+        "revision": "9749988b90af3a49ece9ac55109df115e055ae39"
+      },
+      "dftengine": {
+        "revision": "75cd8b0b2fbccd0d5edc499d973a0f9a6382886b"
+      },
+      "drcengine": {
+        "revision": "dc29ff96621024e391bbd0d1191f0b44fde0a380"
+      },
+      "edainteroperability": {
+        "revision": "d563da2da8781155522a0a2bb3e8b391099b6e5c"
+      },
+      "electricalsignoffengine": {
+        "revision": "9cb7b1d2b142455dfc4cf293265fb6f4e00632bd"
+      },
+      "fdb-swift-bindings": {
+        "revision": "47e6b4215d331661e5cf030eac4ff206c932d6bf",
+        "version": "0.3.3"
+      },
+      "layoutdesigndatabaseintegration": {
+        "revision": "dc36a013eb199fe5399983b11c92c16c2a5d117d"
+      },
+      "logicdesign": {
+        "revision": "d13cebf1454e124a352f87186a22a70ef47d99a5"
+      },
+      "logicdesigndatabaseintegration": {
+        "revision": "20077f5a8a11b026289e0e4b4588e7afcd883fa6"
+      },
+      "logicengine": {
+        "revision": "942110cb08261edc691dabdd17eba6830aa65deb"
+      },
+      "lvsengine": {
+        "revision": "b7b267d3136cf85e079317203f8f67d5b0a7b6ec"
+      },
+      "parasiticdesigndatabaseintegration": {
+        "revision": "9f1dbb534f8b2d18b4432cd6ad957babb1677f61"
+      },
+      "pdkdesigndatabaseintegration": {
+        "revision": "71a6d5666a69281bcb3e18eb8752556457697b83"
+      },
+      "pdkkit": {
+        "revision": "a2a1a3529f89d9c589aa6b1a3ea7c9b60e39c995"
+      },
+      "pexengine": {
+        "revision": "6fdd2e1a6a8183e5e1196455bc8741063111206e"
+      },
+      "physicaldesigndatabaseintegration": {
+        "revision": "d530768b62474669a1e6cfbc43d36047dbf34576"
+      },
+      "physicaldesignengine": {
+        "revision": "295342a732e8e2cd4e898257b1420cf6c6b8278d"
+      },
+      "postgres-nio": {
+        "revision": "39ce38a93408937bcd27f521f3cdf88266136b80",
+        "version": "1.33.1"
+      },
+      "releaseengine": {
+        "revision": "75c14d8e8485716c623fd2446476779b05918fbf"
+      },
+      "rtlverificationengine": {
+        "revision": "acd71dde15cce846a971392f1eb413e86ccf6ca9"
+      },
+      "semiconductor-layout": {
+        "revision": "17278fb7340e98a7af5a960766083c0e0c39f69b"
+      },
+      "signofftoolsupport": {
+        "revision": "5220613a31c472a29eb687211f7f7e9330c9b582",
+        "version": "26.812.0"
+      },
+      "standardcelllibrarydesigndatabaseintegration": {
+        "revision": "c785ece4e6833ce563b616e3dda5b59f12ba8c9c"
+      },
+      "storage-kit": {
+        "revision": "8ee5376c3df7526ed21921a3e3d418fc5150a51f",
+        "version": "26.807.0"
+      },
+      "swift-asn1": {
+        "revision": "a9a5efd40eaf558a2bcd48d64b1d1646be686008",
+        "version": "1.7.1"
+      },
+      "swift-async-algorithms": {
+        "revision": "3da39bbc4e687d4192af7c9cf4eab805745a0b9c",
+        "version": "1.1.5"
+      },
+      "swift-atomics": {
+        "revision": "0442cb5a3f98ab802acb777929fdb446bda11a34",
+        "version": "1.3.1"
+      },
+      "swift-collections": {
+        "revision": "a0cb0954ecb21e4e31b0070e6ed5674e8556685a",
+        "version": "1.6.0"
+      },
+      "swift-crypto": {
+        "revision": "47d3869a7291f085c1fb9fb1e6d3b97a793f45c6",
+        "version": "4.5.1"
+      },
+      "swift-hnsw": {
+        "revision": "e427a41eeb6a8190b188ebb695694ba719f3e0e8",
+        "version": "1.1.4"
+      },
+      "swift-log": {
+        "revision": "3ffafb9722d5d918c614feb496c8789a3b59d222",
+        "version": "1.15.0"
+      },
+      "swift-mask-data": {
+        "revision": "b505ffd739b8fd4b8df9695423e9cdd4469b4f92"
+      },
+      "swift-metrics": {
+        "revision": "087e8074afa97040c3b870c8664fe5482fb87cc4",
+        "version": "2.11.0"
+      },
+      "swift-nio": {
+        "revision": "0b18836bd8b0162e7e17a995a3fbee20ed8f3b2b",
+        "version": "2.101.3"
+      },
+      "swift-nio-ssl": {
+        "revision": "d930168b86f46ca51a4bc09c5ca45c1833db8067",
+        "version": "2.37.2"
+      },
+      "swift-nio-transport-services": {
+        "revision": "67787bb645a5e67d2edcdfbe48a216cc549222d5",
+        "version": "1.28.0"
+      },
+      "swift-service-lifecycle": {
+        "revision": "9829955b385e5bb88128b73f1b8389e9b9c3191a",
+        "version": "2.11.0"
+      },
+      "swift-syntax": {
+        "revision": "79e4b74a295b6eb74a8b585e3a39d29e70c1dbd1",
+        "version": "603.0.2"
+      },
+      "swift-system": {
+        "revision": "704705c5c51156ede21172a38654d522ce487074",
+        "version": "1.8.0"
+      },
+      "timingdesigndatabaseintegration": {
+        "revision": "6dc077496772815825ba6dea8d3ef08e27246dc3"
+      },
+      "timingengine": {
+        "revision": "652a5e806299a67443f7e26a09f9b9ca8e0d28e0"
+      },
+      "toolqualification": {
+        "revision": "23ec40063c97417d0446e43dda9383308371f09a"
+      }
+    },
+    "consumedCheckoutLocations": {
+      "circuitdesigndatabaseintegration": {
+        "location": "file:///Users/1amageek/Desktop/LSI/CircuitDesignDatabaseIntegration",
+        "kind": "remoteSourceControl"
+      },
+      "circuitefoundation": {
+        "location": "file:///Users/1amageek/Desktop/LSI/CircuiteFoundation",
+        "kind": "remoteSourceControl"
+      },
+      "corespice": {
+        "location": "file:///Users/1amageek/Desktop/LSI/CoreSpice",
+        "kind": "remoteSourceControl"
+      },
+      "database-framework": {
+        "location": "https://github.com/1amageek/database-framework.git",
+        "kind": "remoteSourceControl"
+      },
+      "database-kit": {
+        "location": "https://github.com/1amageek/database-kit.git",
+        "kind": "remoteSourceControl"
+      },
+      "database-types": {
+        "location": "https://github.com/1amageek/database-types.git",
+        "kind": "remoteSourceControl"
+      },
+      "designdatabase": {
+        "location": "file:///Users/1amageek/Desktop/LSI/DesignDatabase",
+        "kind": "remoteSourceControl"
+      },
+      "designflowkernel": {
+        "location": "file:///Users/1amageek/Desktop/LSI/DesignFlowKernel",
+        "kind": "remoteSourceControl"
+      },
+      "dftdesigndatabaseintegration": {
+        "location": "file:///Users/1amageek/Desktop/LSI/DFTDesignDatabaseIntegration",
+        "kind": "remoteSourceControl"
+      },
+      "dftengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/DFTEngine",
+        "kind": "remoteSourceControl"
+      },
+      "drcengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/DRCEngine",
+        "kind": "remoteSourceControl"
+      },
+      "edainteroperability": {
+        "location": "file:///Users/1amageek/Desktop/LSI/EDAInteroperability",
+        "kind": "remoteSourceControl"
+      },
+      "electricalsignoffengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/ElectricalSignoffEngine",
+        "kind": "remoteSourceControl"
+      },
+      "fdb-swift-bindings": {
+        "location": "https://github.com/1amageek/fdb-swift-bindings.git",
+        "kind": "remoteSourceControl"
+      },
+      "layoutdesigndatabaseintegration": {
+        "location": "file:///Users/1amageek/Desktop/LSI/LayoutDesignDatabaseIntegration",
+        "kind": "remoteSourceControl"
+      },
+      "logicdesign": {
+        "location": "file:///Users/1amageek/Desktop/LSI/LogicDesign",
+        "kind": "remoteSourceControl"
+      },
+      "logicdesigndatabaseintegration": {
+        "location": "file:///Users/1amageek/Desktop/LSI/LogicDesignDatabaseIntegration",
+        "kind": "remoteSourceControl"
+      },
+      "logicengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/LogicEngine",
+        "kind": "remoteSourceControl"
+      },
+      "lvsengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/LVSEngine",
+        "kind": "remoteSourceControl"
+      },
+      "parasiticdesigndatabaseintegration": {
+        "location": "file:///Users/1amageek/Desktop/LSI/ParasiticDesignDatabaseIntegration",
+        "kind": "remoteSourceControl"
+      },
+      "pdkdesigndatabaseintegration": {
+        "location": "file:///Users/1amageek/Desktop/LSI/PDKDesignDatabaseIntegration",
+        "kind": "remoteSourceControl"
+      },
+      "pdkkit": {
+        "location": "file:///Users/1amageek/Desktop/LSI/PDKKit",
+        "kind": "remoteSourceControl"
+      },
+      "pexengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/PEXEngine",
+        "kind": "remoteSourceControl"
+      },
+      "physicaldesigndatabaseintegration": {
+        "location": "file:///Users/1amageek/Desktop/LSI/PhysicalDesignDatabaseIntegration",
+        "kind": "remoteSourceControl"
+      },
+      "physicaldesignengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/PhysicalDesignEngine",
+        "kind": "remoteSourceControl"
+      },
+      "postgres-nio": {
+        "location": "https://github.com/vapor/postgres-nio.git",
+        "kind": "remoteSourceControl"
+      },
+      "releaseengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/ReleaseEngine",
+        "kind": "remoteSourceControl"
+      },
+      "rtlverificationengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/RTLVerificationEngine",
+        "kind": "remoteSourceControl"
+      },
+      "semiconductor-layout": {
+        "location": "file:///Users/1amageek/Desktop/LSI/semiconductor-layout",
+        "kind": "remoteSourceControl"
+      },
+      "signofftoolsupport": {
+        "location": "file:///Users/1amageek/Desktop/LSI/SignoffToolSupport",
+        "kind": "remoteSourceControl"
+      },
+      "standardcelllibrarydesigndatabaseintegration": {
+        "location": "file:///Users/1amageek/Desktop/LSI/StandardCellLibraryDesignDatabaseIntegration",
+        "kind": "remoteSourceControl"
+      },
+      "storage-kit": {
+        "location": "https://github.com/1amageek/storage-kit.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-asn1": {
+        "location": "https://github.com/apple/swift-asn1.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-async-algorithms": {
+        "location": "https://github.com/apple/swift-async-algorithms.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-atomics": {
+        "location": "https://github.com/apple/swift-atomics.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-collections": {
+        "location": "https://github.com/apple/swift-collections.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-crypto": {
+        "location": "https://github.com/apple/swift-crypto.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-hnsw": {
+        "location": "https://github.com/1amageek/swift-hnsw.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-log": {
+        "location": "https://github.com/apple/swift-log.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-mask-data": {
+        "location": "file:///Users/1amageek/Desktop/LSI/swift-mask-data",
+        "kind": "remoteSourceControl"
+      },
+      "swift-metrics": {
+        "location": "https://github.com/apple/swift-metrics.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-nio": {
+        "location": "https://github.com/apple/swift-nio.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-nio-ssl": {
+        "location": "https://github.com/apple/swift-nio-ssl.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-nio-transport-services": {
+        "location": "https://github.com/apple/swift-nio-transport-services.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-service-lifecycle": {
+        "location": "https://github.com/swift-server/swift-service-lifecycle.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-syntax": {
+        "location": "https://github.com/swiftlang/swift-syntax.git",
+        "kind": "remoteSourceControl"
+      },
+      "swift-system": {
+        "location": "https://github.com/apple/swift-system.git",
+        "kind": "remoteSourceControl"
+      },
+      "timingdesigndatabaseintegration": {
+        "location": "file:///Users/1amageek/Desktop/LSI/TimingDesignDatabaseIntegration",
+        "kind": "remoteSourceControl"
+      },
+      "timingengine": {
+        "location": "file:///Users/1amageek/Desktop/LSI/TimingEngine",
+        "kind": "remoteSourceControl"
+      },
+      "toolqualification": {
+        "location": "file:///Users/1amageek/Desktop/LSI/ToolQualification",
+        "kind": "remoteSourceControl"
+      }
+    },
+    "consumedWorkspaceState": {
+      "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.build/b5-pex/workspace-state.json",
+      "sha256": "44b6094282d611e87f3debc9fbbbc03a0d91fc834d37c2f5ff4ec78149cd949a",
+      "byteCount": 27527
+    },
+    "consumedLock": {
+      "path": "/Users/1amageek/Desktop/LSI/Xcircuite/.verification/runs/pn564-profile-host-20261009/standard-final/Package.resolved.consumed",
+      "sha256": "abe079901d1c4e4bd2508bc33b08dbc560a82f96a20f9d428343171360ce5989",
+      "byteCount": 13431
+    },
+    "callerLockRestored": true
+  }
+}

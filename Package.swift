@@ -176,6 +176,8 @@ let package = Package(
                 .product(name: "PDKCore", package: "PDKKit"),
                 .product(name: "PDKDiscovery", package: "PDKKit"),
                 .product(name: "PDKSourceCapture", package: "PDKKit"),
+                .product(name: "PDKProfileAdmission", package: "PDKKit"),
+                .product(name: "PDKSpiceProfileInspection", package: "PDKKit"),
                 .product(name: "PDKStandardViews", package: "PDKKit"),
                 .product(name: "PDKValidation", package: "PDKKit"),
                 .product(name: "LogicDesign", package: "LogicDesign"),
@@ -184,6 +186,7 @@ let package = Package(
                 .product(name: "SystemVerilogFrontend", package: "LogicDesign"),
                 .product(name: "TimingEngine", package: "TimingEngine"),
                 .product(name: "STAEngine", package: "TimingEngine"),
+                .product(name: "TimingPDKProfileInspection", package: "TimingEngine"),
                 .product(name: "SignalIntegrityEngine", package: "TimingEngine"),
                 .product(name: "TimingCore", package: "TimingEngine"),
                 .product(name: "LogicEngine", package: "LogicEngine"),
@@ -207,7 +210,7 @@ let package = Package(
                 .product(name: "SignoffEngine", package: "ReleaseEngine"),
                 .product(name: "TapeoutEngine", package: "ReleaseEngine"),
             ],
-            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md", "PEX/DESIGN.md", "LayoutCommand/DESIGN.md", "ElectricalStandardLayout/DESIGN.md", "PhysicalStageImport/DESIGN.md"]
+            exclude: ["DESIGN.md", "TimingSTA/DESIGN.md", "PEX/DESIGN.md", "LayoutCommand/DESIGN.md", "ElectricalStandardLayout/DESIGN.md", "PhysicalStageImport/DESIGN.md", "ProfileExecution/DESIGN.md"]
         ),
         .target(
             name: "XcircuiteFlowCLISupport",
@@ -385,6 +388,32 @@ let package = Package(
             ],
             exclude: ["DESIGN.md"],
             resources: [.copy("../XcircuiteTests/Fixtures/PDKKit")]
+        ),
+        .testTarget(
+            name: "ProfileExecutionTests",
+            dependencies: [
+                "Xcircuite", "XcircuiteFlowCLISupport", "XcircuiteDatabaseProviders",
+                .product(name: "CircuiteFoundation", package: "CircuiteFoundation"),
+                .product(name: "CircuiteFoundationCrypto", package: "CircuiteFoundation"),
+                .product(name: "DesignFlowKernel", package: "DesignFlowKernel"),
+                .product(name: "DesignDatabaseCore", package: "DesignDatabase"),
+                .product(name: "DesignDatabaseRuntime", package: "DesignDatabase"),
+                .product(name: "Database", package: "database-framework"),
+                .product(name: "ToolQualification", package: "ToolQualification"),
+                .product(name: "CoreSpice", package: "CoreSpice"),
+                .product(name: "CoreSpiceIO", package: "CoreSpice"),
+                .product(name: "PDKCore", package: "PDKKit"),
+                .product(name: "PDKProfileAdmission", package: "PDKKit"),
+                .product(name: "PDKSourceCapture", package: "PDKKit"),
+                .product(name: "PDKSpiceProfileInspection", package: "PDKKit"),
+                .product(name: "PDKDesignDatabaseSchema", package: "PDKDesignDatabaseIntegration"),
+                .product(name: "PDKDesignDatabaseRuntimeAdapter", package: "PDKDesignDatabaseIntegration"),
+                .product(name: "STAEngine", package: "TimingEngine"),
+                .product(name: "TimingCore", package: "TimingEngine"),
+                .product(name: "TimingPDKProfileInspection", package: "TimingEngine"),
+            ],
+            exclude: ["DESIGN.md"],
+            resources: [.copy("Fixtures")]
         ),
         .testTarget(
             name: "XcircuiteTests",

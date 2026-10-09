@@ -14,7 +14,7 @@ public extension XcircuiteFlowStageExecutorSpec {
             "lvs-signoff"
         case .pex:
             "pex-extraction"
-        case .coreSpiceSimulation, .postLayoutComparison:
+        case .profileSimulation, .coreSpiceSimulation, .postLayoutComparison:
             "simulation-analysis"
         case .rtlVerification:
             "rtl-verification"
@@ -24,7 +24,7 @@ public extension XcircuiteFlowStageExecutorSpec {
             "tool-qualification"
         case .physicalDesign, .physicalReview:
             "physical-design"
-        case .timingSTA, .timingSignalIntegrity:
+        case .profileSTA, .timingSTA, .timingSignalIntegrity:
             "timing-signoff"
         case .pdkDiscovery, .pdkValidation, .pdkCorpus, .pdkStandardView,
              .pdkRuleDeck, .pdkOracle:
@@ -48,6 +48,8 @@ public extension XcircuiteFlowStageExecutorSpec {
         case .nativeDRC: "Xcircuite.NativeDRCFlowStageExecutor"
         case .nativeLVS: "Xcircuite.NativeLVSFlowStageExecutor"
         case .pex: "Xcircuite.PEXFlowStageExecutor"
+        case .profileSimulation: "Xcircuite.ProfileSimulationFlowStageExecutor"
+        case .profileSTA: "Xcircuite.ProfileSTAFlowStageExecutor"
         case .coreSpiceSimulation: "Xcircuite.CoreSpiceSimulationFlowStageExecutor"
         case .postLayoutComparison: "Xcircuite.PostLayoutComparisonFlowStageExecutor"
         case .rtlVerification: "Xcircuite.RTLVerificationFlowStageExecutor"

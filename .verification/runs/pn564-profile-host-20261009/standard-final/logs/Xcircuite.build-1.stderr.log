@@ -1,0 +1,9 @@
+/Users/1amageek/Desktop/LSI/Xcircuite/Tests/ProfileExecutionTests/ProfileFixture.swift:56:29: warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+ 54 |         let environment = try SPICEPreprocessingEnvironment.empty(policyIdentity: policy, configuration: configuration,
+ 55 |             resources: parserResources, maximumPageByteCount: 4096)
+ 56 |         let manifestValue = try PDKManifest(processID: "profile-process", version: "1", assets: [
+    |                             `- warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+ 57 |             .init(assetID: "model", role: .model, path: "model.sp", kind: .model, format: .spice,
+ 58 |                 sha256: model.reference.digest.hexadecimalValue, byteCount: Int64(model.reference.byteCount))],
+
+[#UnnecessaryEffectMarker]: <https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker>

@@ -7,7 +7,7 @@ Compose exact domain inputs with host flow execution. Parent:
 Child: [PEX](PEX/DESIGN.md). Child: [LayoutCommand](LayoutCommand/DESIGN.md).
 Child: [ElectricalStandardLayout](ElectricalStandardLayout/DESIGN.md).
 Child: [PhysicalStageImport](PhysicalStageImport/DESIGN.md).
-Child: [ProfileExecution](ProfileExecution/DESIGN.md), proposed.
+Child: [ProfileExecution](ProfileExecution/DESIGN.md).
 Other existing host composition remains under the parent package contract.
 
 ## Responsibilities and Boundaries
@@ -31,7 +31,7 @@ DesignFlowKernel owns flow lifecycle, approval and resume.
 | [LayoutCommand](LayoutCommand/DESIGN.md) | child | Exact producer artifact admission | Native layout flow composition | Logical IDs do not replace producer roles |
 | [ElectricalStandardLayout](ElectricalStandardLayout/DESIGN.md) | child | Actual route width and lossless square-cap projection | Electrical preparation | Unknown dimensions cannot be supplied by configuration |
 | [PhysicalStageImport](PhysicalStageImport/DESIGN.md) | child | Exact physical import and explicit candidate retention | Canonical candidate composition | Raw observations and qualification remain external |
-| [ProfileExecution](ProfileExecution/DESIGN.md) | child | Proposed prepared execution, full consumption lineage and exact replay | Profile-aware host composition | Domain APIs and host wiring remain unimplemented |
+| [ProfileExecution](ProfileExecution/DESIGN.md) | child | Prepared execution, full consumption lineage and exact replay | Profile-aware host composition | Native CPU scope; canonical ingestion is a separate explicit mutation |
 
 ## Architecture
 
@@ -287,11 +287,11 @@ through the explicit slot and input-purpose mapping without relaxing
 content/producer integrity. Actual numeric-candidate and direct LVS flow tests
 must execute the engine with arbitrary flow IDs and reject changed materializations.
 
-### Proposed exact PDK profile handoff
+### Exact PDK profile handoff
 
-Status: proposed successor to the implemented exact manifest handoff. The direct
+Runtime schema 8 adds `profileSimulation` and `profileSTA` executor entries alongside the exact manifest handoff. The direct
 child [ProfileExecution](ProfileExecution/DESIGN.md) owns stage composition,
 prepared-input lineage, persistence and exact replay. PDK owns selected-source
 admission/matching; domains own actual semantics/configuration/execution. Numerical
 capability, qualification, approval and release retain their current authorities.
-Child implementation and its behavioral evidence are pending.
+The dedicated [ProfileExecutionTests](../../Tests/ProfileExecutionTests/DESIGN.md) owns Host behavioral evidence. Successful-stage resume validates fresh preparation before the FlowKernel resumer can reuse a stage.

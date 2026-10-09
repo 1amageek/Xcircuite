@@ -25,7 +25,7 @@ public struct XcircuiteFlowStageRegistration: Sendable, Hashable {
 
     public init(
         spec: XcircuiteFlowStageExecutorSpec,
-        handlerVersion: String = "flow-runtime-schema-7"
+        handlerVersion: String = "flow-runtime-schema-8"
     ) {
         self.init(
             domainID: spec.operationDomainID,
@@ -37,11 +37,13 @@ public struct XcircuiteFlowStageRegistration: Sendable, Hashable {
 
     public func makeExecutor(
         projectRoot: URL,
-        toolchainProfile: XcircuiteFlowToolchainProfile? = nil
+        toolchainProfile: XcircuiteFlowToolchainProfile? = nil,
+        workspaceSession: XcircuiteWorkspaceSession? = nil
     ) throws -> any FlowStageExecutor {
         try spec.makeExecutor(
             projectRoot: projectRoot,
-            toolchainProfile: toolchainProfile
+            toolchainProfile: toolchainProfile,
+            workspaceSession: workspaceSession
         )
     }
 }

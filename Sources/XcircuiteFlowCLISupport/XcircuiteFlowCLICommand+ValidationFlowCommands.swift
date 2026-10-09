@@ -343,7 +343,7 @@ extension XcircuiteFlowCLICommand {
         return try encode(updatedRuntimeSpec, pretty: pretty)
     }
 
-    static func resumeRun(arguments: [String]) async throws -> String {
+    static func resumeRun(arguments: [String], context: XcircuiteFlowCLIExecutionContext = .unavailable) async throws -> String {
         var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
         var projectRoot: URL?
         var runID: String?
@@ -384,16 +384,15 @@ extension XcircuiteFlowCLICommand {
         )
         let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
         try await workspaceStore.createWorkspace()
-        let runtime = try await runtimeSpec.makeRuntime(projectRoot: projectRoot)
-        let projectManifest = try await workspaceStore.loadManifest()
-        let workspaceID = try FlowWorkspaceID(rawValue: projectManifest.identity.projectID)
-        let result = try await runtime.resume(
-            request: FlowRunResumeRequest(workspaceID: workspaceID, runID: runID)
-        )
-        return try encode(result, pretty: pretty)
+        return try await withProfileRuntime(spec: runtimeSpec, projectRoot: projectRoot, context: context) { runtime in
+            let projectManifest = try await workspaceStore.loadManifest()
+            let workspaceID = try FlowWorkspaceID(rawValue: projectManifest.identity.projectID)
+            let result = try await runtime.resume(request: FlowRunResumeRequest(workspaceID: workspaceID, runID: runID))
+            return try encode(result, pretty: pretty)
+        }
     }
 
-    static func runFlow(arguments: [String]) async throws -> String {
+    static func runFlow(arguments: [String], context: XcircuiteFlowCLIExecutionContext = .unavailable) async throws -> String {
         var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
         var projectRoot: URL?
         var runSpec: URL?
@@ -443,11 +442,12 @@ extension XcircuiteFlowCLICommand {
         )
         let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
         try await workspaceStore.createWorkspace()
-        let runtime = try await runtimeSpec.makeRuntime(projectRoot: projectRoot)
-        let projectManifest = try await workspaceStore.loadManifest()
-        let workspaceID = try FlowWorkspaceID(rawValue: projectManifest.identity.projectID)
-        let request = try loadedRunSpec.makeRequest(workspaceID: workspaceID)
-        let result = try await runtime.run(request: request)
-        return try encode(result, pretty: pretty)
+        return try await withProfileRuntime(spec: runtimeSpec, projectRoot: projectRoot, context: context) { runtime in
+            let projectManifest = try await workspaceStore.loadManifest()
+            let workspaceID = try FlowWorkspaceID(rawValue: projectManifest.identity.projectID)
+            let request = try loadedRunSpec.makeRequest(workspaceID: workspaceID)
+            let result = try await runtime.run(request: request)
+            return try encode(result, pretty: pretty)
+        }
     }
 }

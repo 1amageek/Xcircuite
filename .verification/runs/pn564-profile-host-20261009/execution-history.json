@@ -1,0 +1,44 @@
+{
+  "purpose": "Retain actual failed composition evidence and identify the final passing standard run.",
+  "runs": [
+    {
+      "directory": ".verification/runs/pn564-profile-host-20261009/standard",
+      "status": "failed",
+      "reportSHA256": "33bddfd3265f8a322682d0c0abd68421bbdbdc076cf6c534f076bbef098d4fc7",
+      "retained": true
+    },
+    {
+      "directory": ".verification/runs/pn564-profile-host-20261009/standard-bounded-policy",
+      "status": "failed",
+      "reportSHA256": "d1e2f4187e7a825f598098c37e64fa69e0793927dae5a4d86276561ee215c82c",
+      "retained": true
+    },
+    {
+      "directory": ".verification/runs/pn564-profile-host-20261009/standard-final",
+      "status": "passed",
+      "reportSHA256": "74549f268a0b313698ed83b6f5a530ce172472190a1bffc1606fad41536784d7",
+      "retained": true
+    },
+    {
+      "directory": ".verification/runs/pn564-profile-host-20261009/standard-fixture-ledger",
+      "status": "failed",
+      "reportSHA256": "60e621be389392d5e7ee953a0612b3e9df2266d42788d366b97289256832cc26",
+      "retained": true
+    },
+    {
+      "directory": ".verification/runs/pn564-profile-host-20261009/standard-owned-composition",
+      "status": "failed",
+      "reportSHA256": "ea6d125997fd18d3a59a647bf08e064ec9839ed511cc92a0484672459da6b1c4",
+      "retained": true
+    },
+    {
+      "directory": ".verification/runs/pn564-profile-host-20261009/standard-root-binding",
+      "status": "failed",
+      "reportSHA256": "28fac71d9d47e3b4ec7306255b32b9bef0bed4144be514f556fac5c755597ae2",
+      "retained": true
+    }
+  ],
+  "finalRun": "standard-final",
+  "finalRegisteredStartedEndedMethodCount": 15,
+  "finalIssueCount": 0
+}

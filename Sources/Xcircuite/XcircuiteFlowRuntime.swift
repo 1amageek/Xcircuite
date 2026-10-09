@@ -8,6 +8,7 @@ public struct XcircuiteFlowRuntime: Sendable {
     public let healthResults: [String: ToolHealthCheckResult]
     public let operationRegistry: XcircuiteOperationRegistry
     private let executors: [any FlowStageExecutor]
+    private let profileResumeVerifiers: [any ProfileExecutionResuming]
     private let toolchainProfile: XcircuiteFlowToolchainProfile?
     private let orchestrator: DefaultFlowOrchestrator
     private let resumer: DefaultFlowRunResumer
@@ -51,6 +52,7 @@ public struct XcircuiteFlowRuntime: Sendable {
         self.toolRegistry = toolRegistry
         self.healthResults = healthResults
         self.operationRegistry = operationRegistry
+        self.profileResumeVerifiers = executors.compactMap { $0 as? any ProfileExecutionResuming }
         self.executors = executors.map {
             XcircuiteCandidateAttestingFlowStageExecutor(
                 wrapped: $0,
@@ -120,6 +122,21 @@ public struct XcircuiteFlowRuntime: Sendable {
     }
 
     public func resume(request: FlowRunResumeRequest) async throws -> FlowRunResumeResult {
+        do {
+            let ledger = try await workspaceStore.loadAttestedRunLedger(runID: request.runID)
+            let context = FlowExecutionContext(workspaceID: request.workspaceID, runID: request.runID,
+                infrastructure: workspaceStore, toolRegistry: toolRegistry, healthResults: healthResults)
+            for stage in ledger.stages where stage.status == .succeeded {
+                if stage.artifacts.contains(where: { $0.logicalID == "profile-execution-record" }) {
+                    guard let verifier = profileResumeVerifiers.first(where: { $0.stageID == stage.stageID }) else {
+                        throw ProfileExecutionError.resumeMismatch("profile executor removed")
+                    }
+                    try await verifier.verifyReuse(stage: stage, context: context, store: workspaceStore)
+                } else if profileResumeVerifiers.contains(where: { $0.stageID == stage.stageID }) {
+                    throw ProfileExecutionError.resumeMismatch("successful profile stage has no retained record")
+                }
+            }
+        }
         let profileRecord = toolchainProfileRecord(runID: request.runID)
         let result = try await resumer.resumeRun(
             request: request,
