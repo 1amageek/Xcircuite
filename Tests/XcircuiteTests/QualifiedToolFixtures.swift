@@ -277,6 +277,14 @@ enum QualifiedToolFixtures {
                     producer: issuer
                 ))
             }
+            if descriptor.trustProfile.level >= .corpusChecked {
+                artifacts += [try supportingArtifact(toolID: descriptor.toolID, name: "tool-executable", producer: issuer),
+                    try caseExecutionArtifact(toolID: descriptor.toolID, oracle: false)]
+            }
+            if descriptor.trustProfile.level >= .oracleChecked {
+                artifacts += [try supportingArtifact(toolID: descriptor.toolID, name: "oracle-executable", producer: issuer),
+                    try caseExecutionArtifact(toolID: descriptor.toolID, oracle: true)]
+            }
             try materializeArtifacts(artifacts, in: projectRoot)
         }
     }
@@ -345,6 +353,7 @@ enum QualifiedToolFixtures {
 
     private static func corpusFixture(toolID: String) throws -> EvidenceFixture {
         let issuer = try qualificationIssuer(toolID: toolID)
+        let original = try caseExecutionArtifact(toolID: toolID, oracle: false).binding.reference
         let result = ToolCorpusQualificationResult(
             resultID: "\(toolID)-corpus",
             qualificationID: "\(toolID)-qualification",
@@ -360,9 +369,10 @@ enum QualifiedToolFixtures {
                 toolID: toolID,
                 name: "output",
                 producer: issuer
-            ).binding.reference],
+            ).binding.reference, original],
             cases: [ToolQualificationCaseOutcome(
                 caseID: "fixture-case",
+                originalExecutionArtifact: original,
                 coverageTags: ["fixture"],
                 comparisons: [ToolQualificationMetricComparison(
                     metricID: "pass",
@@ -385,6 +395,7 @@ enum QualifiedToolFixtures {
         let issuer = try qualificationIssuer(toolID: toolID)
         let outcome = ToolQualificationCaseOutcome(
             caseID: "fixture-case",
+            originalExecutionArtifact: try caseExecutionArtifact(toolID: toolID, oracle: false).binding.reference,
             coverageTags: ["fixture"],
             comparisons: [ToolQualificationMetricComparison(
                 metricID: "pass",
@@ -392,6 +403,9 @@ enum QualifiedToolFixtures {
                 expected: 1
             )]
         )
+        let oracleOutcome = ToolQualificationCaseOutcome(caseID: outcome.caseID,
+            originalExecutionArtifact: try caseExecutionArtifact(toolID: toolID, oracle: true).binding.reference,
+            coverageTags: outcome.coverageTags, comparisons: outcome.comparisons)
         let result = ToolOracleQualificationResult(
             resultID: "\(toolID)-oracle",
             qualificationID: "\(toolID)-qualification",
@@ -408,16 +422,16 @@ enum QualifiedToolFixtures {
                 toolID: toolID,
                 name: "primary-output",
                 producer: issuer
-            ).binding.reference],
+            ).binding.reference, outcome.originalExecutionArtifact],
             oracleOutputArtifacts: [try supportingArtifact(
                 toolID: toolID,
                 name: "oracle-output",
                 producer: issuer
-            ).binding.reference],
+            ).binding.reference, oracleOutcome.originalExecutionArtifact],
             cases: [ToolOracleCaseComparison(
                 caseID: "fixture-case",
                 primary: outcome,
-                oracle: outcome,
+                oracle: oracleOutcome,
                 agreementComparisons: [ToolOracleMetricComparison(
                     metricID: "pass",
                     primaryObserved: 1,
@@ -528,6 +542,25 @@ enum QualifiedToolFixtures {
             data: data,
             producer: producer
         )
+    }
+
+    private static func caseExecutionArtifact(toolID: String, oracle: Bool) throws -> ArtifactFixture {
+        let issuer = try qualificationIssuer(toolID: toolID)
+        let name = oracle ? "oracle-original" : "primary-original"
+        let producer = try ProducerIdentity(kind: .engine,
+            identifier: oracle ? "\(toolID)-oracle-tool" : toolID, version: "1")
+        // This model-free protocol fixture supplies no device-model coverage.
+        let execution = ToolQualificationCaseExecution(caseID: "fixture-case", executionID: "\(toolID)-\(name)",
+            producer: producer,
+            executableArtifact: try supportingArtifact(toolID: toolID,
+                name: oracle ? "oracle-executable" : "tool-executable", producer: issuer).binding.reference,
+            inputArtifacts: [try supportingArtifact(toolID: toolID, name: "input", producer: issuer).binding.reference],
+            phaseIDs: ["fixture"], metricPhaseIDs: ["pass": ["fixture"]],
+            modelReceiptArtifacts: [], observedMetrics: ["pass": 1])
+        return try artifactFixture(logicalID: "\(toolID)-\(name)",
+            relativePath: "qualification/test-fixtures/\(toolID)-\(name).json",
+            descriptor: .init(role: .output, kind: .evidence, format: .json),
+            data: execution.canonicalData(), producer: producer)
     }
 
     private static func artifactFixture(

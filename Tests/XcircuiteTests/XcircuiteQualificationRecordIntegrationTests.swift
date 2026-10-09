@@ -127,6 +127,56 @@ struct XcircuiteQualificationRecordIntegrationTests {
         }
     }
 
+    @Test func corpusAndOracleRetainIndependentModelFreePhases() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "qualification-phases-\(UUID().uuidString)")
+        defer { removeTemporaryRoot(root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let descriptor = try #require(runtimeSpec().makeUnqualifiedToolBindings().descriptors.first)
+        let record = try await QualifiedToolFixtures.qualificationRecord(for: descriptor, level: .oracleChecked, projectRoot: root)
+        let folder = root.appending(path: "qualification/test-fixtures")
+        let corpus = try ToolCorpusQualificationResult.decodeCanonical(from: Data(contentsOf: folder.appending(path: "corespice-corpus.json")))
+        let oracle = try ToolOracleQualificationResult.decodeCanonical(from: Data(contentsOf: folder.appending(path: "corespice-oracle.json")))
+        let primary = try ToolQualificationCaseExecution.decodeCanonical(from: Data(contentsOf: folder.appending(path: "corespice-primary-original.json")))
+        let independent = try ToolQualificationCaseExecution.decodeCanonical(from: Data(contentsOf: folder.appending(path: "corespice-oracle-original.json")))
+        #expect(primary.producer.version == corpus.scope.toolVersion)
+        #expect(primary.phaseIDs == ["fixture"])
+        #expect(primary.metricPhaseIDs == ["pass": ["fixture"]])
+        #expect(primary.modelReceiptArtifacts.isEmpty)
+        #expect(independent.modelReceiptArtifacts.isEmpty)
+        #expect(primary.executionID != independent.executionID)
+        #expect(corpus.cases[0].originalExecutionArtifact == oracle.cases[0].primary.originalExecutionArtifact)
+        #expect(oracle.cases[0].primary.originalExecutionArtifact != oracle.cases[0].oracle.originalExecutionArtifact)
+        #expect(record.descriptor.trustProfile.processQualification == nil)
+    }
+
+    @Test(arguments: ["primary-original", "oracle-original"], ["missing", "altered"])
+    func refusesInvalidOriginalQualification(_ name: String, _ failure: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "qualification-refusal-\(UUID().uuidString)")
+        defer { removeTemporaryRoot(root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let descriptor = try #require(runtimeSpec().makeUnqualifiedToolBindings().descriptors.first)
+        let reference = try await QualifiedToolFixtures.qualificationRecordReference(for: descriptor, level: .oracleChecked, projectRoot: root)
+        let url = root.appending(path: "qualification/test-fixtures/corespice-\(name).json")
+        if failure == "missing" {
+            try FileManager.default.removeItem(at: url)
+        } else {
+            var bytes = try Data(contentsOf: url)
+            bytes[0] ^= 1
+            try bytes.write(to: url, options: .atomic)
+        }
+        let spec = try runtimeSpec().attachingQualificationRecord(reference, toStageID: "sim")
+        do {
+            _ = try await spec.makeToolBindings(projectRoot: root)
+            Issue.record("Invalid original qualification was admitted")
+        } catch let error as XcircuiteFlowRuntimeSpecError {
+            guard case .invalidQualificationRecord(let toolID, _) = error else {
+                Issue.record("Unexpected runtime refusal: \(error)")
+                return
+            }
+            #expect(toolID == descriptor.toolID)
+        }
+    }
+
     private func runtimeSpec() -> XcircuiteFlowRuntimeSpec {
         XcircuiteFlowRuntimeSpec(executors: [
             .coreSpiceSimulation(.init(stageID: "sim", netlistPath: "input.cir")),

@@ -134,3 +134,15 @@ prove focused compilation. The selected build plan and actual test events prove
 these boundaries. Original behavioral assertions remain in their test modules;
 the master and characterization fixtures each have one regular test-only support
 owner.
+
+## Qualification Fixture Retention
+
+[Qualification record integration tests](Tests/XcircuiteTests/XcircuiteQualificationRecordIntegrationTests.swift)
+verify independent model-free primary/oracle original outputs, phase bindings
+and actual retained-record refusal. [DFT executor tests](Tests/XcircuiteTests/DFTFlowStageExecutorTests.swift)
+exercise the strict process-evidence builder through the host's direct typed
+stage; [timing scope fixtures](Tests/ReleaseTimingScopeAdmissionTests/ReleaseTimingScopeFixture.swift)
+preserve both original outputs in their build request inventories. No requested
+model IDs become completed receipts. Canonical schema and model-coverage authority
+remain in [ToolQualification](../ToolQualification/DESIGN.md); these fixtures
+establish native CPU consumer boundaries, not physical qualification.

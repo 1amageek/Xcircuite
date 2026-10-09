@@ -254,7 +254,7 @@ struct DFTFlowStageExecutorTests {
             context: context
         )
 
-        #expect(atpgStage.status == .succeeded)
+        #expect(atpgStage.status == .succeeded, "ATPG diagnostics: \(atpgStage.diagnostics)")
         #expect(atpgStage.gates.contains {
             $0.gateID == "dft" && $0.status == .passed
         })
@@ -496,6 +496,48 @@ struct DFTFlowStageExecutorTests {
             $0.logicalID == "tool-process-qualification-evidence"
                 && isExactLocalBinding($0)
         })
+        let persisted = try #require(admittedEvidenceResult.artifacts.first {
+            $0.logicalID == "tool-process-qualification-evidence"
+        })
+        let evidence = try JSONDecoder().decode(ToolProcessQualificationEvidence.self,
+            from: await admittedContext.infrastructure.loadArtifactContent(for: persisted))
+        let originals = processQualification.bindings.filter {
+            $0.logicalID == "qualification-primary-original" || $0.logicalID == "qualification-oracle-original"
+        }.map(\.reference)
+        #expect(originals.count == 2)
+        #expect(Set(originals).isSubset(of: Set(evidence.outputArtifacts)))
+        #expect(evidence.qualifiedModelIDs.isEmpty)
+    }
+
+    @Test("host process evidence refuses unavailable and altered originals and exact source inputs",
+        arguments: ["primary-original", "input"], ["missing", "altered"])
+    func refusesInvalidRetainedCaseArtifact(_ name: String, _ failure: String) async throws {
+        let root = try makeRoot()
+        defer { removeRoot(root) }
+        let fixture = try makeProcessQualificationBuildRequest(root: root, processID: "fixture-process",
+            toolID: "qualified-scan", implementationID: "qualified-scan", now: Date())
+        try JSONEncoder().encode(fixture.request).write(
+            to: root.appending(path: "dft-process-evidence-request.json"), options: .atomic)
+        let original = try #require(fixture.bindings.first { $0.logicalID == "qualification-\(name)" })
+        var bindings = fixture.bindings
+        if failure == "missing" {
+            bindings.removeAll { $0.reference == original.reference }
+        } else {
+            let url = root.appending(path: try original.requireLocalRelativePath().stringValue)
+            var bytes = try Data(contentsOf: url)
+            bytes[0] ^= 1
+            #expect(UInt64(bytes.count) == original.reference.byteCount)
+            try bytes.write(to: url, options: .atomic)
+        }
+        let context = try await makeContext(root: root, runID: "retained-original-refusal")
+            .withStageInputArtifacts(bindings)
+        let executor = ProcessQualificationEvidenceBuilderFlowStageExecutor(
+            buildRequestInput: .path("dft-process-evidence-request.json"))
+        let result = try await executor.execute(stage: .init(stageID: executor.stageID, displayName: "Qualification"),
+            context: context)
+        #expect(result.status == .blocked)
+        #expect(result.artifacts.isEmpty)
+        #expect(result.diagnostics.contains { $0.code == "TOOL_PROCESS_QUALIFICATION_EVIDENCE_INVALID" })
     }
 
     private func makeProcessQualificationBuildRequest(
@@ -563,8 +605,19 @@ struct DFTFlowStageExecutorTests {
             version: "1.0.0"
         )
         let checkedAt = now.addingTimeInterval(-30)
+        let primaryOriginal = try writeQualificationArtifact(root: root, name: "primary-original",
+            data: ToolQualificationCaseExecution(caseID: "dft-case", executionID: "dft-primary",
+                producer: toolProducer, executableArtifact: tool.reference, inputArtifacts: [input.reference],
+                phaseIDs: ["scan"], metricPhaseIDs: ["result": ["scan"]],
+                modelReceiptArtifacts: [], observedMetrics: ["result": 1]).canonicalData(), producer: toolProducer)
+        let oracleOriginal = try writeQualificationArtifact(root: root, name: "oracle-original",
+            data: ToolQualificationCaseExecution(caseID: "dft-case", executionID: "dft-oracle",
+                producer: oracleProducer, executableArtifact: oracleTool.reference, inputArtifacts: [input.reference],
+                phaseIDs: ["scan"], metricPhaseIDs: ["result": ["scan"]],
+                modelReceiptArtifacts: [], observedMetrics: ["result": 1]).canonicalData(), producer: oracleProducer)
         let passingCase = ToolQualificationCaseOutcome(
             caseID: "dft-case",
+            originalExecutionArtifact: primaryOriginal.reference,
             coverageTags: ["scan"],
             comparisons: [
                 ToolQualificationMetricComparison(
@@ -574,6 +627,9 @@ struct DFTFlowStageExecutorTests {
                 ),
             ]
         )
+        let oracleCase = ToolQualificationCaseOutcome(caseID: passingCase.caseID,
+            originalExecutionArtifact: oracleOriginal.reference,
+            coverageTags: passingCase.coverageTags, comparisons: passingCase.comparisons)
         let corpus = try writeQualificationArtifact(
             root: root,
             name: "corpus-result",
@@ -584,7 +640,7 @@ struct DFTFlowStageExecutorTests {
                 scope: scope,
                 issuer: issuer,
                 inputArtifacts: [input.reference],
-                outputArtifacts: [output.reference],
+                outputArtifacts: [output.reference, primaryOriginal.reference],
                 cases: [passingCase],
                 checkedAt: checkedAt
             ).canonicalData(),
@@ -601,13 +657,13 @@ struct DFTFlowStageExecutorTests {
                 scope: scope,
                 issuer: issuer,
                 inputArtifacts: [input.reference],
-                primaryOutputArtifacts: [output.reference],
-                oracleOutputArtifacts: [oracleOutput.reference],
+                primaryOutputArtifacts: [output.reference, primaryOriginal.reference],
+                oracleOutputArtifacts: [oracleOutput.reference, oracleOriginal.reference],
                 cases: [
                     ToolOracleCaseComparison(
                         caseID: "dft-case",
                         primary: passingCase,
-                        oracle: passingCase,
+                        oracle: oracleCase,
                         agreementComparisons: [
                             ToolOracleMetricComparison(
                                 metricID: "result",
@@ -646,7 +702,7 @@ struct DFTFlowStageExecutorTests {
                 oracleResultArtifacts: [oracle.reference],
                 healthResultArtifacts: [health.reference],
                 inputArtifacts: [input.reference],
-                outputArtifacts: [output.reference, oracleOutput.reference],
+                outputArtifacts: [output.reference, oracleOutput.reference, primaryOriginal.reference, oracleOriginal.reference],
                 qualifiedAt: now.addingTimeInterval(-60),
                 expiresAt: now.addingTimeInterval(3_600)
             ),
@@ -662,6 +718,8 @@ struct DFTFlowStageExecutorTests {
                 input,
                 output,
                 oracleOutput,
+                primaryOriginal,
+                oracleOriginal,
             ]
         )
     }

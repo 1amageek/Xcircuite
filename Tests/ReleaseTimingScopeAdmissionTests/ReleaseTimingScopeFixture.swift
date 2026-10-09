@@ -259,20 +259,35 @@ struct ReleaseTimingScopeFixture {
         let qualificationID = "native-scope-fixture"
         // Canonical qualification result dates must preserve the fixture chronology exactly.
         let at = Date(timeIntervalSince1970: evaluatedAt.timeIntervalSince1970.rounded(.down) - 1)
-        let outcome = ToolQualificationCaseOutcome(caseID: "retained-binding", coverageTags: ["host-binding"],
-            comparisons: [.init(metricID: "complete", observed: 1, expected: 1)])
         let coverage = ToolQualificationCoverage(operatingCornerIDs: ["typical"])
         let inputReferences = inputs.map(\.reference)
         let outputReferences = rawEvidence.map(\.reference)
+        let primaryOriginal = try write(ToolQualificationCaseExecution(caseID: "retained-binding",
+            executionID: "scope-primary", producer: provenance.producer, executableArtifact: tool.reference,
+            inputArtifacts: inputReferences, phaseIDs: ["timing"], metricPhaseIDs: ["complete": ["timing"]],
+            modelReceiptArtifacts: [], observedMetrics: ["complete": 1]).canonicalData(),
+            name: "primary-original", role: .output, root: root, producer: provenance.producer)
+        let oracleProducer = try ProducerIdentity(kind: .engine, identifier: "scope-oracle", version: "1")
+        let oracleOriginal = try write(ToolQualificationCaseExecution(caseID: "retained-binding",
+            executionID: "scope-oracle", producer: oracleProducer, executableArtifact: oracle.reference,
+            inputArtifacts: inputReferences, phaseIDs: ["timing"], metricPhaseIDs: ["complete": ["timing"]],
+            modelReceiptArtifacts: [], observedMetrics: ["complete": 1]).canonicalData(),
+            name: "oracle-original", role: .output, root: root, producer: oracleProducer)
+        let outcome = ToolQualificationCaseOutcome(caseID: "retained-binding",
+            originalExecutionArtifact: primaryOriginal.reference, coverageTags: ["host-binding"],
+            comparisons: [.init(metricID: "complete", observed: 1, expected: 1)])
+        let oracleOutcome = ToolQualificationCaseOutcome(caseID: outcome.caseID,
+            originalExecutionArtifact: oracleOriginal.reference,
+            coverageTags: outcome.coverageTags, comparisons: outcome.comparisons)
         let corpus = ToolCorpusQualificationResult(resultID: "scope-corpus", qualificationID: qualificationID,
             toolID: scope.implementationID, scope: scope, issuer: issuer, inputArtifacts: inputReferences,
-            outputArtifacts: outputReferences, coverage: coverage, cases: [outcome], checkedAt: at)
-        let comparison = ToolOracleCaseComparison(caseID: outcome.caseID, primary: outcome, oracle: outcome,
+            outputArtifacts: outputReferences + [primaryOriginal.reference], coverage: coverage, cases: [outcome], checkedAt: at)
+        let comparison = ToolOracleCaseComparison(caseID: outcome.caseID, primary: outcome, oracle: oracleOutcome,
             agreementComparisons: [.init(metricID: "complete", primaryObserved: 1, oracleObserved: 1)])
         let oracleResult = ToolOracleQualificationResult(resultID: "scope-oracle", qualificationID: qualificationID,
             primaryToolID: scope.implementationID, oracleToolID: "scope-oracle", scope: scope, issuer: issuer,
-            inputArtifacts: inputReferences, primaryOutputArtifacts: outputReferences,
-            oracleOutputArtifacts: [oracleOutput.reference], coverage: coverage, cases: [comparison], checkedAt: at)
+            inputArtifacts: inputReferences, primaryOutputArtifacts: outputReferences + [primaryOriginal.reference],
+            oracleOutputArtifacts: [oracleOutput.reference, oracleOriginal.reference], coverage: coverage, cases: [comparison], checkedAt: at)
         let health = ToolHealthQualificationResult(resultID: "scope-health", qualificationID: qualificationID,
             toolID: scope.implementationID, scope: scope, issuer: issuer, inputArtifacts: inputReferences,
             outputArtifacts: outputReferences, checkedAt: at)
@@ -281,7 +296,7 @@ struct ReleaseTimingScopeFixture {
         let corpusBinding = try write(corpusData, name: "corpus", role: .output, root: root, producer: issuer)
         let oracleBinding = try write(oracleResult.canonicalData(), name: "oracle", role: .output, root: root, producer: issuer)
         let healthBinding = try write(health.canonicalData(), name: "health", role: .output, root: root, producer: issuer)
-        let bindings = [tool, process, deck, oracle, oracleOutput, corpusBinding, oracleBinding, healthBinding]
+        let bindings = [tool, process, deck, oracle, oracleOutput, primaryOriginal, oracleOriginal, corpusBinding, oracleBinding, healthBinding]
         let retained = RetainedReader(store: store, bindings: inputs + rawEvidence + bindings)
         let build = ToolProcessQualificationEvidenceBuildRequest(qualificationID: qualificationID,
             toolID: scope.implementationID, scope: scope,
@@ -289,7 +304,7 @@ struct ReleaseTimingScopeFixture {
                 pdk: pdk.reference, ruleDeck: deck.reference, oracleExecutable: oracle.reference),
             corpusResultArtifacts: [corpusBinding.reference], oracleResultArtifacts: [oracleBinding.reference],
             healthResultArtifacts: [healthBinding.reference], inputArtifacts: inputReferences,
-            outputArtifacts: outputReferences + [oracleOutput.reference], requiredOperatingCornerIDs: ["typical"],
+            outputArtifacts: outputReferences + [oracleOutput.reference, primaryOriginal.reference, oracleOriginal.reference], requiredOperatingCornerIDs: ["typical"],
             qualifiedAt: at, expiresAt: evaluatedAt.addingTimeInterval(60))
         let evidence = try await ToolProcessQualificationEvidenceBuilder().build(build, reading: retained, at: evaluatedAt)
         // Match the host process-evidence stage's ordinary Codable persistence contract.
