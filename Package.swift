@@ -32,7 +32,7 @@ let package = Package(
         .package(url: "https://github.com/1amageek/LogicDesignDatabaseIntegration.git", revision: "20077f5a8a11b026289e0e4b4588e7afcd883fa6"),
         .package(url: "https://github.com/1amageek/PDKDesignDatabaseIntegration.git", revision: "d67141a363840b41b6844d003075705c6b27b8cc"),
         .package(url: "https://github.com/1amageek/StandardCellLibraryDesignDatabaseIntegration.git", revision: "77b2d2fb6e406d2302674035456eee6ccabf0730"),
-        .package(url: "https://github.com/1amageek/CircuitDesignDatabaseIntegration.git", revision: "2f0e1b8c776cacf3419fd3cb48d63e2264a7c46b"),
+        .package(url: "https://github.com/1amageek/CircuitDesignDatabaseIntegration.git", revision: "7b47f56b9059cc1d56d641f1900e97ae5ee82dde"),
         .package(url: "https://github.com/1amageek/LayoutDesignDatabaseIntegration.git", revision: "9380612842ae7b3c1c0b08478f6fea2c86e8ea44"),
         .package(url: "https://github.com/1amageek/PhysicalDesignDatabaseIntegration.git", revision: "7538309d20b1957f38ddd950c88a5e01daecb5e4"),
         .package(url: "https://github.com/1amageek/ParasiticDesignDatabaseIntegration.git", revision: "d3d76baaa3f3621dbd78a740766043cb4e01df6c"),
