@@ -27,4 +27,5 @@ public struct ProfilePreparationObservation: Sendable, Hashable, Codable {
     public let instanceConditions: [InstanceConditions]
     public let characterization: [STACharacterizationObservation]
     public let libraryConsumption: [STALibraryConsumption]
+    public let evaluationProvenance: ProfileEvaluationProvenance?
 }

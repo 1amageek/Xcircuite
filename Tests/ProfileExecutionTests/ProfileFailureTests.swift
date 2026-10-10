@@ -11,9 +11,9 @@ import Testing
 private struct CorruptingProfileExecution: SPICENativeExecuting {
     let root: URL
 
-    func execute(_ prepared: PreparedNativeSPICESimulation, cancellation: CancellationToken)
+    func execute(_ prepared: consuming PreparedNativeSPICESimulation, cancellation: CancellationToken)
         async throws(SPICENativeExecutionError) -> SPICENativeSimulationOutput {
-        let output = try await SPICENativeSimulation().execute(prepared, cancellation: cancellation)
+        let output = try await SPICENativeSimulation().execute(consume prepared, cancellation: cancellation)
         do {
             let stage = root.appending(path: ".xcircuite/runs/profile-run/stages/simulation.profile")
             let paths = try FileManager.default.subpathsOfDirectory(atPath: stage.path)
@@ -26,7 +26,7 @@ private struct CorruptingProfileExecution: SPICENativeExecuting {
 }
 
 private struct RefusingProfileExecution: SPICENativeExecuting {
-    func execute(_ prepared: PreparedNativeSPICESimulation, cancellation: CancellationToken)
+    func execute(_ prepared: consuming PreparedNativeSPICESimulation, cancellation: CancellationToken)
         async throws(SPICENativeExecutionError) -> SPICENativeSimulationOutput {
         throw .invalidOutput
     }
@@ -90,6 +90,32 @@ struct ProfileFailureTests {
         #expect(failure.causes.last?.code == "SPICE_EXECUTION_LIMIT_EXCEEDED")
         #expect(failure.causes.last?.context["resource"] == "acceptedSteps")
         #expect(failure.causes.last?.context["limit"] == "1")
+    }
+
+    @Test func frontendCapacityRemainsIndependentAndTyped() async throws {
+        let settings = ProfileSPICESettings(maximumFrontendRetainedBytes: 1)
+        #expect(settings.maximumTransformBytes == settings.maximumTemporaryBytes)
+        #expect(try JSONDecoder().decode(ProfileSPICESettings.self, from: JSONEncoder().encode(settings)) == settings)
+        #expect(throws: MOSResolutionFailure.invalidLimits) {
+            _ = try ProfileSPICESettings(maximumFrontendRetainedBytes: 0).resolutionLimits()
+        }
+        let fixture = try await ProfileFixture.make(); defer { fixture.remove() }
+        let stage = try await fixture.execute(fixture.request(settings: settings))
+        #expect(stage.status == .blocked)
+        let failure = try await fixture.decode(ProfileExecutionFailure.self, stage: stage, logicalID: "profile-execution-failure")
+        #expect(failure.phase == .preparation)
+        #expect(failure.causes.last?.code == "MOS_RESOLUTION_LIMIT_EXCEEDED")
+        #expect(failure.causes.last?.context["resource"] == "retainedBytes")
+    }
+
+    @Test func oversizedFrontendEnvelopeCannotRaiseResourceBudget() async throws {
+        let settings = ProfileSPICESettings(maximumFrontendRetainedBytes: 134_217_728)
+        let fixture = try await ProfileFixture.make(); defer { fixture.remove() }
+        let stage = try await fixture.execute(fixture.request(settings: settings))
+        #expect(stage.status == .blocked)
+        let failure = try await fixture.decode(ProfileExecutionFailure.self, stage: stage, logicalID: "profile-execution-failure")
+        #expect(failure.phase == .preparation)
+        #expect(failure.causes.last?.code == "SPICE_STORAGE_LIMIT")
     }
 
     @Test func failedEvidencePublicationPreservesPrimaryFailure() async throws {
@@ -197,6 +223,44 @@ struct ProfileFailureTests {
         #expect(failure.diagnostic.code == "SPICE_NATIVE_NUMERICAL_FAILED")
         #expect(failure.causes.map(\.code) == ["SPICE_NATIVE_NUMERICAL_FAILED", "PROFILE_UNCLASSIFIED_CAUSE"])
         #expect(try JSONDecoder().decode(ProfileExecutionFailure.self, from: JSONEncoder().encode(failure)) == failure)
+    }
+
+    @Test func resolutionAndResourceFailuresRetainBothTypedCauses() throws {
+        let failure = ProfileExecutionFailure(stageID: "simulation.profile", phase: .preparation,
+            error: SPICESimulationPreparationError.resolution(.undefinedParameter(MOSSymbolID(17)),
+                resourceCause: SPICESimulationResources.ResourceError.workLimit))
+        #expect(failure.causes.map(\.code) == ["SPICE_RESOLUTION_FAILED", "MOS_RESOLUTION_UNDEFINED_PARAMETER",
+            "SPICE_RESOLUTION_RESOURCE_FAILED", "SPICE_WORK_LIMIT"])
+        #expect(failure.causes[1].context == ["symbol": "17"])
+        #expect(failure.diagnostic.code == "SPICE_WORK_LIMIT")
+        #expect(try JSONDecoder().decode(ProfileExecutionFailure.self, from: JSONEncoder().encode(failure)) == failure)
+    }
+
+    @Test func sourceNodeVoltageKeepsNodeAndEvaluatorFailure() {
+        let failure = ProfileExecutionFailure(stageID: "simulation.profile", phase: .preparation,
+            error: SPICESimulationPreparationError.nodeVoltage(.evaluation(nodeName: "out",
+                cause: MOSResolutionFailure.undefinedParameter(MOSSymbolID(23)))))
+        #expect(failure.causes.map(\.code) == ["SPICE_NODE_VOLTAGE_FAILED", "SPICE_NODE_VOLTAGE_EVALUATION_FAILED",
+            "MOS_RESOLUTION_UNDEFINED_PARAMETER"])
+        #expect(failure.causes[1].context == ["nodeName": "out"])
+        #expect(failure.causes.last?.context == ["symbol": "23"])
+        let mismatch = ProfileExecutionFailure(stageID: "simulation.profile", phase: .preparation,
+            error: SPICENodeVoltageResolutionError.compiledIdentityMismatch)
+        #expect(mismatch.diagnostic.code == "SPICE_NODE_VOLTAGE_COMPILED_IDENTITY_MISMATCH")
+    }
+
+    @Test func nativeMOSAndFreshResolutionFailuresRemainDistinct() {
+        let classifier = ProfileExecutionFailureClassifier()
+        #expect(classifier.causes(SPICENativePreparationError.mosPreparation(.workLimitExceeded)).map(\.code)
+            == ["SPICE_NATIVE_MOS_PREPARATION_FAILED", "MOS_PREPARATION_WORK_LIMIT_EXCEEDED"])
+        #expect(classifier.causes(SPICENativeExecutionError.mosPreparation(.cancelled)).map(\.code)
+            == ["SPICE_NATIVE_MOS_PREPARATION_FAILED", "MOS_PREPARATION_CANCELLED"])
+        #expect(classifier.causes(SPICENativePreparationError.mosBinding(.terminalInitialConditionsConflict)).map(\.code)
+            == ["SPICE_NATIVE_MOS_BINDING_FAILED", "MOS_BINDING_TERMINAL_INITIAL_CONDITIONS_CONFLICT"])
+        let required = classifier.causes(AnalysisError.requiresFreshMOSResolution(instance: "M1"))
+        #expect(required == [.init("SPICE_FRESH_MOS_RESOLUTION_REQUIRED", ["instance": "M1"])])
+        let unsupported = classifier.causes(SPICENativeExecutionError.unsupportedCapability("Missing DC source"))
+        #expect(unsupported == [.init("SPICE_NATIVE_UNSUPPORTED_CAPABILITY", ["capability": "Missing DC source"])])
     }
 
     private func prepare(_ fixture: ProfileFixture) async throws -> ProfileSPICEPreparation.Prepared {

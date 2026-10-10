@@ -12,6 +12,7 @@ extension ProfileExecutionFailureClassifier {
         case .invalidConfiguration(let reason): Cause("SPICE_INVALID_ANALYSIS_CONFIGURATION", ["reason": reason])
         case .timestepTooSmall(let value): Cause("SPICE_TIMESTEP_TOO_SMALL", ["timestep": String(value)])
         case .internalError(let reason): Cause("SPICE_ANALYSIS_INTERNAL_ERROR", ["reason": reason])
+        case .requiresFreshMOSResolution(let instance): Cause("SPICE_FRESH_MOS_RESOLUTION_REQUIRED", ["instance": instance])
         }
     }
 
@@ -29,6 +30,7 @@ extension ProfileExecutionFailureClassifier {
 
     func nodeVoltage(_ error: SPICENodeVoltageResolutionError) -> [Cause] {
         switch error {
+        case .compiledIdentityMismatch: return [Cause("SPICE_NODE_VOLTAGE_COMPILED_IDENTITY_MISMATCH")]
         case .unknownNode(let name): return [Cause("SPICE_NODE_UNKNOWN", ["nodeName": name])]
         case .nonfiniteValue(let name, let value): return [Cause("SPICE_NODE_VOLTAGE_NONFINITE", ["nodeName": name, "value": String(value)])]
         case .nonzeroGround: return [Cause("SPICE_NONZERO_GROUND")]

@@ -10,6 +10,10 @@ import CoreSpiceWaveform
 /// `.pz`, `.four`, or `.mc`; nothing defaults to `.op`)
 /// → evaluate the netlist's `.measure` statements.
 public struct CoreSpiceSimulationEngine: SimulationExecuting {
+    private struct SourceNodeVoltages {
+        let initial: [Node: Double]
+        let guesses: [Node: Double]
+    }
     private let producerIdentifier: String
     private let producerVersion: String
 
@@ -83,31 +87,40 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
     ) async throws -> SimulationAnalysisOutput {
         let csvExporter = SimulationWaveformCSVExporter()
         let netlist = try await SPICEIO.parse(netlistSource, fileName: fileName).get()
-        let options = try SPICEAnalysisOptions.resolve(from: netlist)
-        let registry = options.deviceRegistry()
-        let operatingConditions = try options.operatingConditions()
-        let ir = try SPICEIO.lower(netlist, configuration: options.loweringConfiguration())
-        let plan = try StandardCompiler().compile(ir: ir)
-        let devices = try bind(plan: plan, registry: registry, operatingConditions: operatingConditions)
-
-        let solver = SparseLUSolver()
+        let resolutionLimits = try CoreSpiceExecutionPolicy.resolutionLimits()
+        let compiled = try NetlistLowering.compile(netlist, limits: resolutionLimits)
+        var session = try NetlistLowering.beginEvaluation(compiled, profile: CoreSpiceExecutionPolicy.profile,
+            limits: resolutionLimits, seed: CoreSpiceExecutionPolicy.seed)
+        let options = try SPICEAnalysisOptions.resolve(from: compiled, session: &session)
+        guard let analysis = try firstAnalysis(of: compiled, session: &session) else {
+            throw EngineError.missingAnalysisDirective
+        }
         let cancellation = CancellationToken()
+        if case .monteCarlo(let spec) = analysis {
+            let parametric = try await runMonteCarlo(spec: spec, compiled: compiled, cancellation: cancellation)
+            return SimulationAnalysisOutput(analysisLabel: "mc", measurements: [],
+                waveformCSV: try csvExporter.csv(from: parametric))
+        }
+        try session.lower(geometryScale: options.geometryScale)
+        let nodeVoltages = try resolveNodeVoltages(session: &session, analysis: analysis)
+        let lowered = try session.finish()
+        defer { withExtendedLifetime(lowered) {} }
+        let circuit = try prepareNative(lowered.circuit, options: options, analysis: analysis, nodeVoltages: nodeVoltages)
+        let plan = circuit.plan
+        let solver = SparseLUSolver()
         let waveform: WaveformData
         let label: String
 
-        guard let analysis = try firstAnalysis(of: netlist) else {
-            throw EngineError.missingAnalysisDirective
-        }
-
         switch analysis {
         case .op:
-            let result = try await DCAnalysis(config: options.convergence).run(
-                plan: plan,
-                devices: devices,
+            let completedRun = try await DCAnalysis(config: options.convergence, nodeInitialGuess: nodeVoltages.guesses).run(
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             waveform = WaveformData.from(
                 dcResult: result,
                 topology: plan.topology.circuitTopology,
@@ -115,17 +128,18 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             )
             label = "op"
         case .transient(let spec):
-            let config = try transientConfig(from: spec, options: options)
-            let result = try await TransientAnalysis(
+            let config = try transientConfig(from: spec, options: options, nodeVoltages: nodeVoltages)
+            let completedRun = try await TransientAnalysis(
                 config: config,
                 convergenceConfig: options.convergence
             ).run(
-                plan: plan,
-                devices: devices,
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             waveform = try WaveformData.from(
                 transientResult: result,
                 topology: plan.topology.circuitTopology,
@@ -144,20 +158,11 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
                 throw EngineError.unsupportedAnalysis(".dc sweep produced no points")
             }
             let sourceName = try validatedSweepSource(spec.source, in: plan, label: ".dc")
-            var results: [DCResult] = []
-            results.reserveCapacity(values.count)
-            for value in values {
-                let devices = try bind(plan: plan, registry: registry, operatingConditions: operatingConditions, overrideSource: (sourceName, value))
-                let result = try await DCAnalysis(config: options.convergence).run(
-                    plan: plan,
-                    devices: devices,
-                    solver: solver,
-                    observer: nil,
-                    cancellation: cancellation
-                )
-                results.append(result)
-            }
-            let sweepResult = SweepResult(parameterName: spec.source, values: values, results: results)
+            let completedSweep = try await DCAnalysis(config: options.convergence, nodeInitialGuess: nodeVoltages.guesses).runSweep(
+                circuit: consume circuit, source: sourceName, values: values,
+                solver: solver, observer: nil, cancellation: cancellation)
+            defer { withExtendedLifetime(completedSweep) {} }
+            let sweepResult = completedSweep.result
             waveform = WaveformData.from(
                 sweepResult: sweepResult,
                 topology: plan.topology.circuitTopology,
@@ -166,13 +171,14 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             label = "dc"
         case .ac(let spec):
             let sweep = try frequencySweep(from: spec)
-            let result = try await ACAnalysis(sweep: sweep, dcConfig: options.convergence).run(
-                plan: plan,
-                devices: devices,
+            let completedRun = try await ACAnalysis(sweep: sweep, dcConfig: options.convergence).run(
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             waveform = WaveformData.from(
                 acResult: result,
                 topology: plan.topology.circuitTopology,
@@ -183,33 +189,35 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             try requireGroundReference(spec.referenceNode, label: ".noise reference node")
             let outputNode = try node(named: spec.outputNode, in: plan)
             let sweep = try frequencySweep(from: spec)
-            let result = try await NoiseAnalysis(
+            let completedRun = try await NoiseAnalysis(
                 outputNode: outputNode,
                 inputSourceName: spec.inputSource,
                 sweep: sweep,
                 dcConfig: options.convergence
             ).run(
-                plan: plan,
-                devices: devices,
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             waveform = WaveformData.from(noiseResult: result, title: "Noise")
             label = "noise"
         case .transferFunction(let spec):
             let outputNode = try outputNode(from: spec.output, in: plan, label: ".tf output")
-            let result = try await TransferFunctionAnalysis(
+            let completedRun = try await TransferFunctionAnalysis(
                 outputNode: outputNode,
                 inputSourceName: spec.input,
                 dcConfig: options.convergence
             ).run(
-                plan: plan,
-                devices: devices,
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             waveform = WaveformData.from(transferFunctionResult: result, title: "Transfer Function")
             label = "tf"
         case .sensitivity(let spec):
@@ -217,16 +225,17 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
                 throw EngineError.unsupportedAnalysis(".sens ac")
             }
             let outputNode = try outputNode(from: spec.output, in: plan, label: ".sens output")
-            let result = try await SensitivityAnalysis(
+            let completedRun = try await SensitivityAnalysis(
                 outputNode: outputNode,
                 dcConfig: options.convergence
             ).run(
-                plan: plan,
-                devices: devices,
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             waveform = WaveformData.from(sensitivityResult: result, title: "Sensitivity")
             label = "sens"
         case .poleZero(let spec):
@@ -236,17 +245,18 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             try requireGroundReference(spec.outputReference, label: ".pz output reference node")
             let outputNode = try node(named: spec.outputNode, in: plan)
             let inputSourceName = try inputVoltageSourceName(for: spec, in: plan)
-            let result = try await PoleZeroAnalysis(
+            let completedRun = try await PoleZeroAnalysis(
                 outputNode: outputNode,
                 inputSourceName: inputSourceName,
                 dcConfig: options.convergence
             ).run(
-                plan: plan,
-                devices: devices,
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             waveform = WaveformData.from(poleZeroResult: result, title: "Pole-Zero")
             label = "pz"
         case .fourier(let spec, let transientSpec):
@@ -260,34 +270,23 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             guard !outputNodes.isEmpty else {
                 throw EngineError.unsupportedAnalysis(".four requires at least one voltage output")
             }
-            let result = try await FourierAnalysis(
+            let completedRun = try await FourierAnalysis(
                 fundamentalFrequency: fundamentalFrequency,
                 outputNodes: outputNodes,
-                transientConfig: try transientConfig(from: transientSpec, options: options),
+                transientConfig: try transientConfig(from: transientSpec, options: options, nodeVoltages: nodeVoltages),
                 convergenceConfig: options.convergence
             ).run(
-                plan: plan,
-                devices: devices,
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             waveform = WaveformData.from(fourierResult: result, title: "Fourier")
             label = "four"
-        case .monteCarlo(let spec):
-            let parametric = try await runMonteCarlo(
-                spec: spec,
-                netlist: netlist,
-                options: options,
-                registry: registry,
-                operatingConditions: operatingConditions,
-                cancellation: cancellation
-            )
-            return SimulationAnalysisOutput(
-                analysisLabel: "mc",
-                measurements: [],
-                waveformCSV: try csvExporter.csv(from: parametric)
-            )
+        case .monteCarlo:
+            throw EngineError.unsupportedAnalysis("Monte Carlo dispatch after native preparation")
         }
 
         let measures = netlist.controls.compactMap { control -> MeasureSpec? in
@@ -355,58 +354,93 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         return numericValue
     }
 
-    private func firstAnalysis(of netlist: ParsedNetlist) throws -> StageAnalysis? {
-        if let monteCarloSpec = netlist.analyses.compactMap({ analysis -> MonteCarloSpec? in
-            if case .monteCarlo(let spec) = analysis { return spec }
-            return nil
-        }).first {
-            return .monteCarlo(monteCarloSpec)
+    private func firstAnalysis(of compiled: CompiledNetlist,
+                               session: inout NetlistLoweringSession) throws -> StageAnalysis? {
+        let netlist = compiled.source
+        func selected(_ index: Int, session: inout NetlistLoweringSession) throws -> ParsedAnalysisCommand {
+            try SPICEAnalysisCommands.resolve(netlist.analyses[index], at: index, from: compiled, session: &session)
         }
-
-        if let fourierSpec = netlist.analyses.compactMap({ analysis -> FourierSpec? in
-            if case .fourier(let spec) = analysis { return spec }
-            return nil
-        }).first {
-            guard let transientSpec = netlist.analyses.compactMap({ analysis -> TransientAnalysisSpec? in
-                if case .transient(let spec) = analysis { return spec }
-                return nil
-            }).first else {
+        if let index = netlist.analyses.firstIndex(where: { if case .monteCarlo = $0 { return true }; return false }),
+           case .monteCarlo(let spec) = try selected(index, session: &session) { return .monteCarlo(spec) }
+        if let index = netlist.analyses.firstIndex(where: { if case .fourier = $0 { return true }; return false }) {
+            guard let transient = netlist.analyses.firstIndex(where: { if case .transient = $0 { return true }; return false }),
+                  case .fourier(let spec) = try selected(index, session: &session),
+                  case .transient(let transientSpec) = try selected(transient, session: &session) else {
                 throw EngineError.unsupportedAnalysis(".four without .tran")
             }
-            return .fourier(fourierSpec, transientSpec)
+            return .fourier(spec, transientSpec)
         }
-
-        for analysis in netlist.analyses {
-            switch analysis {
-            case .op:
-                return .op
+        for index in netlist.analyses.indices {
+            switch try selected(index, session: &session) {
+            case .op: return .op
             case .dc(let spec):
-                guard spec.source2 == nil else {
-                    throw EngineError.unsupportedAnalysis(".dc nested sweeps")
-                }
+                guard spec.source2 == nil else { throw EngineError.unsupportedAnalysis(".dc nested sweeps") }
                 return .dc(spec)
-            case .ac(let spec):
-                return .ac(spec)
-            case .transient(let spec):
-                return .transient(spec)
-            case .noise(let spec):
-                return .noise(spec)
-            case .transferFunction(let spec):
-                return .transferFunction(spec)
-            case .sensitivity(let spec):
-                return .sensitivity(spec)
-            case .poleZero(let spec):
-                return .poleZero(spec)
-            default:
-                continue
+            case .ac(let spec): return .ac(spec)
+            case .transient(let spec): return .transient(spec)
+            case .noise(let spec): return .noise(spec)
+            case .transferFunction(let spec): return .transferFunction(spec)
+            case .sensitivity(let spec): return .sensitivity(spec)
+            case .poleZero(let spec): return .poleZero(spec)
+            default: continue
             }
         }
         return nil
     }
 
+    private func resolveNodeVoltages(session: inout NetlistLoweringSession,
+                                     analysis: StageAnalysis) throws -> SourceNodeVoltages {
+        guard let ir = session.circuit else { throw EngineError.unsupportedAnalysis("Missing lowered circuit") }
+        let compiled = session.compiled
+        let resolver = SPICENodeVoltageResolver()
+        let initial = try resolver.resolve(.initialConditions, compiled: compiled, session: &session, circuit: ir)
+        let guesses = try resolver.resolve(.nodeSets, compiled: compiled, session: &session, circuit: ir)
+        switch analysis {
+        case .transient(let spec), .fourier(_, let spec):
+            guard initial.isEmpty || spec.useInitialConditions else {
+                throw EngineError.unsupportedAnalysis("IC requires transient UIC")
+            }
+            guard !spec.useInitialConditions || guesses.isEmpty else {
+                throw SPICESimulationPreparationError.unsupportedCapability("Nodeset with UIC skips its DC application")
+            }
+        case .op, .dc:
+            guard initial.isEmpty else { throw EngineError.unsupportedAnalysis("IC requires transient UIC") }
+        default:
+            guard initial.isEmpty, guesses.isEmpty else {
+                throw EngineError.unsupportedAnalysis("Source node voltages are unsupported for this analysis")
+            }
+        }
+        return SourceNodeVoltages(initial: initial, guesses: guesses)
+    }
+
+    private func prepareNative(_ ir: CircuitIR, options: SPICEAnalysisOptions,
+                               analysis: StageAnalysis, nodeVoltages: SourceNodeVoltages) throws -> PreparedNativeCircuit {
+        var capabilities: MOSAnalysisCapabilities = [.dc]
+        var numerical = options.executionLimits ?? CoreSpiceExecutionPolicy.numericalLimits
+        switch analysis {
+        case .ac, .poleZero: capabilities.insert(.ac)
+        case .noise: capabilities.formUnion([.ac, .noise])
+        case .transient(let spec):
+            capabilities.insert(.transient); numerical = try transientConfig(from: spec, options: options, nodeVoltages: nodeVoltages).requiredExecutionLimits()
+        case .fourier(_, let spec):
+            capabilities.insert(.transient); numerical = try transientConfig(from: spec, options: options, nodeVoltages: nodeVoltages).requiredExecutionLimits()
+        default: break
+        }
+        if options.bsim4PreparationPolicy == nil,
+           let instance = ir.instances.first(where: { if case .resolved(let resolved) = $0.mos { return resolved.release == .bsim4_4_8_3 }; return false }),
+           case .resolved(let resolved) = instance.mos {
+            throw BSIM4DeviceError.missingPreparationPolicy(resolved.symbolNames[Int(resolved.selectedName.rawValue)])
+        }
+        return try NativeCircuitPreparer().prepare(ir: ir, registry: options.deviceRegistry(),
+            operatingConditions: options.operatingConditions(),
+            limits: CoreSpiceExecutionPolicy.nativeLimits(options: options, capabilities: capabilities),
+            numericalLimits: numerical, resources: CoreSpiceExecutionPolicy.resources())
+    }
+
     private func transientConfig(
         from spec: TransientAnalysisSpec,
-        options: SPICEAnalysisOptions
+        options: SPICEAnalysisOptions,
+        nodeVoltages: SourceNodeVoltages
     ) throws -> TransientConfig {
         guard let stop = numeric(spec.stopTime), stop > 0, stop.isFinite else {
             throw EngineError.unsupportedAnalysis(".tran without a positive stop time")
@@ -416,112 +450,106 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             throw EngineError.unsupportedAnalysis(".tran without a positive time step")
         }
         return try options.transientConfig(
-            stopTime: stop,
+            executionLimits: CoreSpiceExecutionPolicy.numericalLimits, stopTime: stop,
             stepTime: step,
             startTime: numeric(spec.startTime),
             maxStep: numeric(spec.maxStep),
-            useInitialConditions: spec.useInitialConditions
+            useInitialConditions: spec.useInitialConditions,
+            initialNodeVoltages: nodeVoltages.initial, nodeVoltageGuesses: nodeVoltages.guesses
         )
     }
 
-    private func runMonteCarlo(
-        spec: MonteCarloSpec,
-        netlist: ParsedNetlist,
-        options: SPICEAnalysisOptions,
-        registry: DeviceRegistry,
-        operatingConditions: OperatingConditions,
-        cancellation: CancellationToken
-    ) async throws -> ParametricWaveformData {
-        guard spec.iterations > 0 else {
-            throw EngineError.unsupportedAnalysis(".mc requires at least one iteration")
+    private func runMonteCarlo(spec: MonteCarloSpec, compiled: CompiledNetlist,
+        cancellation: CancellationToken) async throws -> ParametricWaveformData {
+        guard spec.iterations > 0,
+              let commandIndex = compiled.source.analyses.firstIndex(where: { if case .monteCarlo = $0 { return true }; return false }) else {
+            throw EngineError.unsupportedAnalysis(".mc requires a source command and positive iteration count")
         }
-        var runs: [ParametricWaveformData.Run] = []
-        runs.reserveCapacity(spec.iterations)
+        var runs: [ParametricWaveformData.Run] = []; runs.reserveCapacity(spec.iterations)
+        let limits = try CoreSpiceExecutionPolicy.resolutionLimits()
         let baseSeed = UInt64(spec.seed ?? 1)
-
         for index in 0..<spec.iterations {
-            if cancellation.isCancelled {
-                throw AnalysisError.cancelled
-            }
+            if cancellation.isCancelled { throw AnalysisError.cancelled }
             let seed = baseSeed &+ UInt64(index)
-            let ir = try SPICEIO.lower(netlist, configuration: options.loweringConfiguration(randomSeed: seed))
-            let plan = try StandardCompiler().compile(ir: ir)
-            let devices = try bind(plan: plan, registry: registry, operatingConditions: operatingConditions)
-            let waveform = try await runMonteCarloInnerAnalysis(
-                spec.analysis,
-                plan: plan,
-                devices: devices,
-                options: options,
-                registry: registry,
-                operatingConditions: operatingConditions,
-                cancellation: cancellation
-            )
-            runs.append(ParametricWaveformData.Run(
-                index: index,
-                parameters: ["run": Double(index)],
-                waveform: waveform
-            ))
+            var session = try NetlistLowering.beginEvaluation(compiled, profile: CoreSpiceExecutionPolicy.profile,
+                limits: limits, seed: seed)
+            let options = try SPICEAnalysisOptions.resolve(from: compiled, session: &session)
+            guard case .monteCarlo(let sample) = try SPICEAnalysisCommands.resolve(
+                compiled.source.analyses[commandIndex], at: commandIndex, from: compiled, session: &session) else {
+                throw EngineError.unsupportedAnalysis("Monte Carlo command identity")
+            }
+            try session.lower(geometryScale: options.geometryScale)
+            let nodeVoltages = try resolveNodeVoltages(session: &session, analysis: monteCarloStage(sample.analysis))
+            let lowered = try session.finish()
+            let waveform = try await runMonteCarloInnerAnalysis(sample.analysis,
+                lowered: lowered, options: options, nodeVoltages: nodeVoltages, cancellation: cancellation)
+            runs.append(.init(index: index, parameters: ["run": Double(index)], waveform: waveform))
         }
-
-        return ParametricWaveformData(
-            runs: runs,
-            analysisType: runs.first?.waveform.metadata.analysisType ?? .dc,
-            title: "Monte Carlo",
-            parameterNames: ["run"]
-        )
+        return ParametricWaveformData(runs: runs, analysisType: runs.first?.waveform.metadata.analysisType ?? .dc,
+            title: "Monte Carlo", parameterNames: ["run"])
     }
 
-    private func runMonteCarloInnerAnalysis(
-        _ analysis: ParsedAnalysisCommand,
-        plan: ExecutionPlan,
-        devices: [any BoundDevice],
-        options: SPICEAnalysisOptions,
-        registry: DeviceRegistry,
-        operatingConditions: OperatingConditions,
-        cancellation: CancellationToken
-    ) async throws -> WaveformData {
+    private func monteCarloStage(_ analysis: ParsedAnalysisCommand) throws -> StageAnalysis {
+        switch analysis {
+        case .op: return .op
+        case .transient(let spec): return .transient(spec)
+        case .ac(let spec): return .ac(spec)
+        case .dc(let spec): return .dc(spec)
+        default: throw EngineError.unsupportedAnalysis(".mc inner \(analysis)")
+        }
+    }
+
+    private func runMonteCarloInnerAnalysis(_ analysis: ParsedAnalysisCommand, lowered: LoweredCircuit,
+        options: SPICEAnalysisOptions, nodeVoltages: SourceNodeVoltages,
+        cancellation: CancellationToken) async throws -> WaveformData {
+        let stage = try monteCarloStage(analysis)
+        let circuit = try prepareNative(lowered.circuit, options: options, analysis: stage, nodeVoltages: nodeVoltages)
+        let plan = circuit.plan
         let solver = SparseLUSolver()
         switch analysis {
         case .op:
-            let result = try await DCAnalysis(config: options.convergence).run(
-                plan: plan,
-                devices: devices,
+            let completedRun = try await DCAnalysis(config: options.convergence, nodeInitialGuess: nodeVoltages.guesses).run(
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             return WaveformData.from(
                 dcResult: result,
                 topology: plan.topology.circuitTopology,
                 title: "Operating Point"
             )
         case .transient(let spec):
-            let result = try await TransientAnalysis(
-                config: try transientConfig(from: spec, options: options),
+            let completedRun = try await TransientAnalysis(
+                config: try transientConfig(from: spec, options: options, nodeVoltages: nodeVoltages),
                 convergenceConfig: options.convergence
             ).run(
-                plan: plan,
-                devices: devices,
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             return try WaveformData.from(
                 transientResult: result,
                 topology: plan.topology.circuitTopology,
                 title: "Transient"
             )
         case .ac(let spec):
-            let result = try await ACAnalysis(
+            let completedRun = try await ACAnalysis(
                 sweep: try frequencySweep(from: spec),
                 dcConfig: options.convergence
             ).run(
-                plan: plan,
-                devices: devices,
+                circuit: consume circuit,
                 solver: solver,
                 observer: nil,
                 cancellation: cancellation
             )
+            defer { withExtendedLifetime(completedRun) {} }
+            let result = completedRun.result
             return WaveformData.from(
                 acResult: result,
                 topology: plan.topology.circuitTopology,
@@ -542,20 +570,11 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
                 throw EngineError.unsupportedAnalysis(".mc .dc sweep produced no points")
             }
             let sourceName = try validatedSweepSource(spec.source, in: plan, label: ".mc .dc")
-            var results: [DCResult] = []
-            results.reserveCapacity(values.count)
-            for value in values {
-                let devices = try bind(plan: plan, registry: registry, operatingConditions: operatingConditions, overrideSource: (sourceName, value))
-                let result = try await DCAnalysis(config: options.convergence).run(
-                    plan: plan,
-                    devices: devices,
-                    solver: solver,
-                    observer: nil,
-                    cancellation: cancellation
-                )
-                results.append(result)
-            }
-            let sweepResult = SweepResult(parameterName: spec.source, values: values, results: results)
+            let completedSweep = try await DCAnalysis(config: options.convergence, nodeInitialGuess: nodeVoltages.guesses).runSweep(
+                circuit: consume circuit, source: sourceName, values: values,
+                solver: solver, observer: nil, cancellation: cancellation)
+            defer { withExtendedLifetime(completedSweep) {} }
+            let sweepResult = completedSweep.result
             return WaveformData.from(
                 sweepResult: sweepResult,
                 topology: plan.topology.circuitTopology,
@@ -671,55 +690,6 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             }
         }
         throw EngineError.unsupportedAnalysis(".pz input node pair does not resolve to a voltage source")
-    }
-
-    private func bind(
-        plan: ExecutionPlan,
-        registry: DeviceRegistry,
-        operatingConditions: OperatingConditions,
-        overrideSource: (String, Double)? = nil
-    ) throws -> [any BoundDevice] {
-        let structure = plan.matrixStructure
-        var context = BindingContext(
-            variableMap: plan.topology.variableMap,
-            matrixDimension: plan.topology.dimension,
-            branchNames: plan.ir.branchNames,
-            operatingConditions: operatingConditions,
-            stampIndexResolver: { row, col in structure.index(row: row, col: col) }
-        )
-        var devices: [any BoundDevice] = []
-        devices.reserveCapacity(plan.ir.instances.count)
-        for instance in plan.ir.instances {
-            let resolvedInstance: Instance
-            if let overrideSource,
-               instance.name.caseInsensitiveCompare(overrideSource.0) == .orderedSame {
-                var parameters = instance.parameters
-                switch instance.typeName {
-                case "isource":
-                    parameters["i"] = .real(overrideSource.1)
-                case "vsource":
-                    parameters["v"] = .real(overrideSource.1)
-                default:
-                    throw EngineError.unsupportedAnalysis(
-                        "source \(overrideSource.0) resolved to unsupported device type \(instance.typeName); sweep source must be an independent voltage or current source"
-                    )
-                }
-                resolvedInstance = Instance(
-                    name: instance.name,
-                    typeName: instance.typeName,
-                    nodes: instance.nodes,
-                    parameters: parameters,
-                    opticalNodes: instance.opticalNodes
-                )
-            } else {
-                resolvedInstance = instance
-            }
-            guard let descriptor = registry.descriptor(for: resolvedInstance.typeName) else {
-                throw EngineError.missingDeviceDescriptor(resolvedInstance.typeName)
-            }
-            devices.append(try descriptor.bind(instance: resolvedInstance, context: &context))
-        }
-        return devices
     }
 
     private func validatedSweepSource(

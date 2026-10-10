@@ -9,9 +9,9 @@ import Testing
 private final class DispatchSpy: SPICENativeExecuting {
     private let state = Mutex(0)
     var count: Int { state.withLock { $0 } }
-    func execute(_ prepared: PreparedNativeSPICESimulation, cancellation: CancellationToken) async throws(SPICENativeExecutionError) -> SPICENativeSimulationOutput {
+    func execute(_ prepared: consuming PreparedNativeSPICESimulation, cancellation: CancellationToken) async throws(SPICENativeExecutionError) -> SPICENativeSimulationOutput {
         state.withLock { $0 += 1 }
-        return try await SPICENativeSimulation().execute(prepared, cancellation: cancellation)
+        return try await SPICENativeSimulation().execute(consume prepared, cancellation: cancellation)
     }
 }
 @Suite(.timeLimit(.minutes(1)))
@@ -38,7 +38,7 @@ struct ProfileSimulationTests {
         #expect(record.preparationReference == record.claim.scopedClaim.domainEvidenceReference)
         #expect(result.artifacts.filter { record.preparation.inputs.contains($0.reference) }.allSatisfy { $0.role == .input })
     }
-    @Test func runtimeResistanceRefusesUnadmittedBoundedTransformBeforeDispatch() async throws {
+    @Test func runtimeResistanceWithoutRequiredPDKMappingRefusesBeforeDispatch() async throws {
         let fixture = try await ProfileFixture.make(deck: "runtime profile boundary\n.include \"model.sp\"\nI1 0 out dc .00025\nR1 out 0 r=1000*(1+v(out))\n.op\n.end\n")
         defer { fixture.remove() }
         let spy = DispatchSpy()
@@ -47,9 +47,9 @@ struct ProfileSimulationTests {
         #expect(spy.count == 0)
         let failure = try await fixture.decode(ProfileExecutionFailure.self, stage: stage,
             logicalID: "profile-execution-failure")
-        #expect(failure.phase == .preparation)
-        #expect(failure.causes.last?.code == "SPICE_UNSUPPORTED_CAPABILITY")
-        #expect(failure.causes.last?.context["capability"] == "Nonliteral bounded value")
+        #expect(failure.phase == .consumptionMatching)
+        #expect(failure.causes.last?.code == "PDK_MAPPING_MISSING")
+        #expect(failure.causes.last?.context["index"] == "0")
         #expect(!stage.artifacts.contains { ["profile-simulation-waveform", "profile-simulation-result"].contains($0.logicalID) })
     }
     @Test func inheritedContextAndWrongConfigurationRefuseBeforeDispatch() async throws {

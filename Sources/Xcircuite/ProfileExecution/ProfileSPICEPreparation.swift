@@ -1,6 +1,7 @@
 import CircuiteFoundation
 import CoreSpice
 import CoreSpiceIO
+import CoreSpiceMOSResolution
 import Foundation
 import PDKCore
 import PDKProfileAdmission
@@ -11,7 +12,8 @@ struct ProfileSPICEPreparation {
     struct Prepared: Sendable {
         let request: ProfileSimulationRequest
         let admitted: AdmittedPDKProfile
-        let domain: PreparedNativeSPICESimulation
+        let domain: ProfileNativeSimulationOwner
+        let record: SPICENativeSimulationRecord
         let projection: PDKStageProjection
         let observation: ProfilePreparationObservation
         let resources: LocalPDKAdmissionResources
@@ -65,14 +67,17 @@ struct ProfileSPICEPreparation {
             provider: Provider(sources: sources), configuration: parser, analysisIndex: request.settings.analysisIndex,
             supplyBindings: request.settings.supplies.map { .init(sourceName: $0.sourceName,
                 positiveNode: .init(id: $0.positiveNode), negativeNode: .init(id: $0.negativeNode)) },
-            operatingPolicy: request.settings.operatingPolicy(), limits: request.settings.limits()), resources: domainResources)
-        let native = try nativePreparing.prepare(input, limits: request.settings.nativeLimits())
-        if let expected = request.expectedConfigurationIdentity, expected != native.configurationIdentity {
+            operatingPolicy: request.settings.operatingPolicy(), limits: request.settings.limits(),
+            profile: request.settings.profile(), seed: request.settings.randomSeed,
+            resolutionLimits: request.settings.resolutionLimits()), resources: domainResources)
+        let native = try nativePreparing.prepare(input, limits: request.settings.nativeLimits(input: input))
+        let record = native.record
+        if let expected = request.expectedConfigurationIdentity, expected != record.configurationIdentity {
             throw ProfileExecutionError.preparationMismatch("configuration expectation")
         }
         let resources = LocalPDKAdmissionResources(budget: request.profile.consumptionBudget)
         let requirement = try PDKConsumerRequirement(stageID: stageID, requirementIDs: request.profile.requirementIDs,
-            cornerIDs: request.profile.cornerIDs, configurationIdentity: native.configurationIdentity.hexadecimalValue, resources: resources)
+            cornerIDs: request.profile.cornerIDs, configurationIdentity: record.configurationIdentity.hexadecimalValue, resources: resources)
         let projection = try projectPDKProfile(admitted, for: requirement, resources: resources)
         var observed: [PDKConsumedSource] = []
         var parameters: [[String: String]] = []
@@ -106,16 +111,40 @@ struct ProfileSPICEPreparation {
             parameters.append(Dictionary(uniqueKeysWithValues: occurrence.environment.parameters.map { ($0.name, $0.expression) }))
         }
         var mappings: [PDKConsumedMapping] = []
-        for model in input.netlist.models {
-            guard let origin = model.origin, let id = origin.occurrenceID,
-                  observed.contains(where: { $0.occurrenceID == id.rawValue && $0.sourceKey == origin.captureID }) else {
-                throw ProfileExecutionError.preparationMismatch("actual model origin")
+        func declarations(_ bodies: [ParsedSubcircuit]) -> [ParsedModel] {
+            bodies.flatMap { $0.body.models + declarations($0.body.subcircuits) }
+        }
+        let sourceModels = input.netlist.models + declarations(input.netlist.subcircuits)
+        for instance in input.circuit.instances where instance.mos == nil {
+            guard let model = instance.model else { continue }
+            guard let identity = model.declarationID,
+                  let declaration = sourceModels.first(where: { $0.origin?.declarationID == identity }),
+                  let origin = declaration.origin, let occurrence = origin.occurrenceID,
+                  observed.contains(where: { $0.occurrenceID == occurrence.rawValue && $0.sourceKey == origin.captureID }) else {
+                throw ProfileExecutionError.preparationMismatch("selected model origin")
             }
-            mappings.append(try .init(occurrenceID: id.rawValue, factKind: "devices", name: model.name,
-                                     terminals: [], layerNumber: nil, layerPurpose: nil, resources: resources))
+            if !mappings.contains(where: { $0.occurrenceID == occurrence.rawValue && $0.name == model.name }) {
+                mappings.append(try .init(occurrenceID: occurrence.rawValue, factKind: "devices", name: model.name,
+                    terminals: [], layerNumber: nil, layerPurpose: nil, resources: resources))
+            }
+        }
+        for instance in input.circuit.instances {
+            guard case .resolved(let resolved) = instance.mos else { continue }
+            _ = try inspectResolvedMOS(resolved, from: input.lowered.snapshot,
+                limits: request.settings.resolutionLimits())
+            guard let origin = try input.lowered.compiled.modelOrigin(for: resolved),
+                  let occurrence = origin.occurrenceID,
+                  observed.contains(where: { $0.occurrenceID == occurrence.rawValue && $0.sourceKey == origin.captureID }) else {
+                throw ProfileExecutionError.preparationMismatch("selected MOS source occurrence")
+            }
+            let name = resolved.symbolNames[Int(resolved.selectedName.rawValue)]
+            if !mappings.contains(where: { $0.occurrenceID == occurrence.rawValue && $0.name == name }) {
+                mappings.append(try .init(occurrenceID: occurrence.rawValue, factKind: "devices", name: name,
+                    terminals: [], layerNumber: nil, layerPurpose: nil, resources: resources))
+            }
         }
         let domainObservation = try PDKExecutionSourceObservation(executionInputIdentity: input.sourceInputIdentity,
-            configurationIdentity: native.configurationIdentity.hexadecimalValue,
+            configurationIdentity: record.configurationIdentity.hexadecimalValue,
             grammarPolicyIdentity: LocalPDKSpiceProfileInspector.parserIdentity + ":" + request.profile.inspectionPolicyIdentity,
             sources: observed, resources: resources)
         let schedule: [Double]
@@ -125,14 +154,15 @@ struct ProfileSPICEPreparation {
         case .transient(let config): schedule = [0, config.stopTime, config.maxTimeStep]
         }
         let observation = ProfilePreparationObservation(schemaVersion: 1, domain: "simulation",
-            algorithmIdentity: native.algorithmIdentity, implementationIdentities: [native.algorithmIdentity, native.solverIdentity], profileIdentity: admitted.claim.semanticSelectionDigest,
+            algorithmIdentity: record.algorithmIdentity, implementationIdentities: [record.algorithmIdentity, record.solverIdentity], profileIdentity: admitted.claim.semanticSelectionDigest,
             projectionIdentity: projection.identity, inputs: input.sourceOccurrences.map { $0.source.binding.reference },
             observation: domainObservation, mappings: mappings, inheritedParameters: parameters,
             actualSchedule: schedule, prescribedSupplies: input.configuration.prescribedSupplies,
             instanceConditions: input.configuration.instanceOperatingConditions.map { .init(instanceName: $0.instanceName,
                 modelName: $0.modelName, temperatureCelsius: $0.temperatureCelsius,
                 nominalTemperatureCelsius: $0.nominalTemperatureCelsius, temperatureOrigin: $0.temperatureOrigin,
-                nominalTemperatureOrigin: $0.nominalTemperatureOrigin) }, characterization: [], libraryConsumption: [])
-        return Prepared(request: request, admitted: admitted, domain: native, projection: projection, observation: observation, resources: resources)
+                nominalTemperatureOrigin: $0.nominalTemperatureOrigin) }, characterization: [], libraryConsumption: [],
+            evaluationProvenance: .init(input.lowered.evaluationProvenance))
+        return Prepared(request: request, admitted: admitted, domain: ProfileNativeSimulationOwner(consume native), record: record, projection: projection, observation: observation, resources: resources)
     }
 }

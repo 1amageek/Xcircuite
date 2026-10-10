@@ -125,6 +125,6 @@ struct ProfileSTAPreparation {
                 profileIdentity: admitted.claim.semanticSelectionDigest, projectionIdentity: projection.identity,
                 inputs: domain.inputReferences, observation: observation, mappings: mappings, inheritedParameters: [],
                 actualSchedule: [], prescribedSupplies: [], instanceConditions: [], characterization: domain.characterization,
-                libraryConsumption: domain.libraryConsumption), resources: resources, capturedInputs: capturedInputs, capturedInputReservations: reservations)
+                libraryConsumption: domain.libraryConsumption, evaluationProvenance: nil), resources: resources, capturedInputs: capturedInputs, capturedInputReservations: reservations)
     }
 }

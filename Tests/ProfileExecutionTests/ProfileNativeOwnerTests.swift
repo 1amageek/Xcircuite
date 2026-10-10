@@ -1,0 +1,80 @@
+import CoreSpice
+import CoreSpiceIO
+import Foundation
+import Testing
+@testable import Xcircuite
+
+@Suite(.timeLimit(.minutes(1)))
+struct ProfileNativeOwnerTests {
+    @Test func selectedMOSSourceAndSingleUseOwnerSurviveCopyableTransport() async throws {
+        let settings = ProfileSPICESettings()
+        #expect(settings.maximumSavedScalars == ProfileSPICESettings.defaultMaximumSavedScalars)
+        #expect(settings.maximumSavedScalars * 32 == 16_777_216)
+        let fixture = try await selectedMOSFixture()
+        defer { fixture.remove() }
+        let prepared = try await ProfileSPICEPreparation(projectRoot: fixture.root, workspaceSession: nil,
+            preparing: SPICESimulationPreparer(), nativePreparing: SPICENativeSimulation())
+            .prepare(fixture.request(), stageID: "mos-owner")
+        defer { prepared.resources.close() }
+        let receipt = try #require(prepared.record.mosPreparationReceipts.first)
+        #expect(receipt.coldSetupCount == 1)
+        #expect(prepared.observation.mappings.map(\.name) == ["metal.1"])
+        #expect(prepared.observation.mappings.first?.occurrenceID == 1)
+        #expect(prepared.observation.evaluationProvenance?.seed == 0)
+        #expect(prepared.observation.evaluationProvenance?.roots.isEmpty == false)
+        let holder = await withTaskGroup(of: ProfileNativeSimulationOwner.self) { group in
+            group.addTask { prepared.domain }
+            return await group.next()!
+        }
+        let output = try await SPICENativeSimulation().execute(try holder.take(), cancellation: .init())
+        #expect(output.waveform.pointCount == 3)
+        #expect(output.executedModels.first { $0.instanceName.lowercased() == "m1" }?.mosPreparation?.coldSetupCount == 1)
+        #expect(throws: ProfileExecutionError.preparationMismatch("native owner already consumed")) {
+            let rejected = try holder.take()
+            _ = consume rejected
+        }
+    }
+
+    @Test func explicitLargerResultEnvelopeCannotRaiseJointResourceBudget() async throws {
+        let settings = ProfileSPICESettings(maximumSavedScalars: 1_000_000)
+        #expect(settings.maximumLiveBytes == 134_217_728)
+        #expect(settings.maximumTemporaryBytes == 134_217_728)
+        #expect(try JSONDecoder().decode(ProfileSPICESettings.self,
+            from: JSONEncoder().encode(settings)).maximumSavedScalars == 1_000_000)
+        let fixture = try await selectedMOSFixture()
+        defer { fixture.remove() }
+        let prepared = try await ProfileSPICEPreparation(projectRoot: fixture.root, workspaceSession: nil,
+            preparing: SPICESimulationPreparer(), nativePreparing: SPICENativeSimulation())
+            .prepare(fixture.request(settings: settings), stageID: "mos-result-capacity")
+        defer { prepared.resources.close() }
+        do {
+            _ = try await SPICENativeSimulation().execute(try prepared.domain.take(), cancellation: .init())
+            Issue.record("The larger result envelope exceeded the unchanged joint resource budget")
+        } catch let failure as SPICENativeExecutionError {
+            guard case .resource(let cause) = failure,
+                  let resource = cause as? SPICESimulationResources.ResourceError,
+                  case .storageLimit = resource else { throw failure }
+        }
+    }
+
+    private func selectedMOSFixture() async throws -> ProfileFixture {
+        let library = """
+        * selected and unused declarations
+        .model metal.1 NMOS level=49 version=3.3.0 lmin=0.1u lmax=2u wmin=1u wmax=20u vth0=0.4 u0=500 tox=10n
+        .model metal.2 NMOS level=49 version=3.3.0 lmin=3u lmax=5u wmin=1u wmax=20u vth0=0.9 u0=500 tox=10n
+        .model unused NMOS level=54 version=4.5 vth0={unused_missing}
+        """
+        let deck = """
+        selected MOS owner
+        .include "model.sp"
+        VD d 0 1
+        VG g 0 1
+        M1 d g 0 0 metal l=1u w=10u
+        .dc VG 0.5 1.0 0.25
+        .end
+        """
+        return try await ProfileFixture.make(deck: deck, library: library,
+            logicalNames: ["metal.1", "metal.2", "unused"])
+    }
+
+}

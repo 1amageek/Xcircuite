@@ -10,7 +10,7 @@ private final class JoiningExecution: SPICENativeExecuting {
     private let state = Mutex(State())
     var started: Bool { state.withLock { $0.started } }
     var ended: Bool { state.withLock { $0.ended } }
-    func execute(_ prepared: PreparedNativeSPICESimulation, cancellation: CancellationToken) async throws(SPICENativeExecutionError) -> SPICENativeSimulationOutput {
+    func execute(_ prepared: consuming PreparedNativeSPICESimulation, cancellation: CancellationToken) async throws(SPICENativeExecutionError) -> SPICENativeSimulationOutput {
         state.withLock { $0.started = true }
         defer { state.withLock { $0.ended = true } }
         do {
@@ -20,14 +20,14 @@ private final class JoiningExecution: SPICENativeExecuting {
 }
 private struct MutatingSimulationExecution: SPICENativeExecuting {
     let root: URL
-    func execute(_ prepared: PreparedNativeSPICESimulation, cancellation: CancellationToken) async throws(SPICENativeExecutionError) -> SPICENativeSimulationOutput {
+    func execute(_ prepared: consuming PreparedNativeSPICESimulation, cancellation: CancellationToken) async throws(SPICENativeExecutionError) -> SPICENativeSimulationOutput {
         do {
             let directory = root.appending(path: ".xcircuite/runs/profile-run/stages/simulation.profile")
             let files = try FileManager.default.subpathsOfDirectory(atPath: directory.path)
             guard files.contains(where: { $0.hasSuffix("profile-preparation.json") }),
                   files.contains(where: { $0.hasSuffix("profile-matched-inputs.json") }) else { throw SPICENativeExecutionError.invalidOutput }
             try Data("changed after match".utf8).write(to: root.appending(path: "model.sp"))
-            return try await SPICENativeSimulation().execute(prepared, cancellation: cancellation)
+            return try await SPICENativeSimulation().execute(consume prepared, cancellation: cancellation)
         } catch let error as SPICENativeExecutionError { throw error }
         catch { throw .binding(error) }
     }

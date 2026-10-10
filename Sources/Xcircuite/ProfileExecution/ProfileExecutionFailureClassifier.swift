@@ -20,6 +20,9 @@ struct ProfileExecutionFailureClassifier {
         case let error as AnalysisError: return [analysis(error)]
         case let error as TransientExecutionError: return [transient(error)]
         case let error as SPICENodeVoltageResolutionError: return nodeVoltage(error)
+        case let error as MOSResolutionFailure: return mosResolution(error)
+        case let error as MOSPreparationFailure: return [mosPreparation(error)]
+        case let error as MOSBindingFailure: return [mosBinding(error)]
         case let error as SPICESimulationResources.ResourceError:
             switch error {
             case .invalidPolicy: return [Cause("SPICE_INVALID_RESOURCE_POLICY")]
@@ -31,6 +34,8 @@ struct ProfileExecutionFailureClassifier {
         case let error as SPICENativePreparationError:
             switch error {
             case .invalidLimits: return [Cause("SPICE_NATIVE_INVALID_LIMITS")]
+            case .mosPreparation(let cause): return nested("SPICE_NATIVE_MOS_PREPARATION_FAILED", cause)
+            case .mosBinding(let cause): return nested("SPICE_NATIVE_MOS_BINDING_FAILED", cause)
             case .capacityExceeded: return [Cause("SPICE_NATIVE_CAPACITY_EXCEEDED")]
             case .unsupportedCapability(let capability): return [Cause("SPICE_NATIVE_UNSUPPORTED_CAPABILITY", ["capability": capability])]
             case .compile(let cause): return nested("SPICE_NATIVE_COMPILE_FAILED", cause)
@@ -41,6 +46,8 @@ struct ProfileExecutionFailureClassifier {
             switch error {
             case .cancelled: return [Cause("SPICE_NATIVE_CANCELLED")]
             case .invalidOutput: return [Cause("SPICE_NATIVE_INVALID_OUTPUT")]
+            case .unsupportedCapability(let capability): return [Cause("SPICE_NATIVE_UNSUPPORTED_CAPABILITY", ["capability": capability])]
+            case .mosPreparation(let cause): return nested("SPICE_NATIVE_MOS_PREPARATION_FAILED", cause)
             case .numerical(let cause): return nested("SPICE_NATIVE_NUMERICAL_FAILED", cause)
             case .binding(let cause): return nested("SPICE_NATIVE_BINDING_FAILED", cause)
             case .resource(let cause): return nested("SPICE_NATIVE_RESOURCE_FAILED", cause)
@@ -122,6 +129,9 @@ struct ProfileExecutionFailureClassifier {
 
     private func spice(_ error: SPICESimulationPreparationError) -> [Cause] {
         switch error {
+        case .resolution(let cause, let resourceCause):
+            [Cause("SPICE_RESOLUTION_FAILED")] + mosResolution(cause)
+                + (resourceCause.map { nested("SPICE_RESOLUTION_RESOURCE_FAILED", $0) } ?? [])
         case .invalidPolicy: [Cause("SPICE_INVALID_PREPARATION_POLICY")]
         case .missingAnalysis: [Cause("SPICE_ANALYSIS_MISSING")]
         case .unsupportedCapability(let capability): [Cause("SPICE_UNSUPPORTED_CAPABILITY", ["capability": capability])]

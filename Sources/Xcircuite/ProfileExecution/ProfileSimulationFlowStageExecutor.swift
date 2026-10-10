@@ -45,7 +45,7 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
             let requestArtifact = try await ProfileExecutionRequestLoading().retain(source, data: bytes, stageID: stageID, context: context)
             artifacts.append(requestArtifact)
             artifacts += try await persistence.capture(prepared.admitted, profile: request.profile, stageID: stageID, context: context, resources: prepared.resources)
-            for (index, input) in prepared.domain.input.sources.enumerated() {
+            for (index, input) in prepared.record.input.sources.enumerated() {
                 if artifacts.contains(where: { $0.reference == input.binding.reference }) { continue }
                 let retained = try await context.persistArtifact(input.bytes, artifactID: "simulation-input-\(index)", stageID: stageID,
                     directory: "inputs", fileName: "simulation-input-\(index).sp", role: input.binding.reference.descriptor.role,
@@ -63,18 +63,18 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
             dispatched = true
             phase = .numericalExecution
             let output = try await ProfileExecutionCancellation().execute(context: context) {
-                try await executing.execute(prepared.domain, cancellation: .init())
+                try await executing.execute(try prepared.domain.take(), cancellation: .init())
             }
             try await context.checkCancellation()
             phase = .outputValidation
-            guard output.sourceInputIdentity == prepared.domain.input.sourceInputIdentity,
-                  output.configurationIdentity == prepared.domain.configurationIdentity,
+            guard output.sourceInputIdentity == prepared.record.input.sourceInputIdentity,
+                  output.configurationIdentity == prepared.record.configurationIdentity,
                   output.waveform.pointCount > 0,
-                  output.executedModels.count == prepared.domain.input.circuit.instances.count,
+                  output.executedModels.count == prepared.record.input.circuit.instances.count,
                   output.executedModels.allSatisfy({ $0.completedPointCount == output.waveform.pointCount }) else {
                 throw ProfileExecutionError.outputMismatch("native full inputs/configuration/completion")
             }
-            if case .transient(let config) = prepared.domain.input.configuration.analysis,
+            if case .transient(let config) = prepared.record.input.configuration.analysis,
                output.waveform.sweepValues.last != config.stopTime { throw ProfileExecutionError.outputMismatch("actual transient schedule") }
             let producer = try XcircuiteRuntimeProducerIdentity.current()
             phase = .outputPersistence
@@ -85,8 +85,14 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
             let receipt = ProfileSimulationOutput(schemaVersion: 1, executionInputIdentity: output.sourceInputIdentity,
                 configurationIdentity: output.configurationIdentity, inputs: prepared.observation.inputs,
                 schedule: output.waveform.sweepValues, pointCount: output.waveform.pointCount,
-                models: output.executedModels.map { .init(instanceName: $0.instanceName, deviceType: $0.deviceType,
-                    modelName: $0.model?.name, modelDeclarationID: $0.model?.declarationID, completedPointCount: $0.completedPointCount) },
+                models: try output.executedModels.map { .init(instanceName: $0.instanceName, deviceType: $0.deviceType,
+                    modelName: $0.mosPreparation.map { receipt in
+                        let resolved = receipt.identity.resolved
+                        return resolved.symbolNames[Int(resolved.selectedName.rawValue)]
+                    } ?? $0.model?.name,
+                    modelDeclarationID: try $0.mosPreparation.map { receipt in
+                        try prepared.record.input.lowered.compiled.modelOrigin(for: receipt.identity.resolved)?.declarationID
+                    } ?? $0.model?.declarationID, completedPointCount: $0.completedPointCount) },
                 statistics: output.statistics, completed: true)
             let result = try await context.persistJSONArtifact(receipt, artifactID: "profile-simulation-result", stageID: stageID,
                 fileName: "profile-simulation-result.json", producer: producer, mode: .immutable)

@@ -21,7 +21,7 @@ struct ProfileFixture {
     let context: FlowExecutionContext
     static let policy = "host.spice.profile.v1"
     static func make(deck: String = "charge\n.include \"model.sp\"\nR1 out 0 metal\nC1 out 0 1u\n.ic V(out)=2\n.tran 10u 100u UIC\n.end\n",
-                     library: String = "* model\n.model metal R r=1k\n", runID: String = "profile-run", prepareRun: Bool = true, selectedSection: String? = nil) async throws -> Self {
+                     library: String = "* model\n.model metal R r=1k\n", logicalNames: [String] = ["metal"], runID: String = "profile-run", prepareRun: Bool = true, selectedSection: String? = nil) async throws -> Self {
         let root = FileManager.default.temporaryDirectory.appending(path: "profile-host-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -56,7 +56,7 @@ struct ProfileFixture {
         let manifestValue = try PDKManifest(processID: "profile-process", version: "1", assets: [
             .init(assetID: "model", role: .model, path: "model.sp", kind: .model, format: .spice,
                 sha256: model.reference.digest.hexadecimalValue, byteCount: Int64(model.reference.byteCount))],
-            crossViewMappings: [.init(mappingID: "models", view: .spice, assetID: "model", logicalNames: ["metal"])])
+            crossViewMappings: [.init(mappingID: "models", view: .spice, assetID: "model", logicalNames: logicalNames)])
         let manifest = try binding(PDKManifestCodec.encode(manifestValue), name: "pdk.json", kind: .technology, format: .json)
         let requirement = try PDKViewRequirement(requirementID: "simulation", purposeID: "native", view: .spice, role: .model,
             assetIDs: ["model"], cornerIDs: [], selectedSection: selectedSection, isShared: true, allowsMultipleSources: false,

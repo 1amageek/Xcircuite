@@ -192,6 +192,15 @@ explicitly in the cause chain. The typed failure artifact supplies the phase,
 cause context and any intermediate artifact bindings through the existing verified
 artifact API. Helper failures retain successfully persisted bindings before they
 escape; publication merges those bindings into the stage result.
+MOS resolution/schema, numerical preparation and consuming binding failures are
+classified by typed case with their exact symbol/invocation/release/parameter context.
+The source-intake resolution wrapper retains both its semantic failure and any
+underlying resource failure as ordered causes. IC evaluation retains the source node
+name and its nested evaluator cause. Fresh-resolution requirements and compiled
+identity mismatches have distinct codes; none is translated to a generic numerical
+failure or successful fallback. Failure classifier regression tests cover these
+nested chains and the projected terminal diagnostic.
+
 No DesignFlowKernel schema or dependency contract changes.
 
 | Boundary | Owner / failure phase | Publication guarantee |
@@ -235,3 +244,49 @@ their existing independent v1 schemas because no canonical state contract change
 Inventory/help/CLI readers and standard test shard selection migrate together.
 
 The Host request reader discovers path inputs through bounded secure source capture before hashing or materialization. Its explicit request ceiling is 16 MiB; accounting ceilings derive from that byte ceiling, with 4 KiB pages and a 30 second read scope. Exact artifact and stage-selected request inputs use the same bounded capture. STA non-PDK inputs are captured once with a per-reference byte ceiling before preparation and are served from immutable retained bytes. Preparation records read algorithm and solver implementation identities from the actual domain prepared owner. The native simulation output and model receipts have domain-internal constructors; this sealed output guarantee composes with the Host exact identity/completion checks.
+
+## S4 Native Owner Adoption
+
+Profile preparation retains the immutable SPICENativeSimulationRecord and a Host-only
+Sendable transport holder. The holder owns Mutex<PreparedNativeSPICESimulation?>;
+synchronous take consumes Optional.take exactly once and fails on a second take.
+TaskGroup transports only the holder and immutable evidence. Numerical execution
+runs outside the lock, consumes the owner, and all later comparisons read the record.
+Flow cancellation still cancels and joins the operation task. Resume freshly prepares
+and matches exact source/profile/configuration evidence before the existing resumer;
+neither preparation receipts nor retained records confer execution or approval authority.
+
+Source declaration inventory, checked per-instance MOS selection, and completed
+numerical receipts are separate evidence. Selection inspection uses the exact retained
+LoweredCircuit snapshot and selected parsed origin; Host joins capture/occurrence IDs
+to the admitted source graph. No model-name lookup substitutes for an origin. MOS
+profile, seed, resolution and preparation ceilings are explicit serialized settings.
+
+Focused owner tests cover duplicate take and drop; profile tests cover selected source
+join, numerical completion, cancellation and fresh resume refusal.
+
+### Frontend and IO transform budgets
+
+ProfileSPICESettings persists a caller-configurable maximumFrontendRetainedBytes
+with a 16 MiB default, separate from the IO settings/schedule transform ceiling.
+The default maximumTransformBytes is 128 MiB, matching the existing named temporary
+resource ceiling. Existing live and temporary resource budgets remain 128 MiB;
+explicit transform and frontend settings retain their exact values. MOSResolutionLimits
+validates positive frontend limits, and source-accounted resource admission enforces
+actual simultaneous retention and temporary capacity. Raising one ceiling does not
+raise the resource budget or guarantee that a larger source is admissible.
+
+ProfileFailureTests.realNumericalBudgetFailureCarriesLimitContext proves that the
+default small source reaches numerical execution. Frontend-limit regressions require
+small frontend capacity and oversized envelope requests to fail with their original
+typed resolution/resource causes, while settings retain explicit caller limits.
+
+The named defaultMaximumSavedScalars is 524,288, so the native result envelope
+reserves 524,288 × 32 = 16 MiB. The 64 MiB IO element envelope and 32 MiB frontend
+envelope leave room in the unchanged 128 MiB live budget for a representative MOS
+owner, both preparation and execution storage, and source/fact storage. The previous
+1,000,000-scalar envelope necessarily exceeded that joint budget with one MOS before
+counting topology or source bytes: 64 + 32 + 1 + 1 MiB + 32,000,000 bytes > 128 MiB.
+Explicit scalar limits remain persisted and unchanged; combined resource admission
+still rejects requests that cannot fit. ProfileNativeOwnerTests exercises the default
+selected-MOS execution and refuses the explicit larger envelope with storageLimit.

@@ -59,6 +59,18 @@ remains the domain owner's responsibility. Tests must exercise actual native sta
 execution, retained provenance, output-role inputs, source mismatch refusal and
 replacement metadata mismatch before engine invocation.
 
+### Required case-bound qualification handoff
+
+[ToolQualification](../../../ToolQualification/DESIGN.md) owns original-case
+joins, derived model coverage and criterion admission. The host retains every
+referenced declaration/input, primary/oracle execution output, selected-model
+receipt and criterion required by that contract. Qualification stages delegate
+semantic checks and do not recreate model IDs from requested profiles or tags.
+Admission and release assembly require an independently rebuilt record; omitted
+nested references or obsolete schemas fail explicitly. Physical criteria remain
+domain/application-owned, and no flow waiver or human approval repairs missing
+qualification scope. Current records lack these complete bindings; this section
+defines the migration target, not already verified production qualification.
 
 Native timing release intake distinguishes ordinary analytical completion from
 production scope. [TimingEngine cap-load reduction](../../../TimingEngine/Sources/TimingCore/ParasiticReduction/DESIGN.md)
@@ -295,3 +307,34 @@ prepared-input lineage, persistence and exact replay. PDK owns selected-source
 admission/matching; domains own actual semantics/configuration/execution. Numerical
 capability, qualification, approval and release retain their current authorities.
 The dedicated [ProfileExecutionTests](../../Tests/ProfileExecutionTests/DESIGN.md) owns Host behavioral evidence. Successful-stage resume validates fresh preparation before the FlowKernel resumer can reuse a stage.
+
+### S4 Common Native Simulation Owner
+
+CoreSpiceSimulationEngine uses one CompiledNetlist and one exclusive frontend session
+per evaluation run. Options and only the selected analysis consume shared scalar slots.
+NativeCircuitPreparer alone prepares MOS, allocates topology, compiles and binds.
+Concrete consuming Analysis operations preserve OP/DC/transient/AC/noise/TF/PZ/Fourier;
+DC source-only updates retain the same MOS cold setup. Monte Carlo reuses immutable
+compilation with fresh seed/session/graph/native owner for each run. MOS sensitivity
+requires fresh resolution and follows the domain typed refusal rather than stale receipts.
+The Host-selected CoreSpiceExecutionPolicy owns finite operational budgets and a
+recorded deterministic input profile/seed; these are not numerical qualification.
+
+### Source node voltage admission
+
+The ordinary caller resolves initial conditions and node sets from canonical scalar
+slots after circuit lowering and before consuming the same evaluation session.
+Component operands, IC and nodeset expressions share one memo and random stream.
+UIC transient applies exact initial node voltages. OP/DC apply node sets as Newton
+guesses; ordinary transient applies them to its DC initialization. Initial conditions
+without UIC and node sets on other analyses fail explicitly after expression evaluation.
+Node sets with UIC also fail with the IO unsupportedCapability cause because UIC
+skips the DC stage that applies those guesses; expressions still resolve before this
+policy check, so undefined parameters keep their original typed failure.
+Host Monte Carlo repeats this admission in each fresh sample session. Source errors
+retain the IO node-voltage error and underlying typed evaluation cause.
+
+The caller regression suites exercise UIC initial voltage, undefined IC and nodeset,
+shared component-to-IC random order, and caller lifecycle cleanup. The source review
+counterexample is retained in the task verification artifacts; runtime RED was not
+executed while numerical dependencies were mutable. Public-path GREEN is required.

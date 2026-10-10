@@ -1,4 +1,5 @@
 import CoreSpice
+import CoreSpiceIO
 import Foundation
 import Testing
 @testable import Xcircuite
@@ -82,4 +83,88 @@ struct BSIM4SimulationCompositionTests {
         let noise = try #require(waveform.series(named: "output_noise_density")?.first)
         #expect(noise.isFinite && noise > 0)
     }
+    @Test func selectedFamilyMatchesExactModelAndUnusedAnalysisDoesNotEvaluate() async throws {
+        let base = source(analysis: ".dc VG 0.8 1.0 0.1\n.ac lin 1 {missing_unused} 1k", policy: "")
+            .replacingOccurrences(of: ".model process nmos level=54 version=4.8.3 vth0=0.7 u0=0.05 toxe=10n",
+                with: ".model process nmos level=49 version=3.3.0 vth0=0.4 u0=500 tox=10n")
+        let binned = base.replacingOccurrences(of: ".model process nmos level=49 version=3.3.0 vth0=0.4 u0=500 tox=10n",
+            with: ".model process.1 nmos level=49 version=3.3.0 lmin=0.1u lmax=2u wmin=1u wmax=20u vth0=0.4 u0=500 tox=10n\n.model process.2 nmos level=49 version=3.3.0 lmin=3u lmax=5u wmin=1u wmax=20u vth0=0.9 u0=500 tox=10n")
+        let exact = try drainCurrent(try await run(base))
+        let selected = try drainCurrent(try await run(binned))
+        #expect(exact.count == 3 && selected.count == 3)
+        for index in exact.indices { #expect(abs(exact[index] - selected[index]) < 1e-12) }
+    }
+
+    @Test func transientUICRetainsSourceInitialCondition() async throws {
+        let outcome = try await run(initialConditionSource("2"))
+        let waveform = try WaveformCSV.parse(outcome.waveformCSV, label: "tran")
+        let name = try #require(waveform.variableNames.first { $0.lowercased() == "v(out)" })
+        let voltage = try #require(waveform.series(named: name)?.first)
+        #expect(abs(voltage - 2) < 1e-12)
+    }
+
+    @Test func monteCarloTransientResolvesSourceInitialCondition() async throws {
+        do {
+            _ = try await run(initialConditionSource("{missing_voltage}", analysis: ".mc 2 tran 1n 10n seed=7"))
+            Issue.record("Monte Carlo ignored its source initial condition")
+        } catch let failure as SPICENodeVoltageResolutionError {
+            guard case .evaluation(let node, let cause) = failure,
+                  let resolution = cause as? MOSResolutionFailure, case .undefinedParameter = resolution else { throw failure }
+            #expect(node.lowercased() == "out")
+        }
+    }
+
+    @Test(arguments: [".ic", ".nodeset"])
+    func sourceNodeVoltageUndefinedParameterRemainsTyped(_ directive: String) async throws {
+        let source = initialConditionSource("2").replacingOccurrences(of: ".ic V(out)=2",
+            with: "\(directive) V(out)={missing_voltage}")
+        do {
+            _ = try await run(source)
+            Issue.record("Undefined source node voltage unexpectedly executed")
+        } catch let failure as SPICENodeVoltageResolutionError {
+            guard case .evaluation(let node, let cause) = failure,
+                  let resolution = cause as? MOSResolutionFailure, case .undefinedParameter = resolution else { throw failure }
+            #expect(node.lowercased() == "out")
+        }
+    }
+
+    @Test func sourceInitialConditionSharesCircuitRandomStream() async throws {
+        let source = initialConditionSource("{rand()}")
+            .replacingOccurrences(of: "R1 out 0 1k", with: "R1 out 0 {1000+rand()}")
+        let waveform = try WaveformCSV.parse(try await run(source).waveformCSV, label: "tran")
+        let name = try #require(waveform.variableNames.first { $0.lowercased() == "v(out)" })
+        let voltage = try #require(waveform.series(named: name)?.first)
+        #expect(abs(voltage - 0.33112028100185353) < 1e-12)
+    }
+
+    @Test(arguments: [".tran 1n 10n", ".mc 2 tran 1n 10n seed=7"])
+    func sourceInitialConditionWithoutUICIsExplicitlyRefused(_ analysis: String) async throws {
+        await #expect(throws: CoreSpiceSimulationEngine.EngineError.unsupportedAnalysis("IC requires transient UIC")) {
+            _ = try await run(initialConditionSource("2", analysis: analysis))
+        }
+    }
+
+    @Test func sourceNodesetWithUICIsExplicitlyRefused() async throws {
+        let source = initialConditionSource("2").replacingOccurrences(of: ".ic V(out)=2",
+            with: ".nodeset V(out)=2")
+        do {
+            _ = try await run(source)
+            Issue.record("UIC skipped the source node set without refusing it")
+        } catch let failure as SPICESimulationPreparationError {
+            guard case .unsupportedCapability(let capability) = failure else { throw failure }
+            #expect(capability == "Nodeset with UIC skips its DC application")
+        }
+    }
+
+    private func initialConditionSource(_ value: String, analysis: String = ".tran 1n 10n uic") -> String {
+        """
+        Host source initial condition
+        R1 out 0 1k
+        C1 out 0 1n
+        .ic V(out)=\(value)
+        \(analysis)
+        .end
+        """
+    }
+
 }

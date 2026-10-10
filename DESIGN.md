@@ -104,6 +104,8 @@ DesignFlowKernel schema change.
 
 ## Verification and Change Impact
 
+The package manifest consumes the [CoreSpice host deployment contract](../CoreSpice/DESIGN.md#responsibilities-and-boundaries) through its exact dependency closure. Changes to that contract require resolution and affected host-product verification.
+
 Use affected adapter and flow-runtime tests plus the cumulative exact-input
 native repair/review/release check. An engine schema/semantic change affects its
 request binder, artifact projections, fixtures and downstream consumers. Package
