@@ -9,7 +9,6 @@ struct ProfileNativeOwnerTests {
     @Test func selectedMOSSourceAndSingleUseOwnerSurviveCopyableTransport() async throws {
         let settings = ProfileSPICESettings()
         #expect(settings.maximumSavedScalars == ProfileSPICESettings.defaultMaximumSavedScalars)
-        #expect(settings.maximumSavedScalars * 32 == 16_777_216)
         let fixture = try await selectedMOSFixture()
         defer { fixture.remove() }
         let prepared = try await ProfileSPICEPreparation(projectRoot: fixture.root, workspaceSession: nil,
@@ -35,7 +34,7 @@ struct ProfileNativeOwnerTests {
         }
     }
 
-    @Test func explicitLargerResultEnvelopeCannotRaiseJointResourceBudget() async throws {
+    @Test func explicitLargerScalarCeilingDoesNotRequestAnEnvelope() async throws {
         let settings = ProfileSPICESettings(maximumSavedScalars: 1_000_000)
         #expect(settings.maximumLiveBytes == 134_217_728)
         #expect(settings.maximumTemporaryBytes == 134_217_728)
@@ -47,9 +46,32 @@ struct ProfileNativeOwnerTests {
             preparing: SPICESimulationPreparer(), nativePreparing: SPICENativeSimulation())
             .prepare(fixture.request(settings: settings), stageID: "mos-result-capacity")
         defer { prepared.resources.close() }
+        let output = try await SPICENativeSimulation().execute(try prepared.domain.take(), cancellation: .init())
+        #expect(output.waveform.pointCount == 3)
+        #expect(output.executedModels.first { $0.instanceName.lowercased() == "m1" }?.mosPreparation?.coldSetupCount == 1)
+    }
+
+    @Test func actualTraceGrowthCannotRaiseJointResourceBudget() async throws {
+        // Named IO/frontend envelopes consume 96 MiB before source and execution storage.
+        let settings = ProfileSPICESettings(maximumLiveBytes: 100 * 1024 * 1024,
+            maximumSavedScalars: 1_000_000)
+        let fixture = try await ProfileFixture.make(deck: """
+        growing trace
+        .include "model.sp"
+        R1 out 0 metal
+        C1 out 0 1u
+        .ic V(out)=2
+        .tran 1u 100m UIC
+        .end
+        """)
+        defer { fixture.remove() }
+        let prepared = try await ProfileSPICEPreparation(projectRoot: fixture.root, workspaceSession: nil,
+            preparing: SPICESimulationPreparer(), nativePreparing: SPICENativeSimulation())
+            .prepare(fixture.request(settings: settings), stageID: "growing-result-capacity")
+        defer { prepared.resources.close() }
         do {
             _ = try await SPICENativeSimulation().execute(try prepared.domain.take(), cancellation: .init())
-            Issue.record("The larger result envelope exceeded the unchanged joint resource budget")
+            Issue.record("Actual trace capacity exceeded the unchanged shared live-byte budget")
         } catch let failure as SPICENativeExecutionError {
             guard case .resource(let cause) = failure,
                   let resource = cause as? SPICESimulationResources.ResourceError,

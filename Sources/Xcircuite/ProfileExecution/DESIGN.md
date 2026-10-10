@@ -281,12 +281,16 @@ default small source reaches numerical execution. Frontend-limit regressions req
 small frontend capacity and oversized envelope requests to fail with their original
 typed resolution/resource causes, while settings retain explicit caller limits.
 
-The named defaultMaximumSavedScalars is 524,288, so the native result envelope
-reserves 524,288 × 32 = 16 MiB. The 64 MiB IO element envelope and 32 MiB frontend
-envelope leave room in the unchanged 128 MiB live budget for a representative MOS
-owner, both preparation and execution storage, and source/fact storage. The previous
-1,000,000-scalar envelope necessarily exceeded that joint budget with one MOS before
-counting topology or source bytes: 64 + 32 + 1 + 1 MiB + 32,000,000 bytes > 128 MiB.
-Explicit scalar limits remain persisted and unchanged; combined resource admission
-still rejects requests that cannot fit. ProfileNativeOwnerTests exercises the default
-selected-MOS execution and refuses the explicit larger envelope with storageLimit.
+The named defaultMaximumSavedScalars remains 524,288 and explicit scalar ceilings
+remain persisted unchanged. They bound accepted numerical output, not eager storage
+requests. Native resource ownership and incremental capacity admission are defined
+by [CoreSpice NativeExecution](../../../../CoreSpice/Sources/CoreSpice/NativeExecution/DESIGN.md).
+Host supplies its existing shared live/temporary and native byte ceilings without
+raising them from a scalar ceiling. Preparation is retained once; accepted result
+capacity and projected waveforms retain the same native lease. Actual simultaneous
+capacity must still fit the shared budget.
+
+ProfileNativeOwnerTests executes the selected MOS with both default and larger
+scalar ceilings, then independently drives a growing RC trace into a tight shared
+live-byte ceiling. The latter must fail during numerical execution with the
+original storageLimit cause; a permissive scalar ceiling cannot raise that budget.
