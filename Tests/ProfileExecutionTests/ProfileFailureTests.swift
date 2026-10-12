@@ -40,6 +40,35 @@ private struct RefusingTimingPreparation: STAExecutionPreparing {
 
 @Suite(.timeLimit(.minutes(1)))
 struct ProfileFailureTests {
+    @Test(arguments: [false, true])
+    func preparationCapacityPublishesOwnedContextBeforeDispatch(_ bytes: Bool) async throws {
+        let fixture = try await ProfileFixture.make(); defer { fixture.remove() }
+        let settings = bytes ? ProfileSPICESettings(maximumTransformBytes: 1)
+            : ProfileSPICESettings(maximumElements: 4)
+        let stage = try await fixture.execute(fixture.request(settings: settings), executing: RefusingProfileExecution())
+        #expect(stage.status == .blocked)
+        #expect(stage.gates.first { $0.gateID == stage.stageID }?.status == .blocked)
+        let failure = try await fixture.decode(ProfileExecutionFailure.self, stage: stage,
+            logicalID: "profile-execution-failure")
+        #expect(failure.phase == .preparation)
+        let cause = try #require(failure.causes.last)
+        #expect(cause.code == (bytes ? "SPICE_TRANSFORM_CAPACITY_EXCEEDED" : "SPICE_ELEMENT_CAPACITY_EXCEEDED"))
+        let limit = try #require(cause.context["limit"].flatMap(UInt64.init))
+        let requested = try #require(cause.context["requested"].flatMap(UInt64.init))
+        #expect(requested > limit)
+        if !bytes { #expect(cause.context["boundary"] == "parsedTransform") }
+        #expect(!stage.artifacts.contains { ["profile-simulation-waveform", "profile-simulation-result"].contains($0.logicalID) })
+    }
+
+    @Test(arguments: [SPICESimulationCapacityError.Boundary.catalogAndRoutes, .parsedTransform, .loweredInstances, .loweredNodes])
+    func elementCapacityKeepsItsBoundary(_ boundary: SPICESimulationCapacityError.Boundary) {
+        let failure = ProfileExecutionFailure(stageID: "simulation.profile", phase: .preparation,
+            error: SPICESimulationPreparationError.resource(SPICESimulationCapacityError.elements(
+                boundary: boundary, limit: 4, requested: 5)))
+        #expect(failure.causes == [.init("SPICE_RESOURCE_FAILED"),
+            .init("SPICE_ELEMENT_CAPACITY_EXCEEDED", ["boundary": boundary.rawValue, "limit": "4", "requested": "5"])])
+    }
+
     @Test func actualIntegrityFailureCannotPassStageGate() async throws {
         let fixture = try await ProfileFixture.make(); defer { fixture.remove() }
         let stage = try await fixture.execute(fixture.request(), executing: CorruptingProfileExecution(root: fixture.root))

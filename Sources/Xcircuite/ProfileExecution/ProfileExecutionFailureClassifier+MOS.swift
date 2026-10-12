@@ -77,7 +77,6 @@ extension ProfileExecutionFailureClassifier {
             Cause("MOS_SCHEMA_UNKNOWN_PARAMETER", ["parameter": name,
                 "role": role == .model ? "model" : "instance", "release": release.rawValue])
         case .invalidValue(let name): Cause("MOS_SCHEMA_INVALID_VALUE", ["parameter": name])
-        case .nonExecutableRelease(let release): Cause("MOS_SCHEMA_NONEXECUTABLE_RELEASE", ["release": release.rawValue])
         }
     }
 }

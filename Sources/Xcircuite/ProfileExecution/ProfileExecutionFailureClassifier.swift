@@ -17,6 +17,14 @@ struct ProfileExecutionFailureClassifier {
         case let error as XcircuiteWorkspaceStoreError: return [workspace(error)]
         case let error as SPICEExactSourceError: return [source(error)]
         case let error as SPICESimulationPreparationError: return spice(error)
+        case let error as SPICESimulationCapacityError:
+            switch error {
+            case .elements(let boundary, let limit, let requested):
+                return [Cause("SPICE_ELEMENT_CAPACITY_EXCEEDED", ["boundary": boundary.rawValue,
+                    "limit": String(limit), "requested": String(requested)])]
+            case .transformBytes(let limit, let requested):
+                return [Cause("SPICE_TRANSFORM_CAPACITY_EXCEEDED", ["limit": String(limit), "requested": String(requested)])]
+            }
         case let error as AnalysisError: return [analysis(error)]
         case let error as TransientExecutionError: return [transient(error)]
         case let error as SPICENodeVoltageResolutionError: return nodeVoltage(error)

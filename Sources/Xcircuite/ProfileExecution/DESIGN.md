@@ -294,3 +294,24 @@ ProfileNativeOwnerTests executes the selected MOS with both default and larger
 scalar ceilings, then independently drives a growing RC trace into a tight shared
 live-byte ceiling. The latter must fail during numerical execution with the
 original storageLimit cause; a permissive scalar ceiling cannot raise that budget.
+
+### BSIM45 Dependency Adoption
+
+The exact CoreSpice revision in Package.swift owns executable BSIM4 4.5.0 and
+its schema. The Host removes the obsolete non-executable-release schema case;
+unknown releases still retain MOS_SCHEMA_UNSUPPORTED_RELEASE with exact level
+and version. The existing prepared transport owner and resource lifetime remain
+unchanged. Profile tests execute exact 4.5 DC/transient through the consumed owner;
+Ordinary engine preparation policy and numerical composition remain owned by
+[the module contract](../DESIGN.md#s4-common-native-simulation-owner).
+The structured CLI run/resume fixture also executes exact 4.5 and retains its
+source-bound completed result independently of the intentionally blocked stage.
+These fixtures establish Native CPU composition, not process qualification.
+
+SPICESimulationCapacityError is an owned preparation refusal. Its element case
+publishes SPICE_ELEMENT_CAPACITY_EXCEEDED with boundary, limit and requested;
+its byte case publishes SPICE_TRANSFORM_CAPACITY_EXCEEDED with limit and requested.
+The existing SPICE_RESOURCE_FAILED wrapper is retained. No message parsing,
+quota increase or numerical dispatch is used to classify an admission failure.
+ProfileFailureTests verifies every typed boundary and actual persisted refusal
+artifacts, blocked gates and absence of completed numerical artifacts.

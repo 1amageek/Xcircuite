@@ -6,6 +6,40 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct ProfileNativeOwnerTests {
+    @Test(arguments: [false, true])
+    func exactBSIM45UsesTheSelectedSourceAndConsumedOwner(_ transient: Bool) async throws {
+        let fixture = try await ProfileFixture.make(deck: """
+        exact BSIM45 profile owner
+        .include "model.sp"
+        .options bsim4stressiterations=8
+        VD supply 0 2
+        RL supply d 1k
+        VG g 0 \(transient ? "sin(1.2 .01 10Meg)" : "1.2") ac 1
+        M1 d g 0 0 process l=1u w=10u nf=2 m=3 trnqsmod=1
+        \(transient ? ".tran 10p 100p" : ".dc VG 1 1.5 .25")
+        .end
+        """, library: ".model process nmos level=54 version=4.5 toxe=10n vth0=.7 u0=.05\n",
+            logicalNames: ["process"])
+        defer { fixture.remove() }
+        let prepared = try await ProfileSPICEPreparation(projectRoot: fixture.root, workspaceSession: nil,
+            preparing: SPICESimulationPreparer(), nativePreparing: SPICENativeSimulation())
+            .prepare(fixture.request(), stageID: "bsim45-owner")
+        defer { prepared.resources.close() }
+        let receipt = try #require(prepared.record.mosPreparationReceipts.first)
+        #expect(receipt.identity.resolved.release == .bsim4_4_5 && receipt.coldSetupCount == 1)
+        #expect(prepared.observation.mappings.first?.name == "process")
+        #expect(prepared.observation.mappings.first?.occurrenceID == 1)
+        let output = try await SPICENativeSimulation().execute(try prepared.domain.take(), cancellation: .init())
+        let model = try #require(output.executedModels.first { $0.instanceName.lowercased() == "m1" })
+        #expect(model.mosPreparation?.identity == receipt.identity)
+        #expect(model.mosPreparation?.coldSetupCount == 1)
+        #expect(model.completedPointCount == output.waveform.pointCount && output.waveform.pointCount >= 3)
+        #expect(throws: ProfileExecutionError.preparationMismatch("native owner already consumed")) {
+            let rejected = try prepared.domain.take()
+            _ = consume rejected
+        }
+    }
+
     @Test func selectedMOSSourceAndSingleUseOwnerSurviveCopyableTransport() async throws {
         let settings = ProfileSPICESettings()
         #expect(settings.maximumSavedScalars == ProfileSPICESettings.defaultMaximumSavedScalars)

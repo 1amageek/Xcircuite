@@ -6,6 +6,48 @@ import Testing
 
 @Suite("Host BSIM4 simulation composition", .timeLimit(.minutes(1)))
 struct BSIM4SimulationCompositionTests {
+    @Test(arguments: ["dc", "ac", "tran", "noise"])
+    func exactBSIM45RunsThroughThePublicNativeEngine(_ analysis: String) async throws {
+        let directive: String
+        switch analysis {
+        case "dc": directive = ".dc VG 1 1.5 .25"
+        case "ac": directive = ".ac lin 3 1k 10k"
+        case "tran": directive = ".tran 10p 100p"
+        default: directive = ".noise V(d) VG lin 3 1k 10k"
+        }
+        let outcome = try await run("""
+        exact BSIM45 host execution
+        .options bsim4stressiterations=8
+        .model process nmos level=54 version=4.5 toxe=10n vth0=.7 u0=.05 tnoimod=1 fnoimod=0 kf=1e-25
+        VD supply 0 2
+        RL supply d 1k
+        VG g 0 \(analysis == "tran" ? "sin(1.2 .01 10Meg)" : "1.2") ac 1
+        M1 d g 0 0 process l=1u w=10u nf=2 m=3 trnqsmod=1
+        \(directive)
+        .end
+        """)
+        #expect(outcome.analysisLabel == analysis)
+        let waveform = try WaveformCSV.parse(outcome.waveformCSV, label: analysis)
+        #expect(waveform.pointCount >= 3)
+        if analysis == "noise" {
+            let values = try #require(waveform.series(named: "output_noise_density"))
+            #expect(values.allSatisfy { $0 > 0 })
+        } else if analysis == "ac" {
+            let values = try #require(waveform.series(named: "V(d)_real"))
+            #expect(values.allSatisfy { $0 < 0 })
+        } else {
+            let values = try #require(waveform.series(named: "V(d)"))
+            #expect(values.allSatisfy { $0 > 0 && $0 < 2 })
+            #expect(values.first != values.last)
+        }
+    }
+
+    @Test func unknownBSIMReleaseDoesNotSubstitute45Or483() async throws {
+        await #expect(throws: MOSResolutionFailure.schema(.unsupportedRelease(level: 54, version: "4.62"))) {
+            _ = try await run(source().replacingOccurrences(of: "version=4.8.3", with: "version=4.62"))
+        }
+    }
+
     private func source(analysis: String = ".op", policy: String = ".options bsim4stressiterations=8",
                         temperature: Double = 27) -> String {
         """
@@ -60,9 +102,10 @@ struct BSIM4SimulationCompositionTests {
         }
     }
 
-    @Test func missingPreparationPolicyRemainsTyped() async throws {
+    @Test(arguments: ["4.5", "4.8.3"])
+    func missingPreparationPolicyRemainsTyped(_ version: String) async throws {
         await #expect(throws: BSIM4DeviceError.missingPreparationPolicy("process")) {
-            _ = try await run(source(policy: ""))
+            _ = try await run(source(policy: "").replacingOccurrences(of: "version=4.8.3", with: "version=\(version)"))
         }
     }
 

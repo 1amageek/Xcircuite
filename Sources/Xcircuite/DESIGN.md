@@ -238,7 +238,9 @@ positive precondition is record adoption, not native process qualification.
 
 [BSIM4SimulationCompositionTests](../../Tests/XcircuiteTests/BSIM4SimulationCompositionTests.swift)
 checks explicit Level54 OP/DC/Monte Carlo composition, typed missing preparation
-policy, source temperature and actual output noise. CoreSpice owns model equations
+policy for both 4.5 and 4.8.3, source temperature and actual output noise.
+Exact 4.5 also executes DC, complex AC, transient NQS and noise through the
+public engine; unknown 4.62 must retain its typed schema refusal. CoreSpice owns model equations
 and preparation; these tests prove the host public composition, not foundry
 qualification. Changes to those factories require rechecking all host bind paths.
 
