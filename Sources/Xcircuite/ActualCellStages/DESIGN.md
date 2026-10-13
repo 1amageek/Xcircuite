@@ -40,7 +40,8 @@ Explicit caller limits remain required in Runtime requests. Unsupported legacy s
 
 ## Verification and Change Impact
 
-Tests in [XcircuiteTests](../../../Tests/XcircuiteTests) exercise source synthesis/save/replay with and without requested Native STA, default
+Tests in [XcircuiteTests](../../../Tests/XcircuiteTests) exercise source synthesis/save/replay with and without requested Native STA, including port aliases and both binary
+constant drivers, default
 factory selection and corrupt-proof rejection. Candidate input consumption must
 contain each exact reference once, including a library shared by mapping and STA. The LogicEngine Runtime API and process CLI regressions own lower semantic proof. Changes to request schemas or receipt closure require stage and release-intake revalidation.
 
@@ -51,3 +52,5 @@ Deprecated Legacy stage types remain available only for explicit composition and
 The deprecated equivalence adapter is retired: it explicitly blocks before invoking a checker or emitting acceptance artifacts. Candidate replay records one complete, ordered input closure after checked load and before publishing its observation. Its declaration must include request, receipt, original source/library inputs and all receipt artifacts.
 
 Native acceptance includes 20 focused tests across current/retired stage behavior and raw-evidence integrity. The source-to-replay test uses the actual Runtime and candidate-attestation wrapper. LogicEngine API/process CLI tests independently verify source, standard netlist, certificate, immutable save and checked reload. A full all-test-product build remains blocked by an unrelated SPICE characterization fixture using an obsolete API; the broad runtime-schema coverage method separately fails at an unchanged Native PEX fixture. Neither is used as S7 completion evidence.
+
+Current Runtime algorithm-v2 receipts are required. Native STA static endpoint evidence is retained through candidate replay; decoded nil slack is not a stage acceptance shortcut.

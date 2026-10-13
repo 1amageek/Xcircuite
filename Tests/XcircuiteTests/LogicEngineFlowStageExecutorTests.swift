@@ -861,8 +861,8 @@ struct LogicEngineFlowStageExecutorTests {
         return name
     }
 
-    @Test("current flow factory executes source actual-cell synthesis, STA, replay and event simulation", .timeLimit(.minutes(1)), arguments: [false, true])
-    func actualCellRuntimeFlow(withTiming: Bool) async throws {
+    @Test("current flow factory executes source actual-cell synthesis, STA, replay and event simulation", .timeLimit(.minutes(1)), arguments: ["and", "inv", "alias", "zero", "one"])
+    func actualCellRuntimeFlow(profile: String) async throws {
         let root = try makeRoot(name: "actual-cell-flow")
         defer { removeRoot(root) }
         let runID = "actual-cell-flow"
@@ -871,7 +871,9 @@ struct LogicEngineFlowStageExecutorTests {
             maximumOutputBytes: 10_000_000, timeoutNanoseconds: 10_000_000_000, maximumTokens: 10_000,
             maximumTableEntries: 500, maximumNesting: 64, maximumCutInputs: 3, maximumCellInputs: 4,
             maximumCutsPerNode: 8, firstLibraryEntityID: 100_000, firstMappedEntityID: 1_000_000)
-        let sourceText = withTiming ? "module top(input a,output y);assign y=~a;endmodule"
+        let withTiming = profile != "and"
+        let expressions = ["inv": "~a", "alias": "a", "zero": "1'b0", "one": "1'b1"]
+        let sourceText = withTiming ? "module top(input a,output y);assign y=\(try #require(expressions[profile]));endmodule"
             : "module top(input a,b,output y);assign y=a&b;endmodule"
         try Data(sourceText.utf8).write(to: root.appending(path: "top.sv"))
         try Data("library(L){cell(AND){area:2;pin(B){direction:input;}pin(Z){direction:output;function:\"A B\";}pin(A){direction:input;}}}".utf8).write(to: root.appending(path: "cells.lib"))
@@ -919,12 +921,18 @@ struct LogicEngineFlowStageExecutorTests {
         let resultBinding = try #require(result.artifacts.first { $0.logicalID == "logic-synthesis-result" })
         let synthesized = try JSONDecoder().decode(LogicEngineRuntime.LogicSynthesisResult.self,
             from: await context.infrastructure.loadArtifactContent(for: resultBinding))
-        #expect(synthesized.payload.instanceCount == 1 && synthesized.payload.area == (withTiming ? 1 : 2))
+        #expect(synthesized.payload.instanceCount == (profile == "and" || profile == "inv" ? 1 : 0))
+        #expect(synthesized.payload.area == (profile == "and" ? 2 : (profile == "inv" ? 1 : 0)))
         if withTiming {
             let timing = try #require(synthesized.payload.timingResult)
             let actual = try JSONDecoder().decode(STAExecutionResult.self,
                 from: FileSystemLogicArtifactStore(rootDirectory: root).read(timing))
-            #expect(abs(try #require(actual.payload.worstSetupSlack) - 6e-9) < 1e-20)
+            if profile == "zero" || profile == "one" {
+                #expect(actual.payload.worstSetupSlack == nil && actual.payload.criticalPaths.isEmpty)
+                #expect(actual.payload.endpoints.allSatisfy { $0.staticValue == (profile == "zero" ? .zero : .one) && $0.staticChecks == [.setup] })
+            } else {
+                #expect(abs(try #require(actual.payload.worstSetupSlack) - (profile == "alias" ? 7e-9 : 6e-9)) < 1e-20)
+            }
         }
         let store = try #require(context.infrastructure as? XcircuiteWorkspaceStore)
         for binding in result.artifacts {
