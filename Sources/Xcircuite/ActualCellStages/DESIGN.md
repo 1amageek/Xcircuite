@@ -6,7 +6,7 @@ Compose source synthesis, four-state simulation and checked receipt replay with 
 
 ## Responsibilities and Boundaries
 
-Resolve exact flow inputs, record candidate consumption, invoke LogicEngineRuntime, retain immutable results and report typed stage failure. Runtime owns elaboration, real-cell semantics, proof checking, STA and artifact closure verification. Legacy stage types remain explicitly named and are not selected by the default synthesis/equivalence factory.
+Resolve exact flow inputs, record candidate consumption, invoke LogicEngineRuntime, retain immutable results and report typed stage failure. Runtime owns elaboration, real-cell semantics, proof checking, STA and artifact closure verification. The current factory and direct composition use the same Runtime adapters. The retired synthesis, simulation and structural-equivalence adapters are removed; they had no production callers in the workspace.
 
 ## Related Designs
 
@@ -47,14 +47,26 @@ contain each exact reference once, including a library shared by mapping and STA
 
 The retained release assembler has no qualified actual-cell release intake yet. Legacy structural sources explicitly produce blocked scope. This is an unimplemented release-integration branch, marked in code; ordinary checked synthesis/equivalence flow success is complete without release authorization.
 
-Deprecated Legacy stage types remain available only for explicit composition and regression fixtures. Current factory dispatch never selects them. Removal follows migration of retained external callers; they have no priority over current Runtime contracts and cannot establish new functional proof.
+The retired adapter public types are no longer exported. Existing clients must use
+Runtime request v4/v3 and the current stage types. Legacy product APIs used by
+lowering, raw evidence and release intake remain under their separate owners;
+they cannot establish actual-cell proof. Removal does not upgrade old artifacts.
 
-The deprecated equivalence adapter is retired: it explicitly blocks before invoking a checker or emitting acceptance artifacts. Candidate replay records one complete, ordered input closure after checked load and before publishing its observation. Its declaration must include request, receipt, original source/library inputs and all receipt artifacts.
-
-Native acceptance includes 20 focused tests across current/retired stage behavior and raw-evidence integrity. The source-to-replay test uses the actual Runtime and candidate-attestation wrapper. LogicEngine API/process CLI tests independently verify source, standard netlist, certificate, immutable save and checked reload. A full all-test-product build remains blocked by an unrelated SPICE characterization fixture using an obsolete API; the broad runtime-schema coverage method separately fails at an unchanged Native PEX fixture. Neither is used as S7 completion evidence.
+Candidate replay records one complete, ordered input closure after checked load
+and before publishing its observation. Its declaration includes request, receipt,
+original source/library inputs and all receipt artifacts. Current stage tests
+retain signed source simulation, exact candidate attestation, corrupt proof and
+old-schema refusal. The multi-engine review/resume fixture uses source simulation
+with explicit events rather than a retired execution graph evaluator.
 
 Current Runtime algorithm-v4 receipts are required. Native STA static endpoint evidence is retained through candidate replay; decoded nil slack is not a stage acceptance shortcut.
 
 The source-to-replay flow also exercises false path, multicycle and max/min delay
 under the admitted Native STA profile. Excluded timing checks remain raw evidence;
 Runtime always repeats independent functional proof and exact STA on candidate replay.
+
+Cleanup verification uses the selected XcircuiteTests product. The migrated
+multi-engine fixture succeeds through source simulation and layout; its unchanged
+physical floorplan PDK fixture fails admission before review/resume. Full
+multi-engine resume is therefore not claimed by this cleanup. A full all-test-product
+build also has a previously recorded unrelated SPICE characterization API failure.

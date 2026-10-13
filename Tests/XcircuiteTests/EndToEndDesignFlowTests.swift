@@ -9,7 +9,8 @@ import LogicEngineCore
 import LogicIR
 import LogicDesignSerialization
 import LogicLegacyLowering
-import LogicLegacySimulation
+import LogicEngineRuntime
+import LogicKernelCore
 import PDKCore
 import PEXEngine
 import PhysicalDesignCore
@@ -81,28 +82,16 @@ struct EndToEndDesignFlowTests {
             root: root,
             kind: .netlist
         )
-        let stimulus = LogicStimulusDocument(
-            events: [LogicStimulusEvent(
-                time: 0,
-                assignments: [
-                    "a": try LogicVector(string: "1"),
-                    "b": try LogicVector(string: "1"),
-                ]
-            )],
-            assertions: [LogicAssertion(
-                id: "y-is-high",
-                time: 0,
-                signal: "y",
-                expected: try LogicVector(string: "1")
-            )]
-        )
-        let stimulusBinding = try writeJSON(
-            stimulus,
-            name: "stimulus.json",
-            artifactID: "e2e-stimulus",
-            root: root,
-            kind: .testPattern
-        )
+        let simulationRequest = try LogicEngineRuntime.LogicSimulationRequest(runID: runID,
+            sources: [.init(logicalName: "e2e-top.sv", artifact: sourceBinding.logicArtifactBinding())],
+            roots: ["e2e-top.sv"], top: "e2e_top",
+            events: [.init(time: 1, updates: [.init(portIndex: 0, value: "1"), .init(portIndex: 1, value: "1")])],
+            limits: .init(kernelMaximums: Dictionary(uniqueKeysWithValues: LogicResource.allCases.map { ($0.rawValue, UInt64(1_000_000_000)) }),
+                maximumInputBytes: 50_000_000, maximumOutputBytes: 10_000_000, timeoutNanoseconds: 10_000_000_000,
+                maximumTokens: 10_000, maximumTableEntries: 500, maximumNesting: 64, maximumCutInputs: 3,
+                maximumCellInputs: 4, maximumCutsPerNode: 8, firstLibraryEntityID: 100_000, firstMappedEntityID: 1_000_000))
+        let simulationBinding = try writeJSON(simulationRequest, name: "simulation-request.json",
+            artifactID: "e2e-simulation-request", root: root, kind: .request)
         try await writeSTAInputs(to: root)
         try await writeStandardLayoutTechnology(root: root)
         let lvsExtraction = try writeStandardLVSExtractionArtifacts(to: root)
@@ -234,18 +223,7 @@ struct EndToEndDesignFlowTests {
                 )),
                 topDesignName: "e2e_top"
             ),
-            LegacyLogicSimulationFlowStageExecutor(
-                designInput: .stageArtifact(.init(
-                    stageID: "logic.lower",
-                    artifactID: "logic-execution-design",
-                    kind: .netlist,
-                    format: .json
-                )),
-                pdkInput: .artifact(pdkBinding),
-                topDesignName: "e2e_top",
-                stimulusInput: .artifact(stimulusBinding),
-                seed: 7
-            ),
+            LogicSimulationFlowStageExecutor(requestInput: .artifact(simulationBinding)),
             LayoutCommandFlowStageExecutor(
                 stageID: "physical.layout",
                 requestURL: root.appending(path: "layout-command-request.json"),
@@ -410,7 +388,8 @@ struct EndToEndDesignFlowTests {
             LogicSimulationResult.self,
             from: simulationResultArtifact.binding
         )
-        #expect(simulationResult.provenance.inputs.contains(loweredDesign.binding.reference))
+        #expect(simulationResult.provenance.inputs == [sourceBinding.reference])
+        #expect(simulationResult.observations.last?.outputs.first?.value == "1")
         #expect(reviewBundle.artifacts.first(where: { $0.stageID == "timing.sta" }) != nil)
         let producedDRCLayoutArtifact = reviewBundle.artifacts.first(where: {
             $0.stageID == "physical.layout" && $0.binding.logicalID == "drc-layout"
