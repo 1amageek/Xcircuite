@@ -53,4 +53,8 @@ The deprecated equivalence adapter is retired: it explicitly blocks before invok
 
 Native acceptance includes 20 focused tests across current/retired stage behavior and raw-evidence integrity. The source-to-replay test uses the actual Runtime and candidate-attestation wrapper. LogicEngine API/process CLI tests independently verify source, standard netlist, certificate, immutable save and checked reload. A full all-test-product build remains blocked by an unrelated SPICE characterization fixture using an obsolete API; the broad runtime-schema coverage method separately fails at an unchanged Native PEX fixture. Neither is used as S7 completion evidence.
 
-Current Runtime algorithm-v2 receipts are required. Native STA static endpoint evidence is retained through candidate replay; decoded nil slack is not a stage acceptance shortcut.
+Current Runtime algorithm-v4 receipts are required. Native STA static endpoint evidence is retained through candidate replay; decoded nil slack is not a stage acceptance shortcut.
+
+The source-to-replay flow also exercises false path, multicycle and max/min delay
+under the admitted Native STA profile. Excluded timing checks remain raw evidence;
+Runtime always repeats independent functional proof and exact STA on candidate replay.

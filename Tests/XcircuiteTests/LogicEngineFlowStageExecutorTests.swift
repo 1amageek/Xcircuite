@@ -861,7 +861,7 @@ struct LogicEngineFlowStageExecutorTests {
         return name
     }
 
-    @Test("current flow factory executes source actual-cell synthesis, STA, replay and event simulation", .timeLimit(.minutes(1)), arguments: ["and", "inv", "alias", "zero", "one"])
+    @Test("current flow factory executes source actual-cell synthesis, STA, replay and event simulation", .timeLimit(.minutes(1)), arguments: ["and", "inv", "alias", "zero", "one", "false", "multicycle", "max", "min"])
     func actualCellRuntimeFlow(profile: String) async throws {
         let root = try makeRoot(name: "actual-cell-flow")
         defer { removeRoot(root) }
@@ -872,7 +872,8 @@ struct LogicEngineFlowStageExecutorTests {
             maximumTableEntries: 500, maximumNesting: 64, maximumCutInputs: 3, maximumCellInputs: 4,
             maximumCutsPerNode: 8, firstLibraryEntityID: 100_000, firstMappedEntityID: 1_000_000)
         let withTiming = profile != "and"
-        let expressions = ["inv": "~a", "alias": "a", "zero": "1'b0", "one": "1'b1"]
+        let exceptions = ["false": "set_false_path -to [get_ports p1_0]", "multicycle": "set_multicycle_path -setup 2 -to [get_ports p1_0]\nset_multicycle_path -hold 1 -to [get_ports p1_0]", "max": "set_max_delay 5ns -to [get_ports p1_0]", "min": "set_min_delay 1ns -to [get_ports p1_0]"]
+        let expressions = ["inv": "~a", "alias": "a", "zero": "1'b0", "one": "1'b1", "false": "~a", "multicycle": "~a", "max": "~a", "min": "~a"]
         let sourceText = withTiming ? "module top(input a,output y);assign y=\(try #require(expressions[profile]));endmodule"
             : "module top(input a,b,output y);assign y=a&b;endmodule"
         try Data(sourceText.utf8).write(to: root.appending(path: "top.sv"))
@@ -894,11 +895,13 @@ struct LogicEngineFlowStageExecutorTests {
         var prerequisites = [source, library]
         if withTiming {
             _ = try TimingSTAHostProcessFixture.writeManifest(to: root, libraries: ["typical": "cells.lib"])
-            try Data("""
+            let timingText = """
             create_clock -name clk -period 10ns [get_ports p0_0]
             set_input_delay 1ns -clock clk [get_ports p0_0]
-            set_output_delay 2ns -clock clk [get_ports p1_0]
-            """.utf8).write(to: root.appending(path: "constraints.sdc"))
+            set_output_delay -max 2ns -clock clk [get_ports p1_0]
+            """
+            let exceptionText = exceptions[profile].map { "\nset_output_delay -min 0ns -clock clk [get_ports p1_0]\n" + $0 } ?? ""
+            try Data((timingText + exceptionText).utf8).write(to: root.appending(path: "constraints.sdc"))
             let sdc = try builder.reference(for: root.appending(path: "constraints.sdc"), projectRoot: root,
                 artifactID: "sdc", role: .input, kind: .constraints, format: .sdc)
             let pdk = try builder.reference(for: root.appending(path: "pdk.json"), projectRoot: root,
@@ -906,7 +909,7 @@ struct LogicEngineFlowStageExecutorTests {
             constraints = .init(timing: try .init(libraries: [.init(artifact: library.timingArtifactBinding(), cornerIDs: ["typical"])],
                 constraints: sdc.timingArtifactBinding(), pdkManifest: pdk.timingArtifactBinding(), processID: "fixture-process", pdkVersion: "1",
                 cornerIDs: ["typical"], modeIDs: ["functional"], characterizationBindings: [.init(cornerID: "typical", conditionName: "typical")],
-                minimumSetupSlack: 0, minimumHoldSlack: nil, maximumPaths: 10))
+                minimumSetupSlack: 0, minimumHoldSlack: exceptions[profile] == nil ? nil : 0, maximumPaths: 10))
             prerequisites += [sdc, pdk]
         }
         let request = LogicEngineRuntime.LogicSynthesisRequest(runID: runID,
@@ -921,8 +924,8 @@ struct LogicEngineFlowStageExecutorTests {
         let resultBinding = try #require(result.artifacts.first { $0.logicalID == "logic-synthesis-result" })
         let synthesized = try JSONDecoder().decode(LogicEngineRuntime.LogicSynthesisResult.self,
             from: await context.infrastructure.loadArtifactContent(for: resultBinding))
-        #expect(synthesized.payload.instanceCount == (profile == "and" || profile == "inv" ? 1 : 0))
-        #expect(synthesized.payload.area == (profile == "and" ? 2 : (profile == "inv" ? 1 : 0)))
+        #expect(synthesized.payload.instanceCount == (profile == "and" || profile == "inv" || exceptions[profile] != nil ? 1 : 0))
+        #expect(synthesized.payload.area == (profile == "and" ? 2 : (profile == "inv" || exceptions[profile] != nil ? 1 : 0)))
         if withTiming {
             let timing = try #require(synthesized.payload.timingResult)
             let actual = try JSONDecoder().decode(STAExecutionResult.self,
@@ -930,8 +933,13 @@ struct LogicEngineFlowStageExecutorTests {
             if profile == "zero" || profile == "one" {
                 #expect(actual.payload.worstSetupSlack == nil && actual.payload.criticalPaths.isEmpty)
                 #expect(actual.payload.endpoints.allSatisfy { $0.staticValue == (profile == "zero" ? .zero : .one) && $0.staticChecks == [.setup] })
+            } else if profile == "false" {
+                #expect(actual.payload.worstSetupSlack == nil && actual.payload.worstHoldSlack == nil)
+                #expect(actual.payload.endpoints[0].excludedChecks == [.setup, .hold])
             } else {
-                #expect(abs(try #require(actual.payload.worstSetupSlack) - (profile == "alias" ? 7e-9 : 6e-9)) < 1e-20)
+                let expected = profile == "alias" ? 7e-9 : profile == "multicycle" ? 16e-9 : profile == "max" ? 1e-9 : 6e-9
+                #expect(abs(try #require(actual.payload.worstSetupSlack) - expected) < 1e-20)
+                if profile == "min" { #expect(abs(try #require(actual.payload.worstHoldSlack) - 1e-9) < 1e-20) }
             }
         }
         let store = try #require(context.infrastructure as? XcircuiteWorkspaceStore)
