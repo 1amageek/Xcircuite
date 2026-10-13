@@ -11,6 +11,7 @@ import LogicEvidence
 import LogicLegacySimulation
 import LogicLegacySynthesis
 import PDKCore
+import STAEngine
 import RTLVerificationCore
 import Testing
 import TimingCore
@@ -860,8 +861,8 @@ struct LogicEngineFlowStageExecutorTests {
         return name
     }
 
-    @Test("current flow factory executes source actual-cell synthesis, replay and event simulation", .timeLimit(.minutes(1)))
-    func actualCellRuntimeFlow() async throws {
+    @Test("current flow factory executes source actual-cell synthesis, STA, replay and event simulation", .timeLimit(.minutes(1)), arguments: [false, true])
+    func actualCellRuntimeFlow(withTiming: Bool) async throws {
         let root = try makeRoot(name: "actual-cell-flow")
         defer { removeRoot(root) }
         let runID = "actual-cell-flow"
@@ -870,8 +871,16 @@ struct LogicEngineFlowStageExecutorTests {
             maximumOutputBytes: 10_000_000, timeoutNanoseconds: 10_000_000_000, maximumTokens: 10_000,
             maximumTableEntries: 500, maximumNesting: 64, maximumCutInputs: 3, maximumCellInputs: 4,
             maximumCutsPerNode: 8, firstLibraryEntityID: 100_000, firstMappedEntityID: 1_000_000)
-        try Data("module top(input a,b,output y);assign y=a&b;endmodule".utf8).write(to: root.appending(path: "top.sv"))
+        let sourceText = withTiming ? "module top(input a,output y);assign y=~a;endmodule"
+            : "module top(input a,b,output y);assign y=a&b;endmodule"
+        try Data(sourceText.utf8).write(to: root.appending(path: "top.sv"))
         try Data("library(L){cell(AND){area:2;pin(B){direction:input;}pin(Z){direction:output;function:\"A B\";}pin(A){direction:input;}}}".utf8).write(to: root.appending(path: "cells.lib"))
+        if withTiming {
+            let fixture = try Data(contentsOf: #require(Bundle.module.resourceURL).appending(path: "Fixtures/LogicEngine/timing.lib"))
+            let libraryText = String(decoding: fixture, as: UTF8.self).replacingOccurrences(of: "library (fixture) {",
+                with: "library (fixture) { operating_conditions(typical){process:1;voltage:1.8;temperature:25;} default_operating_conditions:typical;")
+            try Data(libraryText.utf8).write(to: root.appending(path: "cells.lib"))
+        }
         let builder = StageArtifactReferenceBuilder()
         let source = try builder.reference(for: root.appending(path: "top.sv"), projectRoot: root,
             artifactID: "source", role: .input, kind: .rtl, format: .systemVerilog)
@@ -879,18 +888,44 @@ struct LogicEngineFlowStageExecutorTests {
             artifactID: "library", role: .input, kind: .technology, format: .liberty)
         let sourceBinding = try LogicArtifactBinding.local(reference: source.reference, fileURL: root.appending(path: "top.sv"))
         let libraryBinding = try LogicArtifactBinding.local(reference: library.reference, fileURL: root.appending(path: "cells.lib"))
+        var constraints = LogicSynthesisConstraints()
+        var prerequisites = [source, library]
+        if withTiming {
+            _ = try TimingSTAHostProcessFixture.writeManifest(to: root, libraries: ["typical": "cells.lib"])
+            try Data("""
+            create_clock -name clk -period 10ns [get_ports p0_0]
+            set_input_delay 1ns -clock clk [get_ports p0_0]
+            set_output_delay 2ns -clock clk [get_ports p1_0]
+            """.utf8).write(to: root.appending(path: "constraints.sdc"))
+            let sdc = try builder.reference(for: root.appending(path: "constraints.sdc"), projectRoot: root,
+                artifactID: "sdc", role: .input, kind: .constraints, format: .sdc)
+            let pdk = try builder.reference(for: root.appending(path: "pdk.json"), projectRoot: root,
+                artifactID: "pdk", role: .input, kind: .technology, format: .json)
+            constraints = .init(timing: try .init(libraries: [.init(artifact: library.timingArtifactBinding(), cornerIDs: ["typical"])],
+                constraints: sdc.timingArtifactBinding(), pdkManifest: pdk.timingArtifactBinding(), processID: "fixture-process", pdkVersion: "1",
+                cornerIDs: ["typical"], modeIDs: ["functional"], characterizationBindings: [.init(cornerID: "typical", conditionName: "typical")],
+                minimumSetupSlack: 0, minimumHoldSlack: nil, maximumPaths: 10))
+            prerequisites += [sdc, pdk]
+        }
         let request = LogicEngineRuntime.LogicSynthesisRequest(runID: runID,
             sources: [.init(logicalName: "top.sv", artifact: sourceBinding)], roots: ["top.sv"], top: "top",
-            library: libraryBinding, limits: limits)
+            library: libraryBinding, limits: limits, constraints: constraints)
+        #expect(request.inputs.count == Set(request.inputs).count)
         _ = try writeJSON(request, name: "synth.json", root: root, kind: .request)
-        let context = try await makeContext(root: root, runID: runID, retaining: [source, library])
+        let context = try await makeContext(root: root, runID: runID, retaining: prerequisites)
         let executor = try XcircuiteFlowStageExecutorSpec.logicSynthesis(.init(requestPath: "synth.json")).makeExecutor(projectRoot: root)
         let result = try await executor.execute(stage: .init(stageID: "logic.synthesize", displayName: "Synthesis"), context: context)
         #expect(result.status == .succeeded, "\(result.diagnostics)")
         let resultBinding = try #require(result.artifacts.first { $0.logicalID == "logic-synthesis-result" })
         let synthesized = try JSONDecoder().decode(LogicEngineRuntime.LogicSynthesisResult.self,
             from: await context.infrastructure.loadArtifactContent(for: resultBinding))
-        #expect(synthesized.payload.instanceCount == 1 && synthesized.payload.area == 2)
+        #expect(synthesized.payload.instanceCount == 1 && synthesized.payload.area == (withTiming ? 1 : 2))
+        if withTiming {
+            let timing = try #require(synthesized.payload.timingResult)
+            let actual = try JSONDecoder().decode(STAExecutionResult.self,
+                from: FileSystemLogicArtifactStore(rootDirectory: root).read(timing))
+            #expect(abs(try #require(actual.payload.worstSetupSlack) - 6e-9) < 1e-20)
+        }
         let store = try #require(context.infrastructure as? XcircuiteWorkspaceStore)
         for binding in result.artifacts {
             _ = try await retainTestArtifact(binding, runID: runID, store: store, projectRoot: root)
@@ -930,7 +965,8 @@ struct LogicEngineFlowStageExecutorTests {
         #expect(consumed.inputArtifacts == closure)
 
         let simulation = LogicEngineRuntime.LogicSimulationRequest(runID: runID, mappedReceipt: synthesized.receipt,
-            events: [.init(time: 1, updates: [.init(portIndex: 0, value: "1"), .init(portIndex: 1, value: "0")])], limits: limits)
+            events: [.init(time: 1, updates: withTiming ? [.init(portIndex: 0, value: "1")]
+                : [.init(portIndex: 0, value: "1"), .init(portIndex: 1, value: "0")])], limits: limits)
         _ = try writeJSON(simulation, name: "simulate.json", root: root, kind: .request)
         let simExecutor = try XcircuiteFlowStageExecutorSpec.logicSimulation(.init(requestInput: .path("simulate.json"))).makeExecutor(projectRoot: root)
         let simulated = try await simExecutor.execute(stage: .init(stageID: "logic.simulate", displayName: "Simulation"), context: context)

@@ -40,7 +40,9 @@ Explicit caller limits remain required in Runtime requests. Unsupported legacy s
 
 ## Verification and Change Impact
 
-Tests in [XcircuiteTests](../../../Tests/XcircuiteTests) exercise source synthesis/save/replay, default factory selection and corrupt-proof rejection. The LogicEngine Runtime API and process CLI regressions own lower semantic proof. Changes to request schemas or receipt closure require stage and release-intake revalidation.
+Tests in [XcircuiteTests](../../../Tests/XcircuiteTests) exercise source synthesis/save/replay with and without requested Native STA, default
+factory selection and corrupt-proof rejection. Candidate input consumption must
+contain each exact reference once, including a library shared by mapping and STA. The LogicEngine Runtime API and process CLI regressions own lower semantic proof. Changes to request schemas or receipt closure require stage and release-intake revalidation.
 
 The retained release assembler has no qualified actual-cell release intake yet. Legacy structural sources explicitly produce blocked scope. This is an unimplemented release-integration branch, marked in code; ordinary checked synthesis/equivalence flow success is complete without release authorization.
 
