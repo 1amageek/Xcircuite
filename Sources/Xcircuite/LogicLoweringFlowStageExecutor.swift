@@ -3,7 +3,8 @@ import CircuiteFoundation
 import Foundation
 import LogicEngineCore
 import LogicIR
-import LogicLowering
+import LogicDesignSerialization
+import LogicLegacyLowering
 
 public struct LogicLoweringFlowStageExecutor: FlowStageExecutor {
     public let stageID: String

@@ -3,6 +3,7 @@ import CircuiteFoundation
 import Foundation
 import LogicEngineCore
 import LogicIR
+import LogicDesignSerialization
 import RTLVerificationCore
 
 struct LogicEngineStageExecutionSupport: Sendable {

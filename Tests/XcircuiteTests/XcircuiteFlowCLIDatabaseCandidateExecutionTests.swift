@@ -5,6 +5,7 @@ import DesignDatabaseRuntime
 import DesignFlowKernel
 import Foundation
 import LogicIR
+import LogicDesignSerialization
 import RTLVerificationCore
 import Testing
 @testable import Xcircuite

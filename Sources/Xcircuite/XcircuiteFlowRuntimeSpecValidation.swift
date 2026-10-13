@@ -55,22 +55,12 @@ private extension XcircuiteFlowStageExecutorSpec {
                 stageID: spec.stageID
             )
         case .logicSimulation(let spec):
-            try validateLogicInputMode(
-                requestInput: spec.requestInput,
-                designInput: spec.designInput,
-                topDesignName: spec.topDesignName,
-                stageID: spec.stageID
-            )
-            if let stimulusInput = spec.stimulusInput {
-                try validateInput(stimulusInput, stageID: spec.stageID, field: "stimulusInput")
+            guard let requestInput = spec.requestInput, spec.designInput == nil, spec.stimulusInput == nil,
+                  spec.pdkInput == nil, spec.topDesignName == nil, spec.seed == nil else {
+                throw XcircuiteFlowRuntimeSpecError.invalidExecutorConfiguration(stageID: spec.stageID,
+                    reason: "Current simulation requires only requestInput with explicit v3 events.")
             }
-            if spec.requestInput == nil {
-                try validateInput(
-                    try requiredRuntimeInput(spec.pdkInput, stageID: spec.stageID, field: "pdkInput"),
-                    stageID: spec.stageID,
-                    field: "pdkInput"
-                )
-            }
+            try validateInput(requestInput, stageID: spec.stageID, field: "requestInput")
         case .powerIntent(let spec):
             try validateInput(spec.sourceInput, stageID: spec.stageID, field: "sourceInput")
             try validateInput(spec.designInput, stageID: spec.stageID, field: "designInput")

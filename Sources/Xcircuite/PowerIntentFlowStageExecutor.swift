@@ -3,6 +3,7 @@ import DesignFlowKernel
 import Foundation
 import LogicDesign
 import LogicIR
+import LogicDesignSerialization
 import PowerIntent
 
 public struct PowerIntentFlowStageExecutor: FlowStageExecutor {

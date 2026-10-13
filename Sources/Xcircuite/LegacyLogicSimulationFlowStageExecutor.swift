@@ -3,9 +3,11 @@ import CircuiteFoundation
 import Foundation
 import LogicEngineCore
 import LogicIR
-import LogicSimulation
+import LogicDesignSerialization
+import LogicLegacySimulation
 
-public struct LogicSimulationFlowStageExecutor: FlowStageExecutor {
+@available(*, deprecated, message: "Use the current LogicEngineRuntime flow stage with explicit v4/v3 contracts. Retained legacy stages do not establish actual-cell functional proof.")
+public struct LegacyLogicSimulationFlowStageExecutor: FlowStageExecutor {
     public let stageID: String
     public let toolID: String
     private let requestInput: XcircuiteFlowInputReference?

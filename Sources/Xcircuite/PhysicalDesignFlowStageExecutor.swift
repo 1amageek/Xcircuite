@@ -2,6 +2,7 @@ import Foundation
 import CircuiteFoundation
 import DesignFlowKernel
 import LogicIR
+import LogicDesignSerialization
 import PDKCore
 import PDKDiscovery
 import PDKSourceCapture

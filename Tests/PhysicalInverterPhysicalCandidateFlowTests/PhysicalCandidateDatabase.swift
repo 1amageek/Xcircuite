@@ -6,6 +6,7 @@ import DesignFlowKernel
 import Foundation
 import LogicDesignDatabaseSchema
 import LogicIR
+import LogicDesignSerialization
 import PDKCore
 import PDKDesignDatabaseSchema
 import PDKStandardViews

@@ -15,6 +15,7 @@ import LayoutDesignDatabaseRuntimeAdapter
 import LayoutDesignDatabaseSchema
 import LogicDesignDatabaseSchema
 import LogicIR
+import LogicDesignSerialization
 import ParasiticDesignDatabaseRuntimeAdapter
 import ParasiticDesignDatabaseSchema
 import PDKCore

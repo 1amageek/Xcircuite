@@ -161,3 +161,5 @@ serialize/reparse the result and verify the bare role survives; primary-candidat
 patches fail explicitly. This contract consumes
 [ParsedIR passive source roles](../CoreSpice/Sources/CoreSpiceParsedIR/DESIGN.md#passive-source-candidate-contract)
 and does not introduce numerical capacitor model support.
+
+Current logic execution uses [ActualCellStages](Sources/Xcircuite/ActualCellStages/DESIGN.md). Legacy structural comparison is not functional release evidence.

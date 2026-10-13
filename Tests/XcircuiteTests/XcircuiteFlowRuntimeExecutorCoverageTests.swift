@@ -5,6 +5,7 @@ import ElectricalSignoffCore
 import Foundation
 import LayoutIO
 import LogicIR
+import LogicDesignSerialization
 import PDKCore
 import PDKStandardViews
 import PEXEngine

@@ -8,7 +8,8 @@ import DesignFlowKernel
 import Foundation
 import LogicEngineCore
 import LogicIR
-import LogicSynthesis
+import LogicDesignSerialization
+import LogicLegacySynthesis
 import PDKCore
 import ReleaseCore
 import RTLVerificationCore

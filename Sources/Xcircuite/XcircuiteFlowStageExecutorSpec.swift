@@ -1261,14 +1261,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                     requestInput: requestInput
                 )
             }
-            return LogicSimulationFlowStageExecutor(
-                stageID: spec.stageID,
-                designInput: try required(spec.designInput, stageID: spec.stageID, field: "designInput"),
-                pdkInput: try required(spec.pdkInput, stageID: spec.stageID, field: "pdkInput"),
-                topDesignName: try required(spec.topDesignName, stageID: spec.stageID, field: "topDesignName"),
-                stimulusInput: spec.stimulusInput,
-                seed: spec.seed
-            )
+            throw XcircuiteFlowRuntimeSpecError.invalidExecutorConfiguration(stageID: spec.stageID, reason: "Current logic simulation requires requestInput with explicit v3 events.")
         case .powerIntent(let spec):
             return PowerIntentFlowStageExecutor(
                 stageID: spec.stageID,

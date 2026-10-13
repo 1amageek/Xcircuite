@@ -2,9 +2,10 @@ import DesignFlowKernel
 import CircuiteFoundation
 import Foundation
 import LogicEngineCore
-import LogicSynthesis
+import LogicLegacySynthesis
 
-public struct LogicSynthesisFlowStageExecutor: FlowStageExecutor {
+@available(*, deprecated, message: "Use the current LogicEngineRuntime flow stage with explicit v4/v3 contracts. Retained legacy stages do not establish actual-cell functional proof.")
+public struct LegacyLogicSynthesisFlowStageExecutor: FlowStageExecutor {
     public let stageID: String
     public let toolID: String
     private let requestInput: XcircuiteFlowInputReference

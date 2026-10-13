@@ -3,6 +3,7 @@ import CircuiteFoundation
 import ElectricalSignoffEngine
 import Foundation
 import LogicIR
+import LogicDesignSerialization
 import PDKCore
 import PhysicalDesignCore
 import Testing

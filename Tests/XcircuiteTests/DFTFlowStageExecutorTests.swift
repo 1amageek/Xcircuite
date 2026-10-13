@@ -3,6 +3,7 @@ import DesignFlowKernel
 import DFTCore
 import Foundation
 import LogicIR
+import LogicDesignSerialization
 import PDKCore
 import Testing
 import TimingCore

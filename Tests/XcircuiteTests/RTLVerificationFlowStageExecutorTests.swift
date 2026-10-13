@@ -2,6 +2,7 @@ import DesignFlowKernel
 import CircuiteFoundation
 import Foundation
 import LogicIR
+import LogicDesignSerialization
 import RTLVerificationCore
 import RTLVerificationEngine
 import Testing

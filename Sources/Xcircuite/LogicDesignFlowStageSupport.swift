@@ -3,6 +3,7 @@ import CircuiteFoundation
 import Foundation
 import LogicDesign
 import LogicIR
+import LogicDesignSerialization
 
 struct LogicDesignFlowStageSupport: Sendable {
     let artifactBuilder: StageArtifactReferenceBuilder

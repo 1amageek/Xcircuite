@@ -4,6 +4,7 @@ import CircuiteFoundationFoundation
 import DesignFlowKernel
 import Foundation
 import LogicIR
+import LogicDesignSerialization
 import SignalIntegrityEngine
 import TimingCore
 

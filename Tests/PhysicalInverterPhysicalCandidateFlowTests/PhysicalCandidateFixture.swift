@@ -5,6 +5,7 @@ import LayoutCore
 import LayoutIO
 import LayoutLVSExtraction
 import LogicIR
+import LogicDesignSerialization
 import PDKCore
 import PDKStandardViews
 import PEXCore

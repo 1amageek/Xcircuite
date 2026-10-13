@@ -7,8 +7,9 @@ import ElectricalSignoffCore
 import ElectricalSignoffEngine
 import Foundation
 import LogicIR
-import LogicSimulation
-import LogicSynthesis
+import LogicDesignSerialization
+import LogicLegacySimulation
+import LogicLegacySynthesis
 import PowerIntent
 import PEXEngine
 import PhysicalDesignCore
@@ -342,6 +343,9 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                 ),
                 provenance: result.provenance
             )
+        // FIXME(INCOMPLETE_IMPLEMENTATION): The release intake still consumes legacy structural metadata.
+        // DefaultReleaseSignoffEvidenceAssembler is the production caller. Functional release
+        // admission requires qualified exact actual-cell receipt replay; this branch always blocks.
         case .logicSynthesisEquivalence:
             let evidence = try decode(LogicSynthesisEquivalenceEvidence.self, from: data)
             try evidence.validate()
@@ -371,17 +375,9 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                     )
                 )
             }
-            let acceptance = NativeLogicSynthesisAcceptanceEvaluator().evaluate(
-                request: request,
-                evidence: evidence
-            )
             return EvaluatedEvidence(
-                evaluation: acceptance.state == .accepted
-                    ? Evaluation(disposition: .passed, reason: nil)
-                    : Evaluation(
-                        disposition: .failed,
-                        reason: acceptance.diagnostics.map(\.summary).joined(separator: " ")
-                    ),
+                evaluation: Evaluation(disposition: .blocked,
+                    reason: "Legacy structural comparison cannot establish actual-cell functional equivalence. Checked receipt replay and qualified release intake are required."),
                 provenance: evidence.provenance
             )
         case .rtlVerification:
@@ -400,9 +396,16 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
             let hasSignoffFinding = result.payload.findings.contains {
                 $0.severity == .error || $0.severity == .warning
             }
+            if source.axis == .formalProof,
+               (!request.proofView.requiresSolver || !result.payload.proofView.requiresSolver) {
+                return EvaluatedEvidence(evaluation: Evaluation(disposition: .blocked,
+                    reason: "Structural comparison does not establish functional proof scope."), provenance: result.provenance)
+            }
             let semanticPass = source.axis != .formalProof
                 ? !hasSignoffFinding
-                : !hasSignoffFinding
+                : request.proofView.requiresSolver
+                    && result.payload.proofView.requiresSolver
+                    && !hasSignoffFinding
                     && result.payload.proofStatus == "proved"
                     && !result.payload.proofArtifactIDs.isEmpty
             return EvaluatedEvidence(

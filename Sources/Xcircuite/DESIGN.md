@@ -340,3 +340,5 @@ The caller regression suites exercise UIC initial voltage, undefined IC and node
 shared component-to-IC random order, and caller lifecycle cleanup. The source review
 counterexample is retained in the task verification artifacts; runtime RED was not
 executed while numerical dependencies were mutable. Public-path GREEN is required.
+
+Child: [ActualCellStages](ActualCellStages/DESIGN.md) owns current Runtime composition.

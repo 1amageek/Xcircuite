@@ -3,6 +3,7 @@ import CircuiteFoundation
 import CircuiteFoundationCrypto
 import DesignFlowKernel
 import LogicIR
+import LogicDesignSerialization
 import RTLVerificationCore
 import RTLVerificationEngine
 import TimingCore

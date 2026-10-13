@@ -7,6 +7,7 @@ import StandardCellLibraryDesignDatabaseSchema
 import CircuiteFoundation
 import Foundation
 import LogicIR
+import LogicDesignSerialization
 import PDKCore
 import PhysicalDesignCore
 import Testing

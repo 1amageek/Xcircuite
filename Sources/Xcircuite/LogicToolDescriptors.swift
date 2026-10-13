@@ -47,14 +47,14 @@ public enum LogicToolDescriptors {
     public static func simulation() -> ToolDescriptor {
         ToolDescriptor(
             toolID: "logic-simulation",
-            displayName: "Native Logic Simulation",
+            displayName: "Native Four-State Logic Simulation",
             kind: .simulation,
             version: "1.0.0",
             capabilities: [
                 ToolCapability(
                     operationID: "logic-simulate",
                     inputFormats: [.json],
-                    outputFormats: [.json, .vcd]
+                    outputFormats: [.json]
                 ),
             ],
             trustProfile: ToolTrustProfile(level: .unknown),
@@ -89,14 +89,14 @@ public enum LogicToolDescriptors {
     public static func synthesis() -> ToolDescriptor {
         ToolDescriptor(
             toolID: "logic-synthesis",
-            displayName: "Native Logic Synthesis",
+            displayName: "Native Actual-Cell Logic Synthesis",
             kind: .rtlVerification,
             version: "1.0.0",
             capabilities: [
                 ToolCapability(
                     operationID: "logic-synthesize",
                     inputFormats: [.json],
-                    outputFormats: [.json]
+                    outputFormats: [.json, .verilog]
                 ),
             ],
             trustProfile: ToolTrustProfile(level: .unknown),

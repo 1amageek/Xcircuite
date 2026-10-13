@@ -5,6 +5,7 @@ import ElectricalSignoffEngine
 import ElectricalSignoffEvidence
 import Foundation
 import LogicIR
+import LogicDesignSerialization
 import PDKCore
 import PhysicalDesignCore
 import ReleaseCore

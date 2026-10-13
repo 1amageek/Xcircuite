@@ -6,6 +6,7 @@ import Foundation
 import DFTCore
 import LayoutIO
 import LogicIR
+import LogicDesignSerialization
 import Testing
 @testable import Xcircuite
 

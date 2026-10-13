@@ -3,6 +3,7 @@ import CircuiteFoundation
 import Foundation
 import LogicDesign
 import LogicIR
+import LogicDesignSerialization
 import Testing
 import ToolQualification
 @testable import Xcircuite

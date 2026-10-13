@@ -3,7 +3,7 @@ import CircuiteFoundation
 import Foundation
 import LogicDesign
 import LogicIR
-import SystemVerilogFrontend
+import LogicDesignSerialization
 
 public struct LogicElaborationFlowStageExecutor: FlowStageExecutor {
     public let stageID: String

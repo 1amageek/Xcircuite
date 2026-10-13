@@ -7,8 +7,9 @@ import LayoutIO
 import LayoutTech
 import LogicEngineCore
 import LogicIR
-import LogicLowering
-import LogicSimulation
+import LogicDesignSerialization
+import LogicLegacyLowering
+import LogicLegacySimulation
 import PDKCore
 import PEXEngine
 import PhysicalDesignCore
@@ -233,7 +234,7 @@ struct EndToEndDesignFlowTests {
                 )),
                 topDesignName: "e2e_top"
             ),
-            LogicSimulationFlowStageExecutor(
+            LegacyLogicSimulationFlowStageExecutor(
                 designInput: .stageArtifact(.init(
                     stageID: "logic.lower",
                     artifactID: "logic-execution-design",
