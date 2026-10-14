@@ -72,6 +72,19 @@ The suite has one lifecycle method and a bounded time limit. It shares no mutabl
 
 ## Verification and Change Impact
 
+`prepareFreshCandidateForStudioResume` reuses the CLI fixture's public candidate
+setup, with fresh operation, candidate-plan and run identities in a retained
+workspace selected by `LSI_SAME_CANDIDATE_OUTPUT_ROOT`. It requires an attested
+`created` ledger with no flow plan or executed stages, validates every declared
+verification input, preserves original master digests and verified Liberty bytes,
+and writes `studio-fixture.json` plus the existing runtime/dispatch documents.
+The database closes before the prepared root is handed to Studio. This method
+proves preparation only; Studio owns failure, review, rejection, approval and
+successful same-run resume through its actual public consumer.
+Fresh public GDS export timestamps have a new content identity; authored inputs,
+Liberty bytes and geometry remain unchanged, and the fresh master bytes stay
+immutable throughout the Studio loop.
+
 `sameCandidateBuiltCLIAvailabilityRepairApprovalAndResume` uses the built
 `xcircuite-flow` executable with the existing native candidate and five-engine
 feedback profile. It creates a genuine output-directory obstruction, retains the

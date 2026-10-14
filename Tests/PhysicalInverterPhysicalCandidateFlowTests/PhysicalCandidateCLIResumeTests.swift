@@ -9,6 +9,48 @@ import Xcircuite
 
 @Suite("Built CLI same-candidate availability repair and human resume", .timeLimit(.minutes(5)))
 struct PhysicalCandidateCLIResumeTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LSI_SAME_CANDIDATE_OUTPUT_ROOT"] != nil))
+    func prepareFreshCandidateForStudioResume() async throws {
+        let output = URL(filePath: try #require(ProcessInfo.processInfo.environment["LSI_SAME_CANDIDATE_OUTPUT_ROOT"]))
+        let fixture = try await PhysicalCandidateFixture.write()
+        defer { fixture.cleanup() }
+        try #require(fixture.retainsOutput && fixture.root.deletingLastPathComponent().standardizedFileURL.path == output.standardizedFileURL.path)
+        let database = try await PhysicalCandidateDatabase.create(fixture: fixture)
+        do {
+            let prepared = try await prepareCandidate(fixture: fixture, database: database, prefix: "studio-\(UUID().uuidString)")
+            let candidate = prepared.candidate
+            let review = try #require(prepared.feedback.specs.first { $0.stageID == "physical.review" })
+            let specs = prepared.feedback.specs.filter { $0.stageID != "physical.review" } + [review]
+            #expect(specs.map(\.stageID) == ["pex.extract", "timing.sta", "drc.native", "signoff.lvs", "physical.review"])
+            let dispatch = try await prepared.feedback.dispatchRequest(execution: candidate.execution,
+                artifacts: candidate.artifacts, stages: specs.map { .init(stageID: $0.stageID,
+                    displayName: $0.stageID, requiresApproval: $0.stageID == "physical.review") })
+            let runtime = XcircuiteFlowRuntimeSpec(executors: specs)
+            try runtime.validate(projectRoot: fixture.root)
+            let ledger = try await fixture.store.loadAttestedRunLedger(runID: candidate.plan.runID)
+            #expect(ledger.runManifest.status == .created && ledger.plan == nil && ledger.stages.isEmpty)
+            #expect(ledger.artifacts.contains(candidate.planArtifact) && ledger.artifacts.contains(candidate.artifacts.commitExecution))
+            #expect(dispatch.flowRequest.runID == candidate.plan.runID && dispatch.commitExecution.candidatePlanID == candidate.plan.planID)
+            for input in dispatch.flowRequest.stageInputs.flatMap(\.artifacts) {
+                #expect((await fixture.store.verifyArtifact(input)).isVerified)
+            }
+            try fixture.originals()
+            _ = try await fixture.store.verifiedData(for: fixture.timing.library)
+            let directory = fixture.root.appending(path: "cli-resume-evidence")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try PhysicalInverterCharacterizationFixture.encode(runtime).write(to: directory.appending(path: "runtime.json"))
+            try PhysicalInverterCharacterizationFixture.encode(dispatch).write(to: directory.appending(path: "dispatch.json"))
+            try #require(await database.provider.close() == .closed)
+            let receipt = StudioPreparationReceipt(projectRoot: fixture.root.path, runID: candidate.plan.runID,
+                candidatePlan: candidate.planArtifact, commitExecution: candidate.artifacts.commitExecution,
+                originalMasterDigests: fixture.master.contentDigests, library: fixture.timing.library,
+                runtimePath: directory.appending(path: "runtime.json").path, dispatchPath: directory.appending(path: "dispatch.json").path)
+            let bytes = try PhysicalInverterCharacterizationFixture.encode(receipt)
+            try bytes.write(to: output.appending(path: "studio-fixture.json"))
+            Attachment.record(Array(bytes), named: "studio-fixture.json")
+        } catch { #expect(await database.provider.close() == .closed); throw error }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LSI_XCIRCUITE_FLOW_EXECUTABLE"] != nil))
     func sameCandidateBuiltCLIAvailabilityRepairApprovalAndResume() async throws {
         let executablePath = try #require(ProcessInfo.processInfo.environment["LSI_XCIRCUITE_FLOW_EXECUTABLE"])
@@ -17,23 +59,10 @@ struct PhysicalCandidateCLIResumeTests {
         defer { fixture.cleanup() }
         let database = try await PhysicalCandidateDatabase.create(fixture: fixture)
         do {
-            let prerequisites = try await database.seed()
-            let baseline = try await fixture.produce(name: "cli-baseline", base: nil, delta: 0)
-            let source: XcircuiteFlowStageExecutorSpec = .physicalDesign(.init(stageID: "physical.global-route",
-                requestInput: .artifact(baseline.request), allowedStages: [.globalRouting]))
-            let seedRegistry = try XcircuiteOperationRegistry(stageThenImportRegistrations:
-                XcircuiteStageImportRegistrations.make(executors: [source], inputReader: fixture.store))
-            let seeded = try await database.importCandidate(baseline, base: prerequisites.revision,
-                name: "cli-baseline", registry: seedRegistry)
-            _ = try await database.promoteSeed(seeded.revision, base: prerequisites.revision,
-                generation: prerequisites.generation, name: "cli-baseline")
-            let base = seeded.revision
-            let original = try await database.read(base)
-            let produced = try await fixture.produce(name: "cli-candidate", base: original.snapshot, delta: 400)
-            let feedback = try await PhysicalCandidateFeedback.prepare(fixture: fixture, produced: produced, name: "cli-candidate")
-            let candidate = try await database.importCandidate(produced, base: base, name: "cli-candidate",
-                registry: feedback.registry())
-            _ = try await database.retain(candidate)
+            let prepared = try await prepareCandidate(fixture: fixture, database: database, prefix: "cli")
+            let base = prepared.base
+            let candidate = prepared.candidate
+            let feedback = prepared.feedback
             let runID = candidate.plan.runID
             let reviewSpec = try #require(feedback.specs.first { $0.stageID == "physical.review" })
             let orderedSpecs = feedback.specs.filter { $0.stageID != "physical.review" } + [reviewSpec]
@@ -185,6 +214,40 @@ struct PhysicalCandidateCLIResumeTests {
             #expect(await database.provider.close() == .closed)
             throw error
         }
+    }
+
+    private func prepareCandidate(fixture: PhysicalCandidateFixture, database: PhysicalCandidateDatabase,
+        prefix: String) async throws -> (base: DesignRevisionReference,
+            candidate: PhysicalCandidateDatabase.Candidate, feedback: PhysicalCandidateFeedback) {
+        let prerequisites = try await database.seed()
+        let baseline = try await fixture.produce(name: prefix + "-baseline", base: nil, delta: 0)
+        let source: XcircuiteFlowStageExecutorSpec = .physicalDesign(.init(stageID: "physical.global-route",
+            requestInput: .artifact(baseline.request), allowedStages: [.globalRouting]))
+        let seedRegistry = try XcircuiteOperationRegistry(stageThenImportRegistrations:
+            XcircuiteStageImportRegistrations.make(executors: [source], inputReader: fixture.store))
+        let seeded = try await database.importCandidate(baseline, base: prerequisites.revision,
+            name: prefix + "-baseline", registry: seedRegistry)
+        _ = try await database.promoteSeed(seeded.revision, base: prerequisites.revision,
+            generation: prerequisites.generation, name: prefix + "-baseline")
+        let base = seeded.revision
+        let original = try await database.read(base)
+        let produced = try await fixture.produce(name: prefix + "-candidate", base: original.snapshot, delta: 400)
+        let feedback = try await PhysicalCandidateFeedback.prepare(fixture: fixture, produced: produced, name: prefix + "-candidate")
+        let candidate = try await database.importCandidate(produced, base: base, name: prefix + "-candidate",
+            registry: feedback.registry())
+        _ = try await database.retain(candidate)
+        return (base, candidate, feedback)
+    }
+
+    private struct StudioPreparationReceipt: Encodable {
+        let projectRoot: String
+        let runID: String
+        let candidatePlan: FlowArtifactBinding
+        let commitExecution: FlowArtifactBinding
+        let originalMasterDigests: [String: String]
+        let library: FlowArtifactBinding
+        let runtimePath: String
+        let dispatchPath: String
     }
 
     private func starts(in ledger: FlowRunLedger) -> [String: Int] {
