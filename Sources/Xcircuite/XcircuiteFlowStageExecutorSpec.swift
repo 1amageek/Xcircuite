@@ -79,15 +79,30 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         public var stageID: String
         public var requestInput: XcircuiteFlowInputReference
         public var tool: XcircuiteFlowToolSpec
+        public var acceptancePolicy: LogicSimulationAcceptancePolicy
 
         public init(
             stageID: String = "logic.simulate",
             requestInput: XcircuiteFlowInputReference,
-            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
+            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec(),
+            acceptancePolicy: LogicSimulationAcceptancePolicy = .requirePassed
         ) {
             self.stageID = stageID
             self.requestInput = requestInput
             self.tool = tool
+            self.acceptancePolicy = acceptancePolicy
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case stageID, requestInput, tool, acceptancePolicy
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            stageID = try container.decode(String.self, forKey: .stageID)
+            requestInput = try container.decode(XcircuiteFlowInputReference.self, forKey: .requestInput)
+            tool = try container.decode(XcircuiteFlowToolSpec.self, forKey: .tool)
+            acceptancePolicy = try container.decodeIfPresent(LogicSimulationAcceptancePolicy.self, forKey: .acceptancePolicy) ?? .requirePassed
         }
     }
 
@@ -1198,7 +1213,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         case .logicSimulation(let spec):
             return LogicSimulationFlowStageExecutor(
                 stageID: spec.stageID,
-                requestInput: spec.requestInput
+                requestInput: spec.requestInput,
+                acceptancePolicy: spec.acceptancePolicy
             )
         case .powerIntent(let spec):
             return PowerIntentFlowStageExecutor(

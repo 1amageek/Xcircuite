@@ -213,7 +213,7 @@ struct EndToEndDesignFlowTests {
                 sourceInput: .artifact(sourceBinding),
                 topDesignName: "e2e_top"
             ),
-            LogicSimulationFlowStageExecutor(requestInput: .artifact(simulationBinding)),
+            LogicSimulationFlowStageExecutor(requestInput: .artifact(simulationBinding), acceptancePolicy: .executionOnly),
             LayoutCommandFlowStageExecutor(
                 stageID: "physical.layout",
                 requestURL: root.appending(path: "layout-command-request.json"),

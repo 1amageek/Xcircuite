@@ -8,7 +8,8 @@ struct XcircuiteRunArtifactBindingResolver: Sendable {
     func resolve(
         references: [ArtifactReference],
         runID: String,
-        infrastructure: any FlowRunInfrastructure
+        infrastructure: any FlowRunInfrastructure,
+        additionalAvailableArtifacts: [FlowArtifactBinding] = []
     ) async throws -> [FlowArtifactBinding] {
         let ledger = try await infrastructure.loadRunLedger(runID: runID)
         guard ledger.runID == runID,
@@ -36,7 +37,10 @@ struct XcircuiteRunArtifactBindingResolver: Sendable {
         var resolved: [FlowArtifactBinding] = []
         resolved.reserveCapacity(references.count)
         for reference in references {
-            let matches = FlowArtifactBinding.distinctAvailabilityBindings(for: reference, in: available)
+            let retained = FlowArtifactBinding.distinctAvailabilityBindings(for: reference, in: available)
+            let matches = retained.isEmpty
+                ? FlowArtifactBinding.distinctAvailabilityBindings(for: reference, in: additionalAvailableArtifacts)
+                : retained
             guard matches.count == 1, let binding = matches.first else {
                 throw XcircuiteRunArtifactBindingResolutionError
                     .availabilityBindingCount(

@@ -112,7 +112,7 @@ struct LogicEngineFlowStageExecutorTests {
                 .init(portIndex: 1, value: signed ? "11" : "1")])], limits: runtimeLimits())
         let requestBinding = try writeJSON(request, name: "simulate.json", root: root, kind: .request)
         let context = try await makeContext(root: root, runID: request.runID, retaining: [source])
-        let executor = try XcircuiteFlowStageExecutorSpec.logicSimulation(.init(requestInput: .artifact(requestBinding)))
+        let executor = try XcircuiteFlowStageExecutorSpec.logicSimulation(.init(requestInput: .artifact(requestBinding), acceptancePolicy: .executionOnly))
             .makeExecutor(projectRoot: root)
         let result = try await executor.execute(stage: .init(stageID: "logic.simulate", displayName: "Simulation"), context: context)
         #expect(result.status == .succeeded, "\(result.diagnostics)")
@@ -282,7 +282,8 @@ struct LogicEngineFlowStageExecutorTests {
             _ = try await retainTestArtifact(binding, runID: runID, store: store, projectRoot: root)
         }
         let intake = DefaultReleaseSignoffEvidenceAssembler(logicSynthesisLoader:
-            NativeLogicSynthesisEngine(artifactStore: FileSystemLogicArtifactStore(rootDirectory: root)))
+            NativeLogicSynthesisEngine(artifactStore: FileSystemLogicArtifactStore(rootDirectory: root)),
+            logicSimulationLoader: NativeLogicSimulationEngine(artifactStore: FileSystemLogicArtifactStore(rootDirectory: root)))
         let intakeSource = ReleaseSignoffEvidenceSource(axis: .logicSynthesisEquivalence, producer: .logicSynthesisEquivalence,
             requestArtifact: synthesisRequest, resultArtifact: resultBinding, executionInputs: prerequisites,
             rawEvidence: result.artifacts.filter { $0.reference != resultBinding.reference },
@@ -337,11 +338,24 @@ struct LogicEngineFlowStageExecutorTests {
             from: await store.loadArtifactContent(for: consumption))
         #expect(consumed.inputArtifacts == closure)
 
+        let simulationEvents = [LogicSimulationEventRecord(time: 1, updates: withTiming ? [.init(portIndex: 0, value: "1")]
+            : [.init(portIndex: 0, value: "1"), .init(portIndex: 1, value: "0")])]
+        var simulationInputs = prerequisites
+        let simulationSpecification: LogicArtifactBinding?
+        if profile == "inv" {
+            let specification = LogicSimulationSpecification(designInputs: [synthesized.receipt.reference],
+                events: simulationEvents, assertions: [.init(id: "mapped-inverter", observationIndex: 1,
+                    time: 1, portIndex: 1, expectedValue: "0")])
+            let binding = try writeJSON(specification, name: "simulation-specification.json", root: root, kind: .constraints)
+            _ = try await retainTestArtifact(binding, runID: runID, store: store, projectRoot: root)
+            simulationInputs.append(binding)
+            simulationSpecification = try binding.logicArtifactBinding()
+        } else { simulationSpecification = nil }
         let simulation = LogicEngineRuntime.LogicSimulationRequest(runID: runID, mappedReceipt: synthesized.receipt,
-            events: [.init(time: 1, updates: withTiming ? [.init(portIndex: 0, value: "1")]
-                : [.init(portIndex: 0, value: "1"), .init(portIndex: 1, value: "0")])], limits: limits)
+            specification: simulationSpecification, events: simulationEvents, limits: limits)
         _ = try writeJSON(simulation, name: "simulate.json", root: root, kind: .request)
-        let simExecutor = try XcircuiteFlowStageExecutorSpec.logicSimulation(.init(requestInput: .path("simulate.json"))).makeExecutor(projectRoot: root)
+        let simExecutor = try XcircuiteFlowStageExecutorSpec.logicSimulation(.init(requestInput: .path("simulate.json"),
+            acceptancePolicy: profile == "inv" ? .requirePassed : .executionOnly)).makeExecutor(projectRoot: root)
         let simulated = try await simExecutor.execute(stage: .init(stageID: "logic.simulate", displayName: "Simulation"), context: context)
         #expect(simulated.status == .succeeded, "\(simulated.diagnostics)")
         let simulationResult = try #require(simulated.artifacts.first { $0.logicalID == "logic-simulation-result" })
@@ -349,14 +363,18 @@ struct LogicEngineFlowStageExecutorTests {
             projectRoot: root, artifactID: "simulation-request", role: .input, kind: .request, format: .json)
         let simulationSource = ReleaseSignoffEvidenceSource(axis: .simulation, producer: .logicSimulation,
             requestArtifact: simulationRequest, resultArtifact: simulationResult,
-            executionInputs: prerequisites,
+            executionInputs: simulationInputs,
             rawEvidence: intakeSource.rawEvidence + simulated.artifacts.filter { $0.reference != simulationResult.reference },
             qualificationArtifact: simulationRequest)
         let simulationIntake = try await intake.evaluateCurrentSimulation(simulationSource,
             data: store.loadArtifactContent(for: simulationResult), requestData: store.loadArtifactContent(for: simulationRequest),
-            runID: runID, reading: store)
-        #expect(simulationIntake.evaluation.disposition == .blocked)
-        #expect(simulationIntake.evaluation.reason?.contains("acceptance contract") == true)
+            runID: runID, designDigest: synthesized.payload.netlist.reference.digest.hexadecimalValue, reading: store)
+        #expect(simulationIntake.evaluation.disposition == (profile == "inv" ? .passed : .blocked))
+        if profile == "inv" {
+            #expect(simulationIntake.provenance.inputs.contains(synthesized.payload.netlist.reference))
+            #expect(simulationIntake.provenance.inputs.contains { $0.digest == constraints.timing?.pdkManifest.reference.digest })
+            #expect(simulated.artifacts.contains { $0.logicalID.hasPrefix("logic-simulation-consumed-input-") && $0.producer == nil })
+        } else { #expect(simulationIntake.evaluation.reason?.contains("acceptance contract") == true) }
         try Data("corrupt".utf8).write(to: synthesized.payload.proof.localFileURL(relativeTo: root, outputRoot: nil))
         let rejected = try await replayExecutor.execute(stage: .init(stageID: "logic.equivalence", displayName: "Corrupt replay"), context: context)
         #expect(rejected.status == .failed)

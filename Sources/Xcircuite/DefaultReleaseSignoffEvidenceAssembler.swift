@@ -23,14 +23,17 @@ import LVSEngine
 public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAssembling {
     private let qualificationValidator: any ToolProcessQualificationEvidenceValidating
     private let logicSynthesisLoader: (any LogicSynthesisArtifactLoading)?
+    private let logicSimulationLoader: (any LogicSimulationArtifactLoading)?
 
     public init(
         qualificationValidator: any ToolProcessQualificationEvidenceValidating =
             ToolProcessQualificationEvidenceValidator(),
-        logicSynthesisLoader: (any LogicSynthesisArtifactLoading)? = nil
+        logicSynthesisLoader: (any LogicSynthesisArtifactLoading)? = nil,
+        logicSimulationLoader: (any LogicSimulationArtifactLoading)? = nil
     ) {
         self.qualificationValidator = qualificationValidator
         self.logicSynthesisLoader = logicSynthesisLoader
+        self.logicSimulationLoader = logicSimulationLoader
     }
 
     public func assemble(
@@ -330,10 +333,10 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
         case .logicSimulation:
             if try containsField("observations", in: data) {
                 return try await evaluateCurrentSimulation(source, data: data, requestData: requestData,
-                    runID: runID, reading: artifacts)
+                    runID: runID, designDigest: designDigest, reading: artifacts)
             }
             throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation(
-                "Current simulation evidence requires retained source-based v3 observations; obsolete metadata simulation is not functional evidence."
+                "Current simulation evidence requires retained schema4 acceptance; obsolete metadata simulation is not functional evidence."
             )
         case .logicSynthesisEquivalence:
             if try containsField("receipt", in: data) {
@@ -1271,6 +1274,7 @@ extension DefaultReleaseSignoffEvidenceAssembler {
         data: Data,
         requestData: Data,
         runID: String,
+        designDigest: String,
         reading artifacts: any FlowArtifactPersisting
     ) async throws -> EvaluatedEvidence {
         var request = try decode(LogicEngineRuntime.LogicSimulationRequest.self, from: requestData)
@@ -1278,11 +1282,10 @@ extension DefaultReleaseSignoffEvidenceAssembler {
         let result = try decode(LogicEngineRuntime.LogicSimulationResult.self, from: data)
         try requireRunID(request.runID, expected: runID)
         try requireRunID(result.runID, expected: runID)
-        try requireExactInputs(request.inputs, provenance: result.provenance)
         guard result.schemaVersion == LogicEngineRuntime.LogicSimulationRequest.currentSchemaVersion,
               result.status == .completed, result.diagnostics.isEmpty,
               result.provenance.producer.identifier == "logic.four-state.simulation",
-              result.artifactBindings.count == 2,
+              result.artifactBindings.count == 3,
               result.evidence.artifacts == result.artifacts else {
             throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation("Invalid current four-state simulation envelope.")
         }
@@ -1297,6 +1300,20 @@ extension DefaultReleaseSignoffEvidenceAssembler {
               observations.count == request.events.count + 1 else {
             throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch("Simulation request or retained observations differ from the result.")
         }
+        guard let logicSimulationLoader else {
+            throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation(
+                "Simulation release intake requires a root-bound independent acceptance loader.")
+        }
+        let checked = try await logicSimulationLoader.load(result.acceptance, expectedRequest: request, limits: request.limits)
+        try await verify(checked.operationalInputs, bindings: source.allArtifacts, reading: artifacts)
+        guard checked.producer == result.provenance.producer,
+              checked.operationalInputs == result.provenance.inputs,
+              checked.operationalInputBindings.map(\.reference) == checked.operationalInputs,
+              checked.assessment == result.assessment,
+              result.artifactBindings == [checked.request, checked.observations, result.acceptance] else {
+            throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch("Simulation result differs from independently replayed acceptance.")
+        }
+        let design: ArtifactReference
         if let receipt = request.mappedReceipt {
             guard let logicSynthesisLoader else {
                 throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation("Mapped simulation intake requires checked receipt replay.")
@@ -1304,13 +1321,28 @@ extension DefaultReleaseSignoffEvidenceAssembler {
             let checked = try await logicSynthesisLoader.load(receipt, limits: request.limits)
             try await verify(checked.request.inputs + checked.receipt.artifacts.map(\.reference),
                 bindings: source.allArtifacts, reading: artifacts)
+            design = checked.receipt.netlist.reference
+        } else {
+            let roots = request.sources.filter { request.roots.contains($0.logicalName)
+                && $0.artifact.reference.digest.hexadecimalValue.caseInsensitiveCompare(designDigest) == .orderedSame }
+            guard roots.count == 1, let root = roots.first else {
+                throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch("Simulation does not consume the exact release source root.")
+            }
+            design = root.artifact.reference
         }
-        // FIXME(INCOMPLETE_IMPLEMENTATION): Current simulation has no specification acceptance contract.
-        // DefaultReleaseSignoffEvidenceAssembler consumes these observations in production.
-        // Release success requires independent retained assertions; ordinary execution remains complete.
-        return EvaluatedEvidence(evaluation: Evaluation(disposition: .blocked,
-            reason: "Four-state simulation v3 retains observations but no independent assertion or specification acceptance contract."),
-            provenance: result.provenance)
+        guard design.digest.hexadecimalValue.caseInsensitiveCompare(designDigest) == .orderedSame else {
+            throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch("Simulation design differs from the exact release design.")
+        }
+        let evaluation: Evaluation
+        switch checked.assessment.status {
+        case .passed: evaluation = Evaluation(disposition: .passed, reason: nil)
+        case .unassessed: evaluation = Evaluation(disposition: .blocked,
+            reason: "Simulation has no independent specification acceptance contract.")
+        case .failed: evaluation = Evaluation(disposition: .failed,
+            reason: "Simulation specification violations: " + checked.assessment.violations.map { "\($0.assertionID):\($0.reason.rawValue)" }.joined(separator: ", "))
+        }
+        return EvaluatedEvidence(evaluation: evaluation, provenance: result.provenance,
+            checkedDesignOutput: design)
     }
 
     private struct DFTArtifactReader: DFTArtifactReading {

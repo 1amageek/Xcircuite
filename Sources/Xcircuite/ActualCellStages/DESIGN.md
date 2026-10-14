@@ -21,18 +21,19 @@ Resolve exact flow inputs, record candidate consumption, invoke LogicEngineRunti
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Module](../DESIGN.md) | parent | Flow artifact and cancellation contracts | Host composition | Preserve candidate lineage |
-| [Runtime](../../../../LogicEngine/Sources/LogicEngineRuntime/DESIGN.md) | depends on | Request v5/v3, exact receipt loader | Functional computation and checked replay | Decoded result flags grant no proof authority |
+| [Runtime](../../../../LogicEngine/Sources/LogicEngineRuntime/DESIGN.md) | depends on | Synthesis v5, simulation v4, equivalence v3 and exact receipt/acceptance loaders | Functional computation and checked replay | Decoded result flags grant no proof authority |
 
 ## Architecture
 
 ```text
 Flow request -> exact inputs -> candidate consumption -> Runtime -> immutable artifacts -> integrity gate
 Receipt replay -> Runtime checked loader -> source/library/netlist/RUP verification -> flow observation
+Simulation -> exact executed request + specification -> independent replay -> assessed pass/failure/unassessed -> scoped gate
 ```
 
 ## Contracts and Invariants
 
-A successful synthesis stage includes a checked actual-cell receipt and standard structural Verilog. Simulation requires explicit v3 events. Equivalence requires v3 receipt replay and succeeds only after independent checker admission. Replay records the receipt's complete input and proof closure. Result JSON never constructs a checked proof. Legacy structural evidence cannot pass the release functional-equivalence axis. Functional success does not grant production qualification or release approval.
+A successful synthesis stage includes a checked actual-cell receipt and standard structural Verilog. Simulation requires explicit schema4 events and defaults to `requirePassed` specification acceptance. Its root-bound Runtime loader independently replays the exact executed request before a specification gate can pass. Explicit `executionOnly` permits observations without a specification, using only an `.execution` gate and an unassessed diagnostic; a supplied failed specification fails under both policies. Equivalence requires v3 receipt replay and succeeds only after independent checker admission. Replay records the receipt's complete input and proof closure. Result JSON never constructs a checked proof. Legacy structural evidence cannot pass the release functional-equivalence axis. Functional success does not grant production qualification or release approval.
 
 ## Runtime Flows
 
@@ -53,9 +54,39 @@ constant drivers, default
 factory selection and corrupt-proof rejection. Candidate input consumption must
 contain each exact reference once, including a library shared by mapping and STA. The LogicEngine Runtime API and process CLI regressions own lower semantic proof. Changes to request schemas or receipt closure require stage and release-intake revalidation.
 
+`LogicSimulationAcceptanceFlowTests` owns stage acceptance, explicit execution-only
+policy, candidate input identity, failure diagnostics and retained closure checks.
+Its opt-in `LSI_SIMULATION_FLOW_CLI` / `LSI_SIMULATION_FLOW_OUTPUT` test invokes the
+built executable after an actual failed initial run and checks the same run and
+plan for passed, failed, unassessed, stale and tampered specification cases.
+Valid specifications reach an output-availability failure before repair; the stale
+specification is refused before output publication on both invocations.
+These checks do not fabricate qualification or release approval.
+
 Release intake receives a root-bound Runtime receipt loader and caller-owned resource limits. It compares the independently reloaded request and receipt with the result envelope, verifies the full retained source/library/netlist/proof/STA closure, and binds the release design to the exact mapped netlist. ToolQualification and release authorization remain independent gates. Legacy structural sources explicitly produce blocked scope.
 
-Simulation intake consumes the current v3 request and retained observations. Execution completion alone does not establish a specification verdict: the current request has no assertion or independent acceptance contract. This scope remains explicitly blocked for release. No inferred assertion count or synthesized acceptance criterion is used.
+Simulation records the original request and immediate immutable selectors,
+including the receipt and specification, as candidate consumption before execution.
+The candidate wrapper preflights all declared inputs before execution. Independent
+Runtime replay closes all internal operational inputs reached from those selectors;
+the host retains the checked bindings for exact availability and release intake.
+Existing run bindings preserve their original producers. Newly exposed internal
+reads have `consumed-input` logical IDs and no invented simulation producer; their
+original artifact descriptors and selector-bound identities remain unchanged.
+Additional checked availability is considered only for an absent run reference;
+an existing ambiguity, corrupt source or root-access failure is never bypassed.
+Checked consumed local-file-system bindings are localized through the host's
+project path boundary and identity measurement; output-relative reads use the same
+explicit raw-directory root supplied to Runtime. Output binding conversion retains
+its workspace-root requirement; an outside-project input is rejected.
+Runtime retains the rewritten executed request, observations and
+acceptance as immutable output closure. The loader compares the executed request
+after output-directory resolution, checks all retained digests, replays the source
+or mapped receipt, and re-evaluates assertions. The stage additionally compares
+the loaded producer, operational inputs, assessment and observations with the
+returned result envelope. Failed and unassessed results retain their raw artifacts
+and violation diagnostics. Release acceptance remains a separately owned intake
+contract; stage success never constructs qualification or approval.
 
 Database registration injects the existing NativeLogicActualCellDatabaseLoader with the same root-bound checked Runtime and caller-owned limits. Metadata-only registration may omit the loader, in which case actual-cell import fails explicitly. The host neither constructs checked proof values nor reimplements lower proof or STA semantics.
 

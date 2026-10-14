@@ -76,6 +76,9 @@ public struct ReleaseSignoffEvidenceAssemblyFlowStageExecutor: FlowStageExecutor
                 activeAssembler = DefaultReleaseSignoffEvidenceAssembler(
                     logicSynthesisLoader: NativeLogicSynthesisEngine(
                         artifactStore: FileSystemLogicArtifactStore(rootDirectory: projectRoot)
+                    ),
+                    logicSimulationLoader: NativeLogicSimulationEngine(
+                        artifactStore: FileSystemLogicArtifactStore(rootDirectory: projectRoot)
                     )
                 )
             }

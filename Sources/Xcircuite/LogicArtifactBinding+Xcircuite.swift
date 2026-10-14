@@ -66,6 +66,20 @@ extension LogicArtifactBinding {
             throw LogicArtifactFlowBindingError.outputMustBeProjectRelative
         }
         let url = try localFileURL(relativeTo: projectRoot, outputRoot: nil)
+        return try measuredFlowBinding(logicalID: logicalID, producer: producer, url: url, projectRoot: projectRoot)
+    }
+
+    func flowConsumedArtifactBinding(logicalID: String, projectRoot: URL, outputRoot: URL) throws -> FlowArtifactBinding {
+        let url = try localFileURL(relativeTo: projectRoot, outputRoot: outputRoot)
+        return try measuredFlowBinding(logicalID: logicalID, producer: nil, url: url, projectRoot: projectRoot)
+    }
+
+    private func measuredFlowBinding(
+        logicalID: String,
+        producer: ProducerIdentity?,
+        url: URL,
+        projectRoot: URL
+    ) throws -> FlowArtifactBinding {
         let measured = try StageArtifactReferenceBuilder().reference(
             for: url,
             projectRoot: projectRoot,

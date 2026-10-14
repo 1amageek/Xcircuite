@@ -469,8 +469,16 @@ proof paths retain their respective lower-owned meanings and capabilities.
 
 Actual-cell release and database intake delegates checked receipt, startup, proof
 and STA verification to LogicEngineRuntime. Decoded flags never construct proof.
-Runtime simulation v3 has source events and observations but no assertion/spec
-acceptance contract; release intake retains it and blocks that axis explicitly.
+Runtime simulation schema4 separates execution completion from specification
+assessment. Release intake requires a root-bound independent acceptance loader,
+the complete retained request/source-or-receipt/specification/observation closure,
+and an assessed pass for the exact run and release design. Unassessed execution
+blocks; assertion violations fail. Runtime replay never grants process
+qualification or human approval, which retain their existing independent owners.
+Runtime owns the independently replayed operational input closure, including the
+mapped netlist and consumed PDK when present. Host evidence must exactly match
+that closure; it never adds caller-declared transitive inputs to provenance.
+Source simulation without a consumed PDK remains insufficient for release assembly.
 Qualification assessment pins independent policy, metric definitions, criteria
 and reference sources before results are evaluated. Assessment-only sources are
 retained without claiming that domain execution consumed them. Health identity
