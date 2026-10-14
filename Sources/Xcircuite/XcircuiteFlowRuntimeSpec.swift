@@ -2,6 +2,7 @@ import CircuiteFoundation
 import DesignFlowKernel
 import Foundation
 import ToolQualification
+import LogicDesignDatabaseRuntimeAdapter
 
 public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
     public static let currentSchemaVersion = 8
@@ -58,7 +59,8 @@ public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
 
         let workspaceStore = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
         let executors = try executors.map {
-            try $0.makeExecutor(projectRoot: projectRoot, toolchainProfile: toolchainProfile, workspaceSession: workspaceSession)
+            try $0.makeExecutor(projectRoot: projectRoot, toolchainProfile: toolchainProfile,
+                workspaceSession: workspaceSession, workspaceStore: workspaceStore)
         }
         let operationRegistry = try makeOperationRegistry(
             mutationInputReader: workspaceStore
@@ -77,6 +79,7 @@ public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
 
     public func makeOperationRegistry(
         mutationInputReader: any XcircuiteMutationInputReading,
+        actualCellLoader: (any LogicActualCellDatabaseLoading)? = nil,
         behavioralEvidence: [XcircuiteVerifiedOperationBehavioralEvidence] = [],
         productionQualifications: [XcircuiteVerifiedOperationProductionQualification] = [],
         blockers: [XcircuiteOperationBlocker] = []
@@ -84,8 +87,13 @@ public struct XcircuiteFlowRuntimeSpec: Sendable, Hashable, Codable {
         let stageRegistrations = executors.map {
             XcircuiteFlowStageRegistration(spec: $0)
         }
+        let loader: (any LogicActualCellDatabaseLoading)?
+        if let actualCellLoader { loader = actualCellLoader }
+        else if let store = mutationInputReader as? XcircuiteWorkspaceStore {
+            loader = try XcircuiteActualCellDatabaseLoaderFactory.make(projectRoot: store.projectRoot)
+        } else { loader = nil }
         let mutationRegistrations = try XcircuiteCanonicalMutationRegistrations.make(
-            contributions: XcircuiteCanonicalDesignDatabaseContributions.make(),
+            contributions: XcircuiteCanonicalDesignDatabaseContributions.make(actualCellLoader: loader),
             inputReader: mutationInputReader
         )
         let stageThenImportRegistrations = try XcircuiteStageImportRegistrations.make(

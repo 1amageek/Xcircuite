@@ -2,12 +2,27 @@ import CircuiteFoundation
 import DesignFlowKernel
 import Foundation
 
-struct XcircuiteCandidateAttestingFlowStageExecutor: FlowStageExecutor {
+struct XcircuiteCandidateAttestingFlowStageExecutor: FlowStageExecutor, FlowStageApprovalValidating {
     let wrapped: any FlowStageExecutor
     let producer: ProducerIdentity
 
     var stageID: String { wrapped.stageID }
     var toolID: String { wrapped.toolID }
+
+    func validateApproval(
+        _ approval: FlowApprovalRecord,
+        reviewedResult: FlowStageResult,
+        context: FlowExecutionContext
+    ) async throws -> [FlowDiagnostic] {
+        guard let validator = wrapped as? any FlowStageApprovalValidating else {
+            return []
+        }
+        return try await validator.validateApproval(
+            approval,
+            reviewedResult: reviewedResult,
+            context: context
+        )
+    }
 
     func execute(
         stage: FlowStageDefinition,

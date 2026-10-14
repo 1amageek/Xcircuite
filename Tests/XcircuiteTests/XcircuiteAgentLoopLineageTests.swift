@@ -1546,6 +1546,14 @@ private struct AgentLoopLineageFixture {
             data: Data(#"{"status":"release-ready"}"#.utf8),
             kind: .release
         )
+        let releaseReviewedArtifact = try artifacts.store(
+            logicalID: "release-reviewed-stage-result",
+            value: FlowStageResult(
+                stageID: "release-signoff-review",
+                status: .succeeded,
+                artifacts: [signoffArtifact]
+            )
+        )
         let releaseApprovalRecord = FlowApprovalRecord(
             runID: runID,
             stageID: "release-signoff-review",
@@ -1555,7 +1563,7 @@ private struct AgentLoopLineageFixture {
             createdAt: Date(timeIntervalSince1970: 1_200),
             evidence: FlowApprovalEvidenceBinding(
                 plan: commitExecutionArtifact,
-                stageResult: signoffArtifact,
+                stageResult: releaseReviewedArtifact,
                 designDiff: revisionDiffArtifact
             )
         )
@@ -1591,6 +1599,7 @@ private struct AgentLoopLineageFixture {
             approvalArtifact.reference,
             releaseApprovalArtifact.reference,
             signoffArtifact.reference,
+            releaseReviewedArtifact.reference,
             qualificationRecordArtifact.reference,
         ] + stageResultArtifacts.map(\.reference)
             + rawEvidenceArtifacts.map(\.reference)
@@ -1598,6 +1607,7 @@ private struct AgentLoopLineageFixture {
             + qualificationEvidenceArtifacts.map(\.reference)
             + importStageReferences
         let releaseBundle = ReleaseExactBundle(
+            rootRevision: candidateRevision,
             databaseRevisions: [
                 ReleaseDatabaseRevisionBinding(
                     databaseRole: "design",

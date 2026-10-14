@@ -26,6 +26,7 @@ import PhysicalDesignCore
 import PhysicalDesignDatabaseRuntimeAdapter
 import PhysicalDesignDatabaseSchema
 import ReleaseCore
+import Testing
 import StandardCellLibraryDesignDatabaseSchema
 import TimingCore
 import TimingDesignDatabaseRuntimeAdapter
@@ -1371,6 +1372,35 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
         let designDiffArtifact = try requiredRevisionDiffArtifact(
             executionArtifacts
         )
+        let reviewedStageData = try JSONEncoder().encode(FlowStageResult(
+            stageID: "release-signoff-review",
+            status: .succeeded,
+            artifacts: [signoffArtifact]
+        ))
+        let reviewedDescriptor = ArtifactDescriptor(role: .output, kind: .report, format: .json)
+        let reviewedReference = try ArtifactReference(
+            digest: SHA256ContentDigester().digest(data: reviewedStageData),
+            byteCount: UInt64(reviewedStageData.count), descriptor: reviewedDescriptor)
+        let reviewedLogicalID = "release-reviewed-stage-result"
+        let reviewedLedger = try await store.appendActionArtifact(
+            content: reviewedStageData,
+            logicalID: reviewedLogicalID,
+            relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", runID,
+                "release", "reviewed-stage-result.json"]),
+            descriptor: reviewedDescriptor,
+            producer: signoffArtifact.producer,
+            action: FlowRunActionRecord(
+                actionID: "release-reviewed-stage-" + reviewedReference.digest.hexadecimalValue,
+                runID: runID, stageID: "release-signoff-review",
+                actor: .init(kind: .system, identifier: "release-signoff"),
+                actionKind: "release.retainReviewedStageResult", status: .succeeded,
+                inputs: [signoffArtifact.reference], outputs: [reviewedReference],
+                createdAt: decidedAt.addingTimeInterval(45)
+            )
+        )
+        let reviewedStageArtifact = try #require(reviewedLedger.artifacts.first {
+            $0.logicalID == reviewedLogicalID && $0.reference == reviewedReference
+        })
         let releaseApproval = FlowApprovalRecord(
             runID: runID,
             stageID: "release-signoff-review",
@@ -1380,14 +1410,14 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
             createdAt: decidedAt.addingTimeInterval(60),
             evidence: FlowApprovalEvidenceBinding(
                 plan: executionArtifacts.commitExecution,
-                stageResult: signoffArtifact,
+                stageResult: reviewedStageArtifact,
                 designDiff: designDiffArtifact
             )
         )
         let releaseApprovalArtifact = try await Sky130AcceptanceApprovalSupport.persist(
             releaseApproval,
             commitExecutionArtifact: executionArtifacts.commitExecution,
-            reviewedStageArtifact: signoffArtifact,
+            reviewedStageArtifact: reviewedStageArtifact,
             designDiffArtifact: designDiffArtifact,
             using: store
         )
@@ -1419,6 +1449,8 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
         additionalArtifacts.append(contentsOf: executionArtifacts.importStageArtifacts)
         let bundle = try DefaultReleaseExactBundleBuilder().build(
             ReleaseExactBundleBuildRequest(
+                rootRevision: commitReceipt.candidateRevision,
+                reviewedStageResultData: reviewedStageData,
                 databaseRevisions: [ReleaseDatabaseRevisionBinding(
                     databaseRole: "design",
                     revision: commitReceipt.candidateRevision

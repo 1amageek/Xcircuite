@@ -79,7 +79,9 @@ public struct DFTFlowStageExecutor: FlowStageExecutor {
                     infrastructure: context.infrastructure
                 )
                 engine = DefaultDFTEngine(
-                    artifactStore: try FileSystemDFTArtifactStore(rootURL: context.xcircuiteProjectRoot()),
+                    artifactStore: try FileSystemDFTArtifactStore(
+                        rootURL: context.xcircuiteProjectRoot(),
+                        rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID),
                     designLoader: FileSystemDFTDesignLoader(artifactReader: artifactReader),
                     cellLibraryLoader: FileSystemDFTCellLibraryLoader(artifactReader: artifactReader),
                     timingLibraryLoader: FileSystemDFTTimingLibraryLoader(artifactReader: artifactReader),

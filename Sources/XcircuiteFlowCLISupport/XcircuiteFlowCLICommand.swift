@@ -14,10 +14,25 @@ public enum XcircuiteFlowCLICommand {
                 context: composition.context
             )
         } catch {
-            let primary = error
+            var primary: any Error = error
+            if let pending = primary as? XcircuitePendingProcessCleanupError {
+                for failure in pending.failures {
+                    if let handle = failure.cleanupHandle {
+                        do { try await handle.close(timeoutSeconds: 2) }
+                        catch {
+                            primary = XcircuitePendingProcessCleanupError(failures: pending.failures,
+                                secondaryIssues: pending.secondaryIssues + [String(describing: error)])
+                        }
+                    }
+                }
+            }
             do {
                 try await composition.close()
             } catch {
+                if let pending = primary as? XcircuitePendingProcessCleanupError {
+                    throw XcircuitePendingProcessCleanupError(failures: pending.failures,
+                        secondaryIssues: pending.secondaryIssues + [String(describing: error)])
+                }
                 throw XcircuiteFlowCLIError.databaseHostCleanupFailed(
                     primary: String(describing: primary),
                     cleanup: String(describing: error)

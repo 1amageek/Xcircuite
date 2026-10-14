@@ -315,3 +315,61 @@ The existing SPICE_RESOURCE_FAILED wrapper is retained. No message parsing,
 quota increase or numerical dispatch is used to classify an admission failure.
 ProfileFailureTests verifies every typed boundary and actual persisted refusal
 artifacts, blocked gates and absence of completed numerical artifacts.
+
+### Explicit diode and temperature execution policy
+
+ProfileSPICESettings retains the exact diode input profile, preparation byte/work
+ceilings, permitted analysis-capability bits, ambient/nominal fallback temperatures
+and optional caller overrides. Fresh preparation and same-run replay use these
+values unchanged. The selected numerical analysis determines its required diode
+capabilities; insufficient caller capabilities refuse before numerical dispatch.
+Source-resolved temperature values supply both model resolution and native
+preparation. The Host selects genericDiodeV1 as its named default to preserve the previously
+executable breakdown, depletion-charge and diffusion-charge source scope. No profile selection confers qualification.
+
+| Boundary | Owner | Evidence |
+|---|---|---|
+| Typed settings | Host | JSON round trip retains caller policy and bounds |
+| Resolution | CoreSpice lowering | Resolved typed diode and temperature environment |
+| Native preparation | CoreSpice | Exact receipt and required-analysis admission |
+| Cancellation | Host stage | Watchdog cancels the token passed to active native work and joins its task |
+| Replay | Host | Fresh same-settings preparation recomputes the retained configuration identity |
+
+The copyable transport owner retains the same Mutex-protected single-use native
+owner on Native Host. There are no WASM or Embedded branches in this host-only
+component. Cancellation token state remains owned by CoreSpice's public token;
+Host executes neither callbacks nor numerical work inside its owner lock.
+
+### Schema-1 settings compatibility
+
+The prior pinned CoreSpice revision f2bd5861610cfc10aae2395d287b0c6a5789c6ed
+lowered diodes through the generic descriptor without a typed diode profile.
+Existing schema-1 OP/DC/transient settings, including non-diode requests, remain
+decodable. Only a wholly absent new diode/nominal-temperature field group selects
+the named legacyStandard policy; every original caller field, including ambient
+fallback temperature, retains its decoded value. If any new policy key is present,
+the six required policy fields must decode, and present optional override keys
+must contain a Double. Null, malformed and partial policy groups refuse. Encoding
+retains every required policy field and each supplied override.
+
+The named legacy policy selects genericDiodeV1 and nominal fallback 27 Celsius;
+it does not assert that the prior untyped implementation selected that named
+profile. Its supported feature scope follows the actual prior descriptor path.
+The stricter lower-owned schema and explicit preparation refusal still apply.
+This input decoding compatibility does not grant retained output reuse: replay
+recomputes current configuration/input identities and refuses obsolete evidence.
+
+### Global condition provenance and typed resolution failures
+
+The frontend root sequence retains binding, program and global temperature
+condition visits in its original order. A condition visit stores ambient/nominal
+and its actual optional program ID; it has no invocation or lexical scope.
+Binding/program visits retain their existing numeric IDs and invocation values.
+Their decoder continues to require those IDs, while only condition visits permit
+an absent program ID. No absent coordinate is represented by a zero identifier.
+
+Condition-cycle, invalid-temperature, environment-unavailable, reserved-parameter
+and unsupported-scalar-variable failures retain separate stable resolution cause
+codes. Condition failures retain ambient/nominal context, symbol failures retain
+the exact symbol ID, and invalid temperature retains the nested typed temperature
+cause. Existing failure codes and meanings remain unchanged.

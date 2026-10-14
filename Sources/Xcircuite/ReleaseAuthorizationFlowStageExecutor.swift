@@ -11,19 +11,28 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
     public let stageID: String
     public let toolID: String
     private let requestInput: XcircuiteFlowInputReference
-    private let authorizerFactory: AuthorizerFactory
+    private let authorizerFactory: AuthorizerFactory?
+    private let workspaceSession: XcircuiteWorkspaceSession?
+    private let rootCommitInput: XcircuiteFlowInputReference?
+    private let maximumObservationAgeSeconds: Double?
     private let support: ReleaseStageExecutionSupport
 
     public init(
         stageID: String = "release.authorization",
         toolID: String = "native-release-authorization",
         requestInput: XcircuiteFlowInputReference,
-        authorizerFactory: @escaping AuthorizerFactory = Self.makeDefaultAuthorizer
+        authorizerFactory: AuthorizerFactory? = nil,
+        workspaceSession: XcircuiteWorkspaceSession? = nil,
+        rootCommitInput: XcircuiteFlowInputReference? = nil,
+        maximumObservationAgeSeconds: Double? = nil
     ) {
         self.stageID = stageID
         self.toolID = toolID
         self.requestInput = requestInput
         self.authorizerFactory = authorizerFactory
+        self.workspaceSession = workspaceSession
+        self.rootCommitInput = rootCommitInput
+        self.maximumObservationAgeSeconds = maximumObservationAgeSeconds
         self.support = ReleaseStageExecutionSupport()
     }
 
@@ -57,6 +66,7 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
                 )
             }
             let request = ReleaseAuthorizationRequest(
+                rootRevision: decodedRequest.rootRevision,
                 runID: decodedRequest.runID,
                 stageID: decodedRequest.stageID,
                 signoffBundle: decodedRequest.signoffBundle,
@@ -93,9 +103,52 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
                 )
             }
 
-            let engineResult = try await authorizerFactory(
-                projectRoot
-            ).execute(request)
+            let engineResult: ReleaseAuthorizationResult
+            if let authorizerFactory {
+                engineResult = try await authorizerFactory(projectRoot).execute(request)
+            } else {
+                guard let workspaceSession, let maximumObservationAgeSeconds else {
+                    throw XcircuiteRuntimeError.invalidConfiguration(
+                        "Release authorization requires an authenticated workspace session and explicit observation-age policy.")
+                }
+                let store = try context.infrastructure as? XcircuiteWorkspaceStore
+                    ?? XcircuiteWorkspaceStore(projectRoot: projectRoot)
+                let ledger = try await store.loadAttestedRunLedger(runID: request.runID)
+                let rootCommit: FlowArtifactBinding
+                if let rootCommitInput {
+                    rootCommit = try await rootCommitInput.resolveArtifactReference(projectRoot: projectRoot,
+                        runDirectory: context.xcircuiteRunDirectory(), infrastructure: context.infrastructure,
+                        artifactID: "candidate-commit-execution", kind: .report, format: .json)
+                } else {
+                    let candidates = ledger.artifacts.filter { $0.logicalID == "candidate-commit-execution" }
+                    let approved = candidates.filter { $0.reference == request.approval.evidence.plan.reference }
+                    let selected = approved.count == 1 ? approved : candidates
+                    guard selected.count == 1, let bound = selected.first else {
+                        throw XcircuiteRuntimeError.invalidConfiguration("Release requires one exact run-owned root commit.")
+                    }
+                    rootCommit = bound
+                }
+                let reader = try await XcircuiteReleaseExactFactsReader.open(runID: request.runID,
+                    rootCommit: rootCommit, workspaceStore: store, workspaceSession: workspaceSession,
+                    budget: XcircuiteDependencyResolutionBudget())
+                do {
+                    engineResult = try await Self.makeDefaultAuthorizer(projectRoot: projectRoot,
+                        exactFactsReader: reader,
+                        observationPolicy: ReleaseExactObservationPolicy(
+                            maximumObservationAgeSeconds: maximumObservationAgeSeconds)).execute(request)
+                } catch {
+                    let cleanup = await reader.close()
+                    if case .cleanupFailed(let failures) = cleanup {
+                        throw XcircuiteRuntimeError.invalidConfiguration(
+                            "Release failed: \(error); cleanup failed: \(failures.map(\.diagnosticDescription).joined(separator: ", "))")
+                    }
+                    throw error
+                }
+                if case .cleanupFailed(let failures) = await reader.close() {
+                    throw XcircuiteRuntimeError.invalidConfiguration(
+                        "Release cleanup failed before result persistence: \(failures.map(\.diagnosticDescription).joined(separator: ", "))")
+                }
+            }
             if let contractFailure = Self.authorizationContractFailure(
                 engineResult,
                 request: request
@@ -145,6 +198,12 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
         } catch {
+            if authorizerFactory == nil, let workspaceSession,
+               case .cleanupFailed(let failures) = await workspaceSession.shutdown() {
+                return support.failureResult(stageID: stage.stageID,
+                    code: "RELEASE_AUTHORIZATION_CLEANUP_FAILED",
+                    message: "Release failed: \(error); cleanup failed: \(failures.map(\.diagnosticDescription).joined(separator: ", "))")
+            }
             return support.failureResult(
                 stageID: stage.stageID,
                 code: "RELEASE_AUTHORIZATION_EXECUTION_ERROR",
@@ -153,7 +212,9 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
         }
     }
 
-    public static func makeDefaultAuthorizer(projectRoot: URL) throws -> any ReleaseAuthorizing {
+    public static func makeDefaultAuthorizer(projectRoot: URL,
+        exactFactsReader: any ReleaseExactFactsReading,
+        observationPolicy: ReleaseExactObservationPolicy) throws -> any ReleaseAuthorizing {
         let store = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
         let qualificationEngine = DefaultToolQualificationEngine(
             artifactReader: store,
@@ -165,6 +226,8 @@ public struct ReleaseAuthorizationFlowStageExecutor: FlowStageExecutor {
         )
         return DefaultReleaseAuthorizer(
             qualificationEngine: qualificationEngine,
+            exactFactsReader: exactFactsReader,
+            observationPolicy: observationPolicy,
             artifactReader: store,
             approvalAuthenticator: AttestedReleaseApprovalAuthenticator(
                 ledgerReader: store,

@@ -47,6 +47,16 @@ Runtime spec / typed caller -> explicit libraries [{input, cornerIDs}]
 - Native design IR and verified input identity remain unchanged through binding.
   Retained native results preserve process/corner selection and exact library
   identities, and human review/resume uses those same verified artifacts.
+- `maximumInputBytes` is an optional, positive per-input native transform ceiling.
+  Absence preserves the existing Native STA default of 1 MiB. A present null,
+  malformed value or zero is rejected; a supplied ceiling is never raised from
+  an observed input. The immutable runtime specification and plan bind the
+  selected ceiling before execution, so resume cannot change it.
+- An explicit ceiling uses TimingEngine's public `STAExecutionResources` and
+  native `prepare` / prepared `execute` contracts. Each exact input binding is
+  admitted against that ceiling before dispatch. An injected engine without
+  this resource contract is explicitly refused. Other native limits, Liberty
+  accounting and cancellation semantics remain domain-owned and unchanged.
 
 ## Runtime Flows
 
@@ -65,12 +75,18 @@ Mapping failures use `TimingSTAInputError` and structured blocked flow diagnosti
 Resolution/persistence failures retain existing explicit failure handling.
 Cancellation is propagated through the existing flow cancellation contract.
 Validation is bounded by supplied libraries and declared corner IDs.
+An input exceeding an explicit byte ceiling or a native preparation refusal
+produces a blocked stage with its cause; it cannot publish a successful result.
+This ceiling does not claim strict accounting of every native transform.
 
 ## Verification and Change Impact
 
 [TimingSTAFlowStageExecutorTests](../../../Tests/XcircuiteTests/TimingSTAFlowStageExecutorTests.swift)
 owns schema round-trip and mapping rejection. [TimingHeadlessFlowTests](../../../Tests/XcircuiteTests/TimingHeadlessFlowTests.swift)
 owns actual native two-corner results, retained identities and approval/resume.
+Those owners also verify absent/valid/invalid byte-ceiling decoding and actual
+small-ceiling refusal. The physical candidate fixture supplies a separately
+owned bounded ceiling for its measured complete SPEF and verifies native STA.
 Runtime-spec input/coverage tests and the retained native runtime fixture verify
 composition. A library-input schema change affects those callers, the runtime
 validator and exact TimingEngine dependency pin; other engines remain separate.

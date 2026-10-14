@@ -133,12 +133,31 @@ struct ReleaseTimingScopeFixture {
             reduction = try #require(result.payload.parasiticReduction)
             var payload = result.payload
             if retainedReduction == .omitted { payload.parasiticReduction = nil }
-            retainedResultData = try JSONEncoder().encode(SignalIntegrityExecutionResult(
-                runID: result.runID, status: failedResult ? .failed : result.status, payload: payload,
-                inputBindings: result.inputBindings, artifactBindings: raw,
-                diagnostics: result.diagnostics, provenance: provenance))
-            #expect(try JSONDecoder().decode(SignalIntegrityExecutionResult.self, from: retainedResultData).status
-                == (failedResult ? .failed : .completed))
+            if retainedReduction == .omitted && !failedResult {
+                try expectMissingSIReductionRefusal {
+                    _ = try SignalIntegrityExecutionResult(runID: result.runID, status: result.status,
+                        payload: payload, inputBindings: result.inputBindings, artifactBindings: raw,
+                        diagnostics: result.diagnostics, provenance: provenance)
+                }
+                let legal = try SignalIntegrityExecutionResult(runID: result.runID, status: result.status,
+                    payload: result.payload, inputBindings: result.inputBindings, artifactBindings: raw,
+                    diagnostics: result.diagnostics, provenance: provenance)
+                var wire = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(legal)) as? [String: Any])
+                var wirePayload = try #require(wire["payload"] as? [String: Any])
+                wirePayload.removeValue(forKey: "parasiticReduction")
+                wire["payload"] = wirePayload
+                retainedResultData = try JSONSerialization.data(withJSONObject: wire, options: [.sortedKeys])
+                try expectMissingSIReductionRefusal {
+                    _ = try JSONDecoder().decode(SignalIntegrityExecutionResult.self, from: retainedResultData)
+                }
+            } else {
+                retainedResultData = try JSONEncoder().encode(SignalIntegrityExecutionResult(
+                    runID: result.runID, status: failedResult ? .failed : result.status, payload: payload,
+                    inputBindings: result.inputBindings, artifactBindings: raw,
+                    diagnostics: result.diagnostics, provenance: provenance))
+                #expect(try JSONDecoder().decode(SignalIntegrityExecutionResult.self, from: retainedResultData).status
+                    == (failedResult ? .failed : .completed))
+            }
         }
         let executionInputs = try inputs.enumerated().map {
             try $0.element.flowArtifactBinding(logicalID: "execution-input-\($0.offset)", producer: nil)
@@ -190,6 +209,23 @@ struct ReleaseTimingScopeFixture {
     func remove() {
         do { try FileManager.default.removeItem(at: root) }
         catch { Issue.record("Scope fixture cleanup failed: \(error)") }
+    }
+
+    static let missingSIReductionReason = "Completed signal-integrity result lacks exact settings/process/coverage observations"
+
+    static func isMissingSIReductionRefusal(_ error: any Error) -> Bool {
+        guard let timing = error as? TimingError,
+              case .invariantViolation(let reason) = timing else { return false }
+        return reason == missingSIReductionReason
+    }
+
+    private static func expectMissingSIReductionRefusal(_ operation: () throws -> Void) throws {
+        do {
+            try operation()
+            Issue.record("Malformed completed SI without reduction was accepted.")
+        } catch {
+            #expect(isMissingSIReductionRefusal(error))
+        }
     }
 
     private static func retainedProvenance(
@@ -251,7 +287,7 @@ struct ReleaseTimingScopeFixture {
         let oracle = try write(Data("independent oracle fixture image".utf8), name: "oracle-image", root: root, format: .unknown)
         let oracleOutput = try write(Data("independent oracle fixture output".utf8), name: "oracle-output",
             role: .output, root: root, producer: issuer, format: .unknown)
-        let scope = ToolQualificationScope(implementationID: provenance.producer.identifier,
+        var scope = ToolQualificationScope(implementationID: provenance.producer.identifier,
             toolVersion: provenance.producer.version, binaryDigest: tool.digest.hexadecimalValue,
             algorithmVersion: "2.0.0", processProfileID: "scope-process",
             processProfileDigest: process.digest.hexadecimalValue, deckDigest: deck.digest.hexadecimalValue,
@@ -263,48 +299,71 @@ struct ReleaseTimingScopeFixture {
         let coverage = ToolQualificationCoverage(operatingCornerIDs: ["typical"])
         let inputReferences = inputs.map(\.reference)
         let outputReferences = rawEvidence.map(\.reference)
+        // Independent fixed unit-fixture policy precedes the original result observations.
+        let domain = try write(Data("fixture timing completion metric".utf8), name: "metric-domain", root: root)
+        let requirement = try write(Data("fixture completion scalar must equal one".utf8), name: "metric-requirement", root: root)
+        let definition = try write(ToolQualificationMetricDefinition(metricID: "complete", unitID: "fixture-scalar",
+            extractionID: "fixture-timing-completion", domainArtifact: domain.reference).canonicalData(),
+            name: "metric-definition", root: root)
+        let criterion = try write(ToolQualificationMetricCriterion(purpose: .implementationCorrelation,
+            metricDefinitionArtifact: definition.reference, requirementArtifact: requirement.reference,
+            referenceValue: 1, comparisonRule: .absolute(maximumError: 0)).canonicalData(), name: "criterion", root: root)
+        let agreement = try write(ToolQualificationMetricCriterion(purpose: .implementationCorrelation,
+            metricDefinitionArtifact: definition.reference, requirementArtifact: requirement.reference,
+            referenceValue: nil, comparisonRule: .absolute(maximumError: 0)).canonicalData(), name: "agreement", root: root)
+        let policy = try write(ToolQualificationAssessmentPolicy(policyID: "retained-scope-fixture-policy", requirements: [
+            .init(caseID: "retained-binding", metricID: "complete", inputArtifacts: inputReferences, phaseIDs: ["timing"],
+                metricDefinitionArtifact: definition.reference, applicability: .primaryAndOracle,
+                primaryCriterionArtifact: criterion.reference, oracleCriterionArtifact: criterion.reference,
+                agreementCriterionArtifact: agreement.reference)
+        ]).canonicalData(), name: "assessment-policy", root: root)
+        scope.assessmentPolicyArtifact = policy.reference
+        let assessmentBindings = [domain, requirement, definition, criterion, agreement, policy]
+        let assessmentInputs = inputReferences + assessmentBindings.map(\.reference)
         let primaryOriginal = try write(ToolQualificationCaseExecution(caseID: "retained-binding",
             executionID: "scope-primary", producer: provenance.producer, executableArtifact: tool.reference,
             inputArtifacts: inputReferences, phaseIDs: ["timing"], metricPhaseIDs: ["complete": ["timing"]],
+            metricDefinitionArtifacts: ["complete": definition.reference],
             modelReceiptArtifacts: [], observedMetrics: ["complete": 1]).canonicalData(),
             name: "primary-original", role: .output, root: root, producer: provenance.producer)
         let oracleProducer = try ProducerIdentity(kind: .engine, identifier: "scope-oracle", version: "1")
         let oracleOriginal = try write(ToolQualificationCaseExecution(caseID: "retained-binding",
             executionID: "scope-oracle", producer: oracleProducer, executableArtifact: oracle.reference,
             inputArtifacts: inputReferences, phaseIDs: ["timing"], metricPhaseIDs: ["complete": ["timing"]],
+            metricDefinitionArtifacts: ["complete": definition.reference],
             modelReceiptArtifacts: [], observedMetrics: ["complete": 1]).canonicalData(),
             name: "oracle-original", role: .output, root: root, producer: oracleProducer)
         let outcome = ToolQualificationCaseOutcome(caseID: "retained-binding",
             originalExecutionArtifact: primaryOriginal.reference, coverageTags: ["host-binding"],
-            comparisons: [.init(metricID: "complete", observed: 1, expected: 1)])
+            comparisons: [.init(metricID: "complete", observed: 1, expected: 1, criterionArtifact: criterion.reference)])
         let oracleOutcome = ToolQualificationCaseOutcome(caseID: outcome.caseID,
             originalExecutionArtifact: oracleOriginal.reference,
             coverageTags: outcome.coverageTags, comparisons: outcome.comparisons)
         let corpus = ToolCorpusQualificationResult(resultID: "scope-corpus", qualificationID: qualificationID,
-            toolID: scope.implementationID, scope: scope, issuer: issuer, inputArtifacts: inputReferences,
+            toolID: scope.implementationID, scope: scope, issuer: issuer, inputArtifacts: assessmentInputs,
             outputArtifacts: outputReferences + [primaryOriginal.reference], coverage: coverage, cases: [outcome], checkedAt: at)
         let comparison = ToolOracleCaseComparison(caseID: outcome.caseID, primary: outcome, oracle: oracleOutcome,
-            agreementComparisons: [.init(metricID: "complete", primaryObserved: 1, oracleObserved: 1)])
+            agreementComparisons: [.init(metricID: "complete", primaryObserved: 1, oracleObserved: 1, criterionArtifact: agreement.reference)])
         let oracleResult = ToolOracleQualificationResult(resultID: "scope-oracle", qualificationID: qualificationID,
             primaryToolID: scope.implementationID, oracleToolID: "scope-oracle", scope: scope, issuer: issuer,
-            inputArtifacts: inputReferences, primaryOutputArtifacts: outputReferences + [primaryOriginal.reference],
+            inputArtifacts: assessmentInputs, primaryOutputArtifacts: outputReferences + [primaryOriginal.reference],
             oracleOutputArtifacts: [oracleOutput.reference, oracleOriginal.reference], coverage: coverage, cases: [comparison], checkedAt: at)
         let health = ToolHealthQualificationResult(resultID: "scope-health", qualificationID: qualificationID,
-            toolID: scope.implementationID, scope: scope, issuer: issuer, inputArtifacts: inputReferences,
+            toolID: scope.implementationID, scope: scope, issuer: issuer, inputArtifacts: assessmentInputs,
             outputArtifacts: outputReferences, checkedAt: at)
         let corpusData = try corpus.canonicalData()
         #expect(try ToolCorpusQualificationResult.decodeCanonical(from: corpusData).checkedAt == at)
         let corpusBinding = try write(corpusData, name: "corpus", role: .output, root: root, producer: issuer)
         let oracleBinding = try write(oracleResult.canonicalData(), name: "oracle", role: .output, root: root, producer: issuer)
         let healthBinding = try write(health.canonicalData(), name: "health", role: .output, root: root, producer: issuer)
-        let bindings = [tool, process, deck, oracle, oracleOutput, primaryOriginal, oracleOriginal, corpusBinding, oracleBinding, healthBinding]
+        let bindings = assessmentBindings + [tool, process, deck, oracle, oracleOutput, primaryOriginal, oracleOriginal, corpusBinding, oracleBinding, healthBinding]
         let retained = RetainedReader(store: store, bindings: inputs + rawEvidence + bindings)
         let build = ToolProcessQualificationEvidenceBuildRequest(qualificationID: qualificationID,
             toolID: scope.implementationID, scope: scope,
             identityArtifacts: .init(toolExecutable: tool.reference, processProfile: process.reference,
                 pdk: pdk.reference, ruleDeck: deck.reference, oracleExecutable: oracle.reference),
             corpusResultArtifacts: [corpusBinding.reference], oracleResultArtifacts: [oracleBinding.reference],
-            healthResultArtifacts: [healthBinding.reference], inputArtifacts: inputReferences,
+            healthResultArtifacts: [healthBinding.reference], inputArtifacts: assessmentInputs,
             outputArtifacts: outputReferences + [oracleOutput.reference, primaryOriginal.reference, oracleOriginal.reference], requiredOperatingCornerIDs: ["typical"],
             qualifiedAt: at, expiresAt: evaluatedAt.addingTimeInterval(60))
         let evidence = try await ToolProcessQualificationEvidenceBuilder().build(build, reading: retained, at: evaluatedAt)

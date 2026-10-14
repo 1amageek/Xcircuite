@@ -8,13 +8,17 @@ import SignoffToolSupport
 
 public struct XcircuitePlatformCapabilityTestRunner: Sendable {
     private let processRunner: any TimedProcessRunning
+    private let cleanupTimeoutSeconds: Double
 
-    public init() {
-        self.processRunner = TimedProcessRunner(timeoutSeconds: 120)
+    public init(maximumOutputByteCount: UInt64 = 64 * 1_024 * 1_024, cleanupTimeoutSeconds: Double = 2) {
+        self.processRunner = TimedProcessRunner(timeoutSeconds: 120,
+            maximumOutputByteCount: maximumOutputByteCount, cleanupTimeoutSeconds: cleanupTimeoutSeconds)
+        self.cleanupTimeoutSeconds = cleanupTimeoutSeconds
     }
 
-    init(processRunner: any TimedProcessRunning) {
+    init(processRunner: any TimedProcessRunning, cleanupTimeoutSeconds: Double = 2) {
         self.processRunner = processRunner
+        self.cleanupTimeoutSeconds = cleanupTimeoutSeconds
     }
 
     public func run(
@@ -81,7 +85,7 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         process.arguments = Array(executedDeclaration.command.dropFirst())
         process.currentDirectoryURL = packageDirectory
-        let result = await runProcess(process)
+        let result = try await runProcess(process)
         let completedAt = Date()
         guard try measuredXcodebuildDigest(at: xcodebuildURL) == xcodebuildDigest else {
             throw XcircuitePlatformCapabilityTestRunnerError
@@ -116,9 +120,10 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
         }
 
         let producer = try XcircuiteRuntimeProducerIdentity.current()
-        let transcriptData = Data(
-            ("STDOUT\n" + result.standardOutput + "\nSTDERR\n" + result.standardError).utf8
-        )
+        var transcriptData = Data("STDOUT\n".utf8)
+        transcriptData.append(result.standardOutputData)
+        transcriptData.append(Data("\nSTDERR\n".utf8))
+        transcriptData.append(result.standardErrorData)
         let transcriptPath = "\(relativeDirectory)/xcodebuild.log"
         let transcriptURL = canonicalRoot.appending(path: transcriptPath)
         do {
@@ -257,7 +262,7 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
         let process = Process()
         process.executableURL = executableURL
         process.arguments = ["-version"]
-        let outcome = await runProcess(process)
+        let outcome = try await runProcess(process)
         let lines = (outcome.standardOutput + "\n" + outcome.standardError)
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -304,57 +309,37 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
         )
     }
 
-    private func runProcess(_ process: Process) async -> TestProcessOutcome {
+    private func runProcess(_ process: Process) async throws -> TestProcessOutcome {
         do {
-            let result = try await processRunner.run(
-                process: process,
-                cancellationCheck: nil
-            )
-            return TestProcessOutcome(
-                exitCode: result.exitCode,
-                standardOutput: result.standardOutput,
-                standardError: result.standardError
-            )
+            let result = try await processRunner.run(process: process, control: nil)
+            return TestProcessOutcome(exitCode: result.exitCode,
+                standardOutputData: result.standardOutputData, standardErrorData: result.standardErrorData)
         } catch let error as TimedProcessError {
+            try await FlowExecutionCancellationProbe.closeCleanup(after: error, timeoutSeconds: cleanupTimeoutSeconds)
             switch error {
             case .invalidConfiguration(let message), .launchFailed(_, let message):
-                return TestProcessOutcome(
-                    exitCode: 127,
-                    standardOutput: "",
-                    standardError: message
-                )
-            case .cancellationCheckFailed(_, let message, let output, let errorOutput):
-                return TestProcessOutcome(
-                    exitCode: 125,
-                    standardOutput: output,
-                    standardError: errorOutput + "\n" + message
-                )
-            case .cancelled(_, let output, let errorOutput):
-                return TestProcessOutcome(
-                    exitCode: 130,
-                    standardOutput: output,
-                    standardError: errorOutput
-                )
-            case .timedOut(_, _, let output, let errorOutput):
-                return TestProcessOutcome(
-                    exitCode: 124,
-                    standardOutput: output,
-                    standardError: errorOutput
-                )
+                return TestProcessOutcome(exitCode: 127, standardOutputData: Data(), standardErrorData: Data(message.utf8))
+            case .executionFailed(let failure):
+                let exitCode: Int32
+                switch failure.cause {
+                case .cancelled: exitCode = 130
+                case .timedOut: exitCode = 124
+                default: exitCode = 125
+                }
+                return TestProcessOutcome(exitCode: exitCode, standardOutputData: failure.standardOutputData,
+                    standardErrorData: failure.standardErrorData)
             }
         } catch {
-            return TestProcessOutcome(
-                exitCode: 125,
-                standardOutput: "",
-                standardError: error.localizedDescription
-            )
+            return TestProcessOutcome(exitCode: 125, standardOutputData: Data(), standardErrorData: Data(error.localizedDescription.utf8))
         }
     }
 
     private struct TestProcessOutcome: Sendable {
         let exitCode: Int32
-        let standardOutput: String
-        let standardError: String
+        let standardOutputData: Data
+        let standardErrorData: Data
+        var standardOutput: String { String(decoding: standardOutputData, as: UTF8.self) }
+        var standardError: String { String(decoding: standardErrorData, as: UTF8.self) }
     }
 
     private struct ExecutionEnvironmentManifest: Encodable {

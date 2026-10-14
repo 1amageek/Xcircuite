@@ -11,7 +11,7 @@ package struct PhysicalInverterCharacterizationFixture: Sendable {
         case missingImplementationIdentity
         case masterMismatch(String)
         case missingDescriptor(String)
-        case wrongCircuit
+        case wrongCircuit(String)
         case missingStatistics
         case ambiguousCrossing(String)
         case invalidMeasurement
@@ -101,8 +101,8 @@ package struct PhysicalInverterCharacterizationFixture: Sendable {
 
     static let modelSource = """
     * CoreSpice C16 analytical Level1 test law; not a foundry or production model.
-    .model nmos NMOS (LEVEL=1 VTO=0.7 KP=1.1e-4 GAMMA=0 PHI=0.6 LAMBDA=0 TOX=0 CGSO=0 CGDO=0 CGBO=0 CJ=0 CJSW=0 MJ=0.5 MJSW=0.33 PB=0.8 AD=0 AS=0 PD=0 PS=0)
-    .model pmos PMOS (LEVEL=1 VTO=-0.7 KP=5e-5 GAMMA=0 PHI=0.6 LAMBDA=0 TOX=0 CGSO=0 CGDO=0 CGBO=0 CJ=0 CJSW=0 MJ=0.5 MJSW=0.33 PB=0.8 AD=0 AS=0 PD=0 PS=0)
+    .model nmos NMOS (LEVEL=1 VTO=0.7 KP=1.1e-4 GAMMA=0 PHI=0.6 LAMBDA=0 TOX=0 CGSO=0 CGDO=0 CGBO=0 CJ=0 CJSW=0 MJ=0.5 MJSW=0.33 PB=0.8)
+    .model pmos PMOS (LEVEL=1 VTO=-0.7 KP=5e-5 GAMMA=0 PHI=0.6 LAMBDA=0 TOX=0 CGSO=0 CGDO=0 CGBO=0 CJ=0 CJSW=0 MJ=0.5 MJSW=0.33 PB=0.8)
     """
 
     package static func implementationIdentity() throws -> String {
@@ -143,7 +143,7 @@ package struct PhysicalInverterCharacterizationFixture: Sendable {
                     for loadIndex in policy.loads.indices {
                         try checkCancellation(cancellation)
                         let id = "\(edge.rawValue)-s\(slewIndex)-c\(loadIndex)"
-                        let source = deck(master: master, edge: edge, slew: policy.slews[slewIndex],
+                        let source = try await deck(master: master, edge: edge, slew: policy.slews[slewIndex],
                                           load: policy.loads[loadIndex], policy: policy)
                         guard source.utf8.count <= policy.sourceByteLimit else { throw Failure.byteBudget }
                         try retain(Data(source.utf8), path: "\(id).spice")
@@ -190,16 +190,16 @@ package struct PhysicalInverterCharacterizationFixture: Sendable {
         cancellation: CancellationToken = CancellationToken()) async throws -> Run {
         try policy.validate()
         let master = try String(contentsOf: masterRoot.appending(path: "master.spice"), encoding: .utf8)
-        let source = deck(master: master, edge: .rising, slew: policy.slews[0], load: policy.loads[0], policy: policy)
+        let source = try await deck(master: master, edge: .rising, slew: policy.slews[0], load: policy.loads[0], policy: policy)
         return try await simulate(source: source, id: "representative", edge: .rising,
             slewIndex: 0, loadIndex: 0, policy: policy, cancellation: cancellation).0
     }
 
-    static func deck(master: String, edge: Edge, slew: Double, load: Double, policy: Policy) -> String {
+    static func deck(master: String, edge: Edge, slew: Double, load: Double, policy: Policy) async throws -> String {
         let start = edge == .rising ? 0.0 : 3.3
         let end = edge == .rising ? 3.3 : 0.0
         let rampEnd = policy.delay + slew / (policy.highFraction - policy.lowFraction)
-        return """
+        let source = """
         Nonproduction analytical INV characterization
         \(modelSource)
         \(master)
@@ -209,6 +209,23 @@ package struct PhysicalInverterCharacterizationFixture: Sendable {
         CL out 0 \(load)
         .end
         """
+        let parsed = try await SPICEIO.parse(source).get()
+        guard let inverter = parsed.subcircuits.first(where: { $0.name.caseInsensitiveCompare("INV") == .orderedSame }),
+              inverter.body.components.count == 2,
+              inverter.body.components.allSatisfy({ $0.type == .mosfet }) else {
+            throw Failure.wrongCircuit("deck.inv-shape: expected INV with two MOS declarations")
+        }
+        var lines = source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        for component in inverter.body.components {
+            guard let location = component.location, location.line > 0,
+                  lines.indices.contains(location.line - 1),
+                  lines[location.line - 1].split(whereSeparator: { $0.isWhitespace }).first?.lowercased() == component.name.lowercased(),
+                  ["ad", "as", "pd", "ps"].allSatisfy({ component.parameters[$0] == nil }) else {
+                throw Failure.wrongCircuit("deck.source-coordinate: could not attach four explicit geometry zeros to " + component.name)
+            }
+            lines[location.line - 1] += " AD=0 AS=0 PD=0 PS=0"
+        }
+        return lines.joined(separator: "\n")
     }
 
     static func simulate(source: String, id: String, edge: Edge, slewIndex: Int, loadIndex: Int,
@@ -218,29 +235,43 @@ package struct PhysicalInverterCharacterizationFixture: Sendable {
         let clock = ContinuousClock()
         let start = clock.now
         let loaded = try await SPICEDeckLoader.load(source: source)
-        let ir = try SPICEIO.lower(loaded.netlist, configuration: .init(maxExpansionDepth: 4,
-            temperature: 27, randomSeed: 1))
+        let resolutionLimits = try MOSResolutionLimits(maximumRetainedBytes: 4 * 1024 * 1024,
+            maximumDiagnosticBytes: 65536, maximumScopeDepth: 4, maximumSymbols: 4096,
+            maximumScopes: 64, maximumInvocations: 64, maximumInvocationBindings: 4096,
+            maximumDeclarations: 64, maximumPrograms: 4096, maximumBindings: 4096,
+            maximumFunctions: 64, maximumFunctionDepth: 4, maximumExpressionNodes: 4096,
+            maximumExpressionDepth: 32, maximumCandidates: 64, maximumCacheEntries: 4096,
+            maximumEvaluationSteps: 1000000)
+        let lowered = try SPICEIO.lower(loaded.netlist, profile: .pinnedNgspiceNormalV1,
+            seed: 1, limits: resolutionLimits, temperaturePolicy: .standard)
+        defer { withExtendedLifetime(lowered) {} }
+        let ir = lowered.circuit
         let mos = ir.instances.filter { $0.typeName == "nmos_l1" || $0.typeName == "pmos_l1" }
         guard mos.count == 2, ir.instances.count == 5,
               mos.allSatisfy({ instance in
-                  guard case .real(let w) = instance.parameters["w"], case .real(let l) = instance.parameters["l"] else { return false }
+                  guard case .resolved(let resolved) = instance.mos,
+                        let w = resolved.normalizedGeometry.width, let l = resolved.normalizedGeometry.length else { return false }
                   return abs(w - 2e-6) <= 2e-6 * Double.ulpOfOne && abs(l - 0.18e-6) <= 0.18e-6 * Double.ulpOfOne
+                      && resolved.normalizedGeometry.drainArea == 0 && resolved.normalizedGeometry.sourceArea == 0
+                      && resolved.normalizedGeometry.drainPerimeter == 0 && resolved.normalizedGeometry.sourcePerimeter == 0
               }) else {
-            throw Failure.wrongCircuit
+            throw Failure.wrongCircuit("lowered.geometry-count: expected two Level1 MOS and five devices with W=2u L=0.18u and AD/AS/PD/PS=0; actual device types: "
+                + ir.instances.map(\.typeName).joined(separator: ","))
         }
-        let plan = try StandardCompiler().compile(ir: ir)
-        let registry = DeviceRegistry.standard()
-        let structure = plan.matrixStructure
-        var context = BindingContext(variableMap: plan.topology.variableMap,
-            matrixDimension: plan.topology.dimension, branchNames: plan.ir.branchNames,
-            operatingConditions: try OperatingConditions(temperatureKelvin: 300.15),
-            stampIndexResolver: { structure.index(row: $0, col: $1) })
-        var devices: [any BoundDevice] = []
-        for instance in ir.instances {
-            guard let descriptor = registry.descriptor(for: instance.typeName) else { throw Failure.missingDescriptor(instance.typeName) }
-            devices.append(try descriptor.bind(instance: instance, context: &context))
-        }
-        let circuit = try PreparedCircuit(plan: plan, devices: devices)
+        let resources = try SPICESimulationResources(maximumLiveBytes: 128 * 1024 * 1024,
+            maximumTemporaryBytes: 128 * 1024 * 1024, maximumWorkUnits: 200000000,
+            maximumHashedBytes: 4 * 1024 * 1024)
+        let circuit = try NativeCircuitPreparer().prepare(ir: ir, registry: .standard(),
+            operatingConditions: .init(temperatureKelvin: 300.15),
+            limits: .init(maximumDeviceCount: 5, maximumMatrixDimension: 8,
+                maximumAllocationBytes: 128 * 1024 * 1024,
+                mosPreparationLimits: .init(maximumRetainedBytes: 1024 * 1024,
+                    maximumTemporaryBytes: 1024 * 1024, maximumDiagnosticBytes: 65536,
+                    maximumWorkUnits: 1000000),
+                mosPreparationConditions: .init(ambientKelvin: 300.15, nominalKelvin: 300.15,
+                    analysisCapabilities: [.dc, .transient], maximumStressIterations: 1)),
+            numericalLimits: policy.limits, resources: resources)
+        let plan = circuit.plan
         let config = TransientConfig(stopTime: policy.stopTime, executionLimits: policy.limits,
             maxTimeStep: policy.maxTimeStep, initialTimeStep: policy.maxTimeStep,
             minTimeStep: 1e-18, initialMethod: .backwardEuler, lteTolerance: 0.5,
@@ -249,8 +280,10 @@ package struct PhysicalInverterCharacterizationFixture: Sendable {
             gminStepping: GminStepping(initialGmin: 1e-3, finalGmin: 1e-12, reductionFactor: 10, maxSteps: 5))
         let convergence = ConvergenceConfig(abstol: 1e-12, reltol: 1e-3, vntol: 1e-4,
             maxIterations: 200, gmin: 1e-6, minDamping: 0.1, opticalPowerTolerance: 1e-9)
-        let result = try await TransientAnalysis(config: config, convergenceConfig: convergence, onStepAccepted: onStepAccepted).run(
-            circuit: circuit, solver: SparseLUSolver(), observer: nil, cancellation: cancellation)
+        let completedRun = try await TransientAnalysis(config: config, convergenceConfig: convergence, onStepAccepted: onStepAccepted).run(
+            circuit: consume circuit, solver: SparseLUSolver(), observer: nil, cancellation: cancellation)
+        defer { withExtendedLifetime(completedRun) {} }
+        let result = completedRun.result
         try checkCancellation(cancellation)
         guard let statistics = result.executionStatistics else { throw Failure.missingStatistics }
         let waveform = try WaveformData.checkedFrom(transientResult: result, topology: plan.topology.circuitTopology)
@@ -425,7 +458,9 @@ package struct PhysicalInverterCharacterizationFixture: Sendable {
     }
 
     private static func verifyMaster(at root: URL, baseline: PhysicalInverterMasterFixture) throws {
-        guard baseline.ports.keys.sorted() == ["in", "out", "vdd", "vss"] else { throw Failure.wrongCircuit }
+        guard baseline.ports.keys.sorted() == ["in", "out", "vdd", "vss"] else {
+            throw Failure.wrongCircuit("baseline.ports: expected in,out,vdd,vss")
+        }
         for (path, expected) in baseline.contentDigests {
             guard digest(try Data(contentsOf: root.appending(path: path))) == expected else { throw Failure.masterMismatch(path) }
         }

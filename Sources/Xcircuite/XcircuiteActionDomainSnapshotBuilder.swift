@@ -102,9 +102,8 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
             id: "logic-execution",
             owner: "LogicEngine",
             operations: [
-                operation("logic.lower", artifacts: ["logic-execution-design", "logic-lowering-result"]),
                 operation("logic.synthesize", artifacts: ["mapped-design", "logic-synthesis-result"]),
-                operation("logic.simulate", artifacts: ["logic-waveform", "logic-simulation-report"]),
+                operation("logic.simulate", artifacts: ["logic-simulation-result"]),
                 operation("logic.equivalence", artifacts: ["logic-equivalence-evidence"]),
                 operation("logic.evidence-validation", artifacts: ["logic-evidence-validation"]),
             ]

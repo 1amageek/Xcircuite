@@ -47,20 +47,8 @@ private extension XcircuiteFlowStageExecutorSpec {
                     field: "topDesignName"
                 )
             }
-        case .logicLowering(let spec):
-            try validateLogicInputMode(
-                requestInput: spec.requestInput,
-                designInput: spec.designInput,
-                topDesignName: spec.topDesignName,
-                stageID: spec.stageID
-            )
         case .logicSimulation(let spec):
-            guard let requestInput = spec.requestInput, spec.designInput == nil, spec.stimulusInput == nil,
-                  spec.pdkInput == nil, spec.topDesignName == nil, spec.seed == nil else {
-                throw XcircuiteFlowRuntimeSpecError.invalidExecutorConfiguration(stageID: spec.stageID,
-                    reason: "Current simulation requires only requestInput with explicit v3 events.")
-            }
-            try validateInput(requestInput, stageID: spec.stageID, field: "requestInput")
+            try validateInput(spec.requestInput, stageID: spec.stageID, field: "requestInput")
         case .powerIntent(let spec):
             try validateInput(spec.sourceInput, stageID: spec.stageID, field: "sourceInput")
             try validateInput(spec.designInput, stageID: spec.stageID, field: "designInput")
@@ -460,41 +448,6 @@ private extension XcircuiteFlowStageExecutorSpec {
         }
     }
 
-    func validateLogicInputMode(
-        requestInput: XcircuiteFlowInputReference?,
-        designInput: XcircuiteFlowInputReference?,
-        topDesignName: String?,
-        stageID: String
-    ) throws {
-        let hasRequest = requestInput != nil
-        let hasDirectDesign = designInput != nil || topDesignName != nil
-        guard hasRequest || hasDirectDesign else {
-            throw XcircuiteFlowRuntimeSpecError.missingExecutorInput(
-                stageID: stageID,
-                field: "requestInput or designInput/topDesignName"
-            )
-        }
-        guard !(hasRequest && hasDirectDesign) else {
-            throw XcircuiteFlowRuntimeSpecError.conflictingExecutorInputs(
-                stageID: stageID,
-                fields: ["requestInput", "designInput/topDesignName"]
-            )
-        }
-        if let requestInput {
-            try validateInput(requestInput, stageID: stageID, field: "requestInput")
-            return
-        }
-        guard let designInput,
-              let topDesignName,
-              !topDesignName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw XcircuiteFlowRuntimeSpecError.missingExecutorInput(
-                stageID: stageID,
-                field: "designInput and topDesignName"
-            )
-        }
-        try validateInput(designInput, stageID: stageID, field: "designInput")
-    }
-
     func validateTimingSignalIntegrityInputs(_ inputs: TimingSIFlowInputs, stageID: String) throws {
         try validateInput(inputs.design, stageID: stageID, field: "inputs.design")
         try validateInput(inputs.constraints, stageID: stageID, field: "inputs.constraints")
@@ -656,8 +609,6 @@ private extension XcircuiteFlowStageExecutorSpec {
         switch self {
         case .profileSimulation(let spec), .profileSTA(let spec): spec.tool
         case .logicElaboration(let spec):
-            spec.tool
-        case .logicLowering(let spec):
             spec.tool
         case .logicSimulation(let spec):
             spec.tool

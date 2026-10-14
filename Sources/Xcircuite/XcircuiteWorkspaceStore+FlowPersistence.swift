@@ -142,6 +142,36 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         _ ledger: FlowRunLedger,
         requestedRunID: String
     ) throws {
+        let manifestPath = runManifestRelativePath(for: requestedRunID)
+        let manifestURL = try workspaceURL(relativePath: manifestPath)
+        guard fileManager.fileExists(atPath: manifestURL.path(percentEncoded: false)) else {
+            throw FlowRunLedgerPersistenceError.decodingFailed(
+                "Canonical run manifest is missing for \(requestedRunID)."
+            )
+        }
+        let manifest: FlowRunManifest
+        do {
+            manifest = try JSONDecoder().decode(
+                FlowRunManifest.self,
+                from: Data(contentsOf: manifestURL, options: [.mappedIfSafe])
+            )
+        } catch let error as FlowRunLedgerPersistenceError {
+            throw error
+        } catch {
+            throw FlowRunLedgerPersistenceError.decodingFailed(error.localizedDescription)
+        }
+        try Self.validateLedgerProjection(
+            ledger,
+            requestedRunID: requestedRunID,
+            manifest: manifest
+        )
+    }
+
+    nonisolated static func validateLedgerProjection(
+        _ ledger: FlowRunLedger,
+        requestedRunID: String,
+        manifest: FlowRunManifest
+    ) throws {
         guard ledger.runID == requestedRunID else {
             throw FlowRunLedgerPersistenceError.runIdentifierMismatch(
                 requested: requestedRunID,
@@ -160,24 +190,6 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             throw FlowRunLedgerPersistenceError.decodingFailed(
                 "Run ledger and embedded manifest contain different artifact sets for \(requestedRunID)."
             )
-        }
-        let manifestPath = runManifestRelativePath(for: requestedRunID)
-        let manifestURL = try workspaceURL(relativePath: manifestPath)
-        guard fileManager.fileExists(atPath: manifestURL.path(percentEncoded: false)) else {
-            throw FlowRunLedgerPersistenceError.decodingFailed(
-                "Canonical run manifest is missing for \(requestedRunID)."
-            )
-        }
-        let manifest: FlowRunManifest
-        do {
-            manifest = try JSONDecoder().decode(
-                FlowRunManifest.self,
-                from: Data(contentsOf: manifestURL, options: [.mappedIfSafe])
-            )
-        } catch let error as FlowRunLedgerPersistenceError {
-            throw error
-        } catch {
-            throw FlowRunLedgerPersistenceError.decodingFailed(error.localizedDescription)
         }
         guard manifest == ledger.runManifest else {
             throw FlowRunLedgerPersistenceError.decodingFailed(
@@ -228,6 +240,99 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         try await persistRunLedger(ledger, requireNew: false)
     }
 
+    public func admitRunInitialStart(
+        _ ledger: FlowRunLedger,
+        expectedRevision: Int
+    ) async throws -> FlowRunLedger {
+        try FlowIdentifierValidator().validate(ledger.runID, kind: .runID)
+        guard fileManager.fileExists(atPath: workspaceRoot.path(percentEncoded: false)) else {
+            throw FlowRunLedgerPersistenceError.resumeTargetNotFound(runID: ledger.runID)
+        }
+        do {
+            return try XcircuiteWorkspaceFileLock.withExclusiveLock(
+                at: workspaceRoot.appending(path: ".workspace.lock")
+            ) {
+                try transactionCoordinator.recoverPendingTransactions()
+                guard let current = try loadCurrentRunLedgerUnlocked(runID: ledger.runID) else {
+                    throw FlowRunLedgerPersistenceError.resumeTargetNotFound(runID: ledger.runID)
+                }
+                try FlowRunLedgerCoordinator.validateInitialStartAdmission(
+                    ledger,
+                    current: current,
+                    expectedRevision: expectedRevision
+                )
+                try verifyRetainedArtifacts(in: current)
+                try verifyDecisionProjections(for: current)
+                return try persistRunLedgerUnlocked(ledger, current: current, requireNew: false)
+            }
+        } catch let error as FlowRunLedgerPersistenceError {
+            throw error
+        } catch {
+            throw FlowRunLedgerPersistenceError.storageFailed(error.localizedDescription)
+        }
+    }
+
+    public func admitRunResume(
+        _ ledger: FlowRunLedger,
+        expectedRevision: Int,
+        expectedStatus: FlowRunStatus,
+        expectedPlan: FlowArtifactBinding
+    ) async throws -> FlowRunLedger {
+        try FlowIdentifierValidator().validate(ledger.runID, kind: .runID)
+        guard fileManager.fileExists(atPath: workspaceRoot.path(percentEncoded: false)) else {
+            throw FlowRunLedgerPersistenceError.resumeTargetNotFound(runID: ledger.runID)
+        }
+        do {
+            return try XcircuiteWorkspaceFileLock.withExclusiveLock(
+                at: workspaceRoot.appending(path: ".workspace.lock")
+            ) {
+                try transactionCoordinator.recoverPendingTransactions()
+                guard let current = try loadCurrentRunLedgerUnlocked(runID: ledger.runID) else {
+                    throw FlowRunLedgerPersistenceError.resumeTargetNotFound(runID: ledger.runID)
+                }
+                try FlowRunLedgerCoordinator.validateResumeAdmission(
+                    ledger,
+                    current: current,
+                    expectedRevision: expectedRevision,
+                    expectedStatus: expectedStatus,
+                    expectedPlan: expectedPlan
+                )
+                guard try expectedPlan.requireLocalRelativePath() == artifactRelativePath(
+                    ".xcircuite/runs/\(ledger.runID)/plan.json"
+                ) else {
+                    throw FlowRunLedgerPersistenceError.protectedProjectionMutation(
+                        runID: ledger.runID,
+                        field: "plan"
+                    )
+                }
+                try verifyRetainedArtifacts(in: current)
+                try verifyDecisionProjections(for: current)
+                let planData = try Data(contentsOf: rawProjectArtifactURL(
+                    for: expectedPlan.requireLocalRelativePath()
+                ))
+                guard UInt64(planData.count) == expectedPlan.reference.byteCount,
+                      try SHA256ContentDigester().digest(data: planData) == expectedPlan.reference.digest else {
+                    throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(
+                        path: expectedPlan.path,
+                        reason: "plan-content-mismatch"
+                    )
+                }
+                let plan = try JSONDecoder().decode(FlowRunPlan.self, from: planData)
+                guard plan == current.plan, plan == ledger.plan else {
+                    throw FlowRunLedgerPersistenceError.protectedProjectionMutation(
+                        runID: ledger.runID,
+                        field: "plan"
+                    )
+                }
+                return try persistRunLedgerUnlocked(ledger, current: current, requireNew: false)
+            }
+        } catch let error as FlowRunLedgerPersistenceError {
+            throw error
+        } catch {
+            throw FlowRunLedgerPersistenceError.storageFailed(error.localizedDescription)
+        }
+    }
+
     private func persistRunLedger(
         _ ledger: FlowRunLedger,
         requireNew: Bool
@@ -238,176 +343,190 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 stored: ledger.runManifest.runID
             )
         }
+        try createWorkspace()
+        try ensureWorkspaceDirectory(at: ".xcircuite/runs/\(ledger.runID)")
+        return try XcircuiteWorkspaceFileLock.withExclusiveLock(
+            at: workspaceRoot.appending(path: ".workspace.lock")
+        ) {
+            try transactionCoordinator.recoverPendingTransactions()
+            return try persistRunLedgerUnlocked(
+                ledger,
+                current: loadCurrentRunLedgerUnlocked(runID: ledger.runID),
+                requireNew: requireNew
+            )
+        }
+    }
+
+    private func loadCurrentRunLedgerUnlocked(runID: String) throws -> FlowRunLedger? {
+        let ledgerURL = try workspaceURL(relativePath: ledgerRelativePath(for: runID))
+        guard fileManager.fileExists(atPath: ledgerURL.path(percentEncoded: false)) else {
+            return nil
+        }
+        do {
+            let ledger = try JSONDecoder().decode(
+                FlowRunLedger.self,
+                from: Data(contentsOf: ledgerURL, options: [.mappedIfSafe])
+            )
+            try validateLedgerProjection(ledger, requestedRunID: runID)
+            return ledger
+        } catch let error as FlowRunLedgerPersistenceError {
+            throw error
+        } catch {
+            throw FlowRunLedgerPersistenceError.decodingFailed(error.localizedDescription)
+        }
+    }
+
+    /// The caller holds the workspace lock and has recovered pending transactions.
+    private func persistRunLedgerUnlocked(
+        _ ledger: FlowRunLedger,
+        current: FlowRunLedger?,
+        requireNew: Bool
+    ) throws -> FlowRunLedger {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let path = ledgerRelativePath(for: ledger.runID)
-        try createWorkspace()
-        try ensureWorkspaceDirectory(at: ".xcircuite/runs/\(ledger.runID)")
-        let ledgerURL = try workspaceURL(relativePath: path)
-        return try XcircuiteWorkspaceFileLock.withExclusiveLock(at: workspaceRoot.appending(path: ".workspace.lock")) {
-            try transactionCoordinator.recoverPendingTransactions()
-            let currentData = fileManager.fileExists(atPath: ledgerURL.path(percentEncoded: false))
-                ? try Data(contentsOf: ledgerURL, options: [.mappedIfSafe])
-                : nil
-            let current: FlowRunLedger?
-            if let currentData {
-                do {
-                    current = try JSONDecoder().decode(FlowRunLedger.self, from: currentData)
-                    if let current {
-                        try validateLedgerProjection(current, requestedRunID: ledger.runID)
-                    }
-                } catch {
-                    if let error = error as? FlowRunLedgerPersistenceError {
-                        throw error
-                    }
-                    throw FlowRunLedgerPersistenceError.decodingFailed(error.localizedDescription)
-                }
-            } else {
-                current = nil
-            }
-            if requireNew, current != nil {
-                throw FlowRunLedgerPersistenceError.runAlreadyExists(runID: ledger.runID)
-            }
-            if let current, current != ledger {
-                let expectedRevision = current.runManifest.revision + 1
-                guard ledger.runManifest.revision == expectedRevision else {
-                    throw FlowRunLedgerPersistenceError.concurrentUpdate(
-                        runID: ledger.runID,
-                        expectedRevision: expectedRevision,
-                        actualRevision: ledger.runManifest.revision
-                    )
-                }
-            } else if current == nil, ledger.runManifest.revision != 0 {
+        if requireNew, current != nil {
+            throw FlowRunLedgerPersistenceError.runAlreadyExists(runID: ledger.runID)
+        }
+        if let current, current != ledger {
+            let expectedRevision = current.runManifest.revision + 1
+            guard ledger.runManifest.revision == expectedRevision else {
                 throw FlowRunLedgerPersistenceError.concurrentUpdate(
                     runID: ledger.runID,
-                    expectedRevision: 0,
+                    expectedRevision: expectedRevision,
                     actualRevision: ledger.runManifest.revision
                 )
             }
-            if let current {
-                try validateRetainedArtifactLineage(
-                    current: current,
-                    proposed: ledger
-                )
-            }
-
-            var storedLedger = ledger
-            let projections = try prepareDecisionProjections(
-                for: storedLedger,
-                encoder: encoder
+        } else if current == nil, ledger.runManifest.revision != 0 {
+            throw FlowRunLedgerPersistenceError.concurrentUpdate(
+                runID: ledger.runID,
+                expectedRevision: 0,
+                actualRevision: ledger.runManifest.revision
             )
-            storedLedger.artifacts.sort(by: artifactBindingOrder)
-            if let evidence = storedLedger.evidence {
-                guard Set(evidence.artifacts) == Set(storedLedger.artifacts.map(\.reference)),
-                      evidence.artifacts.count == storedLedger.artifacts.count else {
-                    throw FlowRunLedgerPersistenceError.invalidEvidenceProjection(
-                        runID: storedLedger.runID,
-                        issue: .evidenceArtifactInventoryMismatch
-                    )
-                }
-                let provenance = evidence.provenance
-                let sortedInputs = provenance.inputs.sorted(by: artifactReferenceOrder)
-                let sortedSupportingTools = provenance.supportingTools.sorted {
-                    ($0.kind.rawValue, $0.identifier, $0.version, $0.build ?? "")
-                        < ($1.kind.rawValue, $1.identifier, $1.version, $1.build ?? "")
-                }
-                let normalizedProvenance = try ExecutionProvenance(
-                    producer: provenance.producer,
-                    supportingTools: sortedSupportingTools,
-                    inputs: sortedInputs,
-                    invocation: provenance.invocation,
-                    environment: provenance.environment,
-                    configurationDigest: provenance.configurationDigest,
-                    inputDesignRevision: provenance.inputDesignRevision,
-                    outputDesignRevision: provenance.outputDesignRevision,
-                    randomSeed: provenance.randomSeed,
-                    startedAt: provenance.startedAt,
-                    completedAt: provenance.completedAt
-                )
-                storedLedger.evidence = try EvidenceManifest.contentAddressed(
-                    schemaVersion: evidence.schemaVersion,
-                    provenance: normalizedProvenance,
-                    artifacts: storedLedger.artifacts.map(\.reference),
-                    digester: SHA256ContentDigester()
-                )
-            } else if storedLedger.runManifest.status.isTerminal {
-                throw FlowRunLedgerPersistenceError.invalidTerminalProjection(
+        }
+        if let current {
+            try validateRetainedArtifactLineage(
+                current: current,
+                proposed: ledger
+            )
+        }
+
+        var storedLedger = ledger
+        let projections = try prepareDecisionProjections(
+            for: storedLedger,
+            encoder: encoder
+        )
+        storedLedger.artifacts.sort(by: artifactBindingOrder)
+        if let evidence = storedLedger.evidence {
+            guard Set(evidence.artifacts) == Set(storedLedger.artifacts.map(\.reference)),
+                  evidence.artifacts.count == storedLedger.artifacts.count else {
+                throw FlowRunLedgerPersistenceError.invalidEvidenceProjection(
                     runID: storedLedger.runID,
                     issue: .evidenceArtifactInventoryMismatch
                 )
             }
-            storedLedger.runManifest = try FlowRunManifest(
-                runID: storedLedger.runManifest.runID,
-                status: storedLedger.runManifest.status,
-                revision: storedLedger.runManifest.revision,
-                actor: storedLedger.runManifest.actor,
-                intent: storedLedger.runManifest.intent,
-                parentRunID: storedLedger.runManifest.parentRunID,
-                createdAt: storedLedger.runManifest.createdAt,
-                updatedAt: storedLedger.runManifest.updatedAt,
-                startedAt: storedLedger.runManifest.startedAt,
-                finishedAt: storedLedger.runManifest.finishedAt,
-                artifacts: storedLedger.artifacts
+            let provenance = evidence.provenance
+            let sortedInputs = provenance.inputs.sorted(by: artifactReferenceOrder)
+            let sortedSupportingTools = provenance.supportingTools.sorted {
+                ($0.kind.rawValue, $0.identifier, $0.version, $0.build ?? "")
+                    < ($1.kind.rawValue, $1.identifier, $1.version, $1.build ?? "")
+            }
+            let normalizedProvenance = try ExecutionProvenance(
+                producer: provenance.producer,
+                supportingTools: sortedSupportingTools,
+                inputs: sortedInputs,
+                invocation: provenance.invocation,
+                environment: provenance.environment,
+                configurationDigest: provenance.configurationDigest,
+                inputDesignRevision: provenance.inputDesignRevision,
+                outputDesignRevision: provenance.outputDesignRevision,
+                randomSeed: provenance.randomSeed,
+                startedAt: provenance.startedAt,
+                completedAt: provenance.completedAt
             )
-
-            let actionIDs = storedLedger.actions.map(\.actionID)
-            var seenActionIDs: Set<String> = []
-            if let duplicate = actionIDs.first(where: {
-                !seenActionIDs.insert($0).inserted
-            }) {
-                throw FlowRunLedgerPersistenceError.duplicateActionID(
-                    runID: storedLedger.runID,
-                    actionID: duplicate
-                )
-            }
-            let retainedReferences = Set(storedLedger.artifacts.map(\.reference))
-            if let unretained = storedLedger.actions
-                .flatMap({ $0.inputs })
-                .first(where: { !retainedReferences.contains($0) }) {
-                throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
-                    runID: storedLedger.runID,
-                    path: unretained.id.description
-                )
-            }
-            try verifyRetainedArtifacts(in: storedLedger)
-
-            let currentArtifacts = Set(current?.artifacts ?? [])
-            let referencesToVerify = storedLedger.artifacts.filter { reference in
-                return storedLedger.runManifest.status.isTerminal
-                    || !currentArtifacts.contains(reference)
-            }
-            for binding in referencesToVerify {
-                let integrity = try verifyBindingSynchronously(binding)
-                guard integrity.isVerified else {
-                    throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(
-                        path: binding.path,
-                        reason: integrity.issues.map { $0.code.rawValue }.joined(separator: ",")
-                    )
-                }
-            }
-            let projectManifestOperation = try projectManifestOperation(
-                registering: storedLedger.runID,
-                encoder: encoder
+            storedLedger.evidence = try EvidenceManifest.contentAddressed(
+                schemaVersion: evidence.schemaVersion,
+                provenance: normalizedProvenance,
+                artifacts: storedLedger.artifacts.map(\.reference),
+                digester: SHA256ContentDigester()
             )
-            let storedLedgerData = try encoder.encode(storedLedger)
-            let persistedLedger = try JSONDecoder().decode(
-                FlowRunLedger.self,
-                from: storedLedgerData
+        } else if storedLedger.runManifest.status.isTerminal {
+            throw FlowRunLedgerPersistenceError.invalidTerminalProjection(
+                runID: storedLedger.runID,
+                issue: .evidenceArtifactInventoryMismatch
             )
-            let operations = projections.map(\.operation) + [
-                XcircuiteWorkspaceTransaction.Operation(
-                    projectRelativePath: runManifestRelativePath(for: storedLedger.runID),
-                    content: try encoder.encode(storedLedger.runManifest)
-                ),
-                XcircuiteWorkspaceTransaction.Operation(
-                    projectRelativePath: path,
-                    content: storedLedgerData
-                ),
-                projectManifestOperation,
-            ]
-            try transactionCoordinator.commit(operations, fault: transactionFault)
-            return persistedLedger
         }
+        storedLedger.runManifest = try FlowRunManifest(
+            runID: storedLedger.runManifest.runID,
+            status: storedLedger.runManifest.status,
+            revision: storedLedger.runManifest.revision,
+            actor: storedLedger.runManifest.actor,
+            intent: storedLedger.runManifest.intent,
+            parentRunID: storedLedger.runManifest.parentRunID,
+            createdAt: storedLedger.runManifest.createdAt,
+            updatedAt: storedLedger.runManifest.updatedAt,
+            startedAt: storedLedger.runManifest.startedAt,
+            finishedAt: storedLedger.runManifest.finishedAt,
+            artifacts: storedLedger.artifacts
+        )
+
+        let actionIDs = storedLedger.actions.map(\.actionID)
+        var seenActionIDs: Set<String> = []
+        if let duplicate = actionIDs.first(where: {
+            !seenActionIDs.insert($0).inserted
+        }) {
+            throw FlowRunLedgerPersistenceError.duplicateActionID(
+                runID: storedLedger.runID,
+                actionID: duplicate
+            )
+        }
+        let retainedReferences = Set(storedLedger.artifacts.map(\.reference))
+        if let unretained = storedLedger.actions
+            .flatMap({ $0.inputs })
+            .first(where: { !retainedReferences.contains($0) }) {
+            throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
+                runID: storedLedger.runID,
+                path: unretained.id.description
+            )
+        }
+        try verifyRetainedArtifacts(in: storedLedger)
+
+        let currentArtifacts = Set(current?.artifacts ?? [])
+        let referencesToVerify = storedLedger.artifacts.filter { reference in
+            return storedLedger.runManifest.status.isTerminal
+                || !currentArtifacts.contains(reference)
+        }
+        for binding in referencesToVerify {
+            let integrity = try verifyBindingSynchronously(binding)
+            guard integrity.isVerified else {
+                throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(
+                    path: binding.path,
+                    reason: integrity.issues.map { $0.code.rawValue }.joined(separator: ",")
+                )
+            }
+        }
+        let projectManifestOperation = try projectManifestOperation(
+            registering: storedLedger.runID,
+            encoder: encoder
+        )
+        let storedLedgerData = try encoder.encode(storedLedger)
+        let persistedLedger = try JSONDecoder().decode(
+            FlowRunLedger.self,
+            from: storedLedgerData
+        )
+        let operations = projections.map(\.operation) + [
+            XcircuiteWorkspaceTransaction.Operation(
+                projectRelativePath: runManifestRelativePath(for: storedLedger.runID),
+                content: try encoder.encode(storedLedger.runManifest)
+            ),
+            XcircuiteWorkspaceTransaction.Operation(
+                projectRelativePath: path,
+                content: storedLedgerData
+            ),
+            projectManifestOperation,
+        ]
+        try transactionCoordinator.commit(operations, fault: transactionFault)
+        return persistedLedger
     }
 
     func appendRunActionAtomically(_ action: FlowRunActionRecord) throws -> FlowRunLedger {
@@ -629,6 +748,132 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             approval: approval,
             action: action
         )
+    }
+
+    public func reviseRejectedApprovalArtifact(
+        content: Data,
+        logicalID: String,
+        relativePath: ArtifactRelativePath,
+        descriptor: ArtifactDescriptor,
+        producer: ProducerIdentity?,
+        approval: FlowApprovalRecord,
+        action: FlowRunActionRecord,
+        expectedRevision: Int,
+        previousApproval: FlowApprovalRecord
+    ) async throws -> FlowRunLedger {
+        let runID = approval.runID
+        try FlowIdentifierValidator().validate(runID, kind: .runID)
+        try FlowIdentifierValidator().validate(approval.stageID, kind: .stageID)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let binding = try makeBinding(content: content, logicalID: logicalID,
+            relativePath: relativePath, descriptor: descriptor, producer: producer)
+        let historyPath = "runs/\(runID)/approvals/history/\(approval.stageID)-\(binding.digest.hexadecimalValue).json"
+        let expectedPath = ".xcircuite/" + historyPath
+        let decisionKind: FlowRunReviewDecisionKind = approval.verdict == .waived ? .waiver : .approval
+        let expectedAction = FlowRunActionRecord(actionID: binding.logicalID, runID: runID,
+            stageID: approval.stageID, actor: .init(kind: approval.reviewerKind, identifier: approval.reviewer),
+            actionKind: decisionKind.rawValue, status: .succeeded,
+            inputs: [approval.evidence.plan.reference, approval.evidence.stageResult.reference],
+            outputs: [binding.reference], context: .init(reviewDecision: .init(kind: decisionKind,
+                decision: approval.verdict.rawValue, targetID: approval.stageID, targetPath: historyPath,
+                reason: approval.note)), createdAt: approval.createdAt)
+        guard content == (try encoder.encode(approval)), binding.path == expectedPath,
+              binding.logicalID == "approval-\(approval.stageID)-\(binding.digest.hexadecimalValue)",
+              binding.descriptor == ArtifactDescriptor(role: .output, kind: .report, format: .json),
+              action == expectedAction else {
+            throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(runID: runID, path: expectedPath)
+        }
+        guard fileManager.fileExists(atPath: workspaceRoot.path(percentEncoded: false)) else {
+            throw FlowRunLedgerPersistenceError.resumeTargetNotFound(runID: runID)
+        }
+        return try XcircuiteWorkspaceFileLock.withExclusiveLock(at: workspaceRoot.appending(path: ".workspace.lock")) {
+            try transactionCoordinator.recoverPendingTransactions()
+            guard var ledger = try loadCurrentRunLedgerUnlocked(runID: runID) else {
+                throw FlowRunLedgerPersistenceError.resumeTargetNotFound(runID: runID)
+            }
+            let reviewedData = try verifiedApprovalRevisionContent(previousApproval.evidence.stageResult)
+            let reviewedResult = try JSONDecoder().decode(FlowStageResult.self, from: reviewedData)
+            try FlowRejectedApprovalRevision.validate(approval: approval, previousApproval: previousApproval,
+                current: ledger, expectedRevision: expectedRevision, reviewedResult: reviewedResult)
+            try verifyRetainedArtifacts(in: ledger)
+            try verifyDecisionProjections(for: ledger)
+            let planData = try verifiedApprovalRevisionContent(previousApproval.evidence.plan)
+            guard try JSONDecoder().decode(FlowRunPlan.self, from: planData) == ledger.plan else {
+                throw FlowRunLedgerPersistenceError.protectedProjectionMutation(runID: runID, field: "plan")
+            }
+            let canonicalPath = ".xcircuite/runs/\(runID)/approvals/\(approval.stageID).json"
+            let canonicalBindings = ledger.artifacts.filter { $0.path == canonicalPath }
+            guard let previousBinding = canonicalBindings.first(where: {
+                $0.logicalID == "approval-\(approval.stageID)"
+            }), canonicalBindings.allSatisfy({
+                $0.reference.id == previousBinding.reference.id && $0.producer == previousBinding.producer
+            }) else {
+                throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(runID: runID, path: canonicalPath)
+            }
+            let previousContent = try verifiedApprovalRevisionContent(previousBinding)
+            guard previousContent == (try encoder.encode(previousApproval)) else {
+                throw FlowRunLedgerPersistenceError.protectedProjectionMutation(runID: runID, field: "approval")
+            }
+            let previousHistoryPath = ".xcircuite/runs/\(runID)/approvals/history/\(approval.stageID)-\(previousBinding.digest.hexadecimalValue).json"
+            for (path, bytes) in [(previousHistoryPath, previousContent), (expectedPath, content)] {
+                let destination = try rawProjectArtifactURL(for: artifactRelativePath(path))
+                if fileManager.fileExists(atPath: destination.path(percentEncoded: false)),
+                   try Data(contentsOf: destination) != bytes {
+                    throw XcircuiteWorkspaceStoreError.immutableArtifactConflict(path)
+                }
+            }
+            guard !ledger.actions.contains(where: { $0.actionID == action.actionID }),
+                  !ledger.artifacts.contains(where: { $0.logicalID == binding.logicalID }) else {
+                throw FlowRunLedgerPersistenceError.duplicateActionID(runID: runID, actionID: action.actionID)
+            }
+            ledger.artifacts = try ledger.artifacts.map { retained in
+                guard retained.path == canonicalPath else { return retained }
+                return try FlowArtifactBinding(logicalID: retained.logicalID, reference: retained.reference,
+                    availability: .local(artifactID: retained.reference.id, rootID: artifactRootID,
+                        relativePath: artifactRelativePath(previousHistoryPath)), producer: retained.producer)
+            }
+            ledger.artifacts.append(binding)
+            ledger.artifacts.sort(by: artifactBindingOrder)
+            guard let index = ledger.approvals.firstIndex(of: previousApproval) else {
+                throw FlowRunLedgerPersistenceError.protectedProjectionMutation(runID: runID, field: "approval")
+            }
+            ledger.approvals[index] = approval
+            ledger.actions.append(action)
+            let currentManifest = ledger.runManifest
+            let (revision, overflow) = currentManifest.revision.addingReportingOverflow(1)
+            guard !overflow else { throw FlowRunLedgerPersistenceError.storageFailed("Run revision exhausted.") }
+            ledger.runManifest = try FlowRunManifest(runID: currentManifest.runID, status: currentManifest.status,
+                revision: revision, actor: currentManifest.actor, intent: currentManifest.intent,
+                parentRunID: currentManifest.parentRunID, createdAt: currentManifest.createdAt,
+                updatedAt: max(Date(), currentManifest.updatedAt), startedAt: currentManifest.startedAt,
+                finishedAt: currentManifest.finishedAt, artifacts: ledger.artifacts)
+            try refreshTerminalEvidenceProjection(in: &ledger)
+            let data = try encoder.encode(ledger)
+            let operations = [
+                XcircuiteWorkspaceTransaction.Operation(projectRelativePath: previousHistoryPath, content: previousContent),
+                XcircuiteWorkspaceTransaction.Operation(projectRelativePath: expectedPath, content: content),
+            ] + (try prepareDecisionProjections(for: ledger, encoder: encoder)).map(\.operation) + [
+                XcircuiteWorkspaceTransaction.Operation(projectRelativePath: runManifestRelativePath(for: runID),
+                    content: try encoder.encode(ledger.runManifest)),
+                XcircuiteWorkspaceTransaction.Operation(projectRelativePath: ledgerRelativePath(for: runID), content: data),
+                try projectManifestOperation(registering: runID, encoder: encoder),
+            ]
+            try transactionCoordinator.commit(operations, fault: transactionFault)
+            return try JSONDecoder().decode(FlowRunLedger.self, from: data)
+        }
+    }
+
+    private func verifiedApprovalRevisionContent(_ binding: FlowArtifactBinding) throws -> Data {
+        guard try binding.requireLocalRootID() == artifactRootID else {
+            throw XcircuiteWorkspaceStoreError.invalidArtifactLocation(binding.availabilityDescription)
+        }
+        let data = try Data(contentsOf: rawProjectArtifactURL(for: binding.requireLocalRelativePath()))
+        guard UInt64(data.count) == binding.byteCount,
+              try SHA256ContentDigester().digest(data: data) == binding.digest else {
+            throw FlowRunLedgerPersistenceError.artifactIntegrityFailure(path: binding.path, reason: "approval-revision-content-mismatch")
+        }
+        return data
     }
 
     public func appendActionArtifacts(

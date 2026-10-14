@@ -69,7 +69,8 @@ struct ProfileSPICEPreparation {
                 positiveNode: .init(id: $0.positiveNode), negativeNode: .init(id: $0.negativeNode)) },
             operatingPolicy: request.settings.operatingPolicy(), limits: request.settings.limits(),
             profile: request.settings.profile(), seed: request.settings.randomSeed,
-            resolutionLimits: request.settings.resolutionLimits()), resources: domainResources)
+            resolutionLimits: request.settings.resolutionLimits(),
+            temperaturePolicy: request.settings.temperaturePolicy(), diodeProfile: request.settings.diodeProfile()), resources: domainResources)
         let native = try nativePreparing.prepare(input, limits: request.settings.nativeLimits(input: input))
         let record = native.record
         if let expected = request.expectedConfigurationIdentity, expected != record.configurationIdentity {
@@ -115,7 +116,7 @@ struct ProfileSPICEPreparation {
             bodies.flatMap { $0.body.models + declarations($0.body.subcircuits) }
         }
         let sourceModels = input.netlist.models + declarations(input.netlist.subcircuits)
-        for instance in input.circuit.instances where instance.mos == nil {
+        for instance in input.circuit.instances where instance.mos == nil && instance.diode == nil {
             guard let model = instance.model else { continue }
             guard let identity = model.declarationID,
                   let declaration = sourceModels.first(where: { $0.origin?.declarationID == identity }),
@@ -138,6 +139,19 @@ struct ProfileSPICEPreparation {
                 throw ProfileExecutionError.preparationMismatch("selected MOS source occurrence")
             }
             let name = resolved.symbolNames[Int(resolved.selectedName.rawValue)]
+            if !mappings.contains(where: { $0.occurrenceID == occurrence.rawValue && $0.name == name }) {
+                mappings.append(try .init(occurrenceID: occurrence.rawValue, factKind: "devices", name: name,
+                    terminals: [], layerNumber: nil, layerPurpose: nil, resources: resources))
+            }
+        }
+        for instance in input.circuit.instances {
+            guard case .resolved(let resolved) = instance.diode else { continue }
+            guard let origin = try input.lowered.compiled.modelOrigin(for: resolved),
+                  let occurrence = origin.occurrenceID,
+                  observed.contains(where: { $0.occurrenceID == occurrence.rawValue && $0.sourceKey == origin.captureID }) else {
+                throw ProfileExecutionError.preparationMismatch("selected diode source occurrence")
+            }
+            let name = try input.lowered.compiled.modelName(for: resolved)
             if !mappings.contains(where: { $0.occurrenceID == occurrence.rawValue && $0.name == name }) {
                 mappings.append(try .init(occurrenceID: occurrence.rawValue, factKind: "devices", name: name,
                     terminals: [], layerNumber: nil, layerPurpose: nil, resources: resources))

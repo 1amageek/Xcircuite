@@ -94,11 +94,14 @@ public struct SimulationFlowStageExecutor: FlowStageExecutor {
                 )
             try await context.checkCancellation()
 
-            let outcome = try await engine.execute(SimulationExecutionRequest(
+            let cancellation = CancellationToken()
+            let outcome = try await ProfileExecutionCancellation().execute(context: context, onCancel: { cancellation.cancel() }) {
+                try await engine.execute(SimulationExecutionRequest(
                 netlistSource: source,
                 fileName: resolvedNetlistURL.lastPathComponent,
-                inputs: [netlistReference.reference]
-            ))
+                    inputs: [netlistReference.reference], cancellation: cancellation
+                ))
+            }
             try await context.checkCancellation()
             try validateLineage(outcome: outcome, input: netlistReference)
             let producer = outcome.coreSpiceResult.provenance.producer

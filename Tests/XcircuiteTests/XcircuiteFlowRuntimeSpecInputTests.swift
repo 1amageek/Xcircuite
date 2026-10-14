@@ -51,11 +51,10 @@ extension XcircuiteFlowRuntimeTests {
 
         try spec.validate()
 
-        #expect(spec.executors.count == 7)
+        #expect(spec.executors.count == 6)
         #expect(spec.executors.map(\.stageID) == [
             "logic.elaborate",
             "logic.power-intent",
-            "logic.lower",
             "logic.simulate",
             "physical.floorplan",
             "timing.sta",
@@ -333,12 +332,7 @@ extension XcircuiteFlowRuntimeTests {
     }
 
     @Test func runtimeSpecRoundTripsAgentOperableDesignAndTimingStages() throws {
-        let producedDesign = XcircuiteFlowInputReference.stageArtifact(.init(
-            stageID: "logic.lower",
-            artifactID: "logic-execution-design",
-            kind: .netlist,
-            format: .json
-        ))
+        let timingDesign = XcircuiteFlowInputReference.path("timing/design.json")
         let producedParasitics = XcircuiteFlowInputReference.stageArtifact(.init(
             stageID: "signoff.pex",
             kind: .parasitics,
@@ -363,21 +357,8 @@ extension XcircuiteFlowRuntimeTests {
                     pdkInput: .path("pdk/manifest.json"),
                     topDesignName: "top"
                 )),
-                .logicLowering(.init(
-                    designInput: .stageArtifact(.init(
-                        stageID: "logic.elaborate",
-                        artifactID: "logic-design",
-                        kind: .rtl,
-                        format: .json
-                    )),
-                    topDesignName: "top"
-                )),
                 .logicSimulation(.init(
-                    designInput: producedDesign,
-                    pdkInput: .path("pdk/manifest.json"),
-                    topDesignName: "top",
-                    stimulusInput: .path("logic/stimulus.json"),
-                    seed: 7
+                    requestInput: .path("requests/logic-simulation.json")
                 )),
                 .physicalDesign(.init(
                     stageID: "physical.floorplan",
@@ -385,7 +366,7 @@ extension XcircuiteFlowRuntimeTests {
                     allowedStages: [.floorplan]
                 )),
                 .timingSTA(.init(inputs: TimingSTAFlowInputs(
-                    design: producedDesign,
+                    design: timingDesign,
                     libraries: [.init(input: .path("timing/cells.lib"), cornerIDs: ["tt"])],
                     constraints: .path("timing/top.sdc"),
                     pdkManifest: .path("pdk/manifest.json"),
@@ -399,7 +380,7 @@ extension XcircuiteFlowRuntimeTests {
                     requiresPostLayoutInputs: true
                 ))),
                 .timingSignalIntegrity(.init(inputs: TimingSIFlowInputs(
-                    design: producedDesign,
+                    design: timingDesign,
                     constraints: .path("timing/top.sdc"),
                     pdkManifest: .path("pdk/manifest.json"),
                     parasitics: producedParasitics,
@@ -422,7 +403,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(decoded.executors.map { $0.makeDescriptor().toolID } == [
             "logic-design.native",
             "logic-design.power-intent",
-            "logic-lowering",
             "logic-simulation",
             "physical-design",
             "native-sta",

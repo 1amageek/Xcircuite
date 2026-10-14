@@ -148,15 +148,8 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
             try inputManifest.validate()
             let derivedGDS: Data?
             if mask != nil, let maximum = derivedGDSByteLimit {
-                // Match the public converter's GDS export branch; it uses the
-                // original technology and does not include DEF route metadata.
-                let exported = try IRLayoutConverter().exportLibrary(document, tech: technology)
-                let bytes = try GDSLibraryWriter.write(exported)
-                guard UInt64(bytes.count) <= maximum else {
-                    throw ElectricalStandardLayoutImportError.derivedGDSLimitExceeded(
-                        maximum: maximum, actual: UInt64(bytes.count))
-                }
-                derivedGDS = bytes
+                derivedGDS = try await exportDerivedGDS(document, converter: converter,
+                    maximum: maximum, context: context)
             } else {
                 derivedGDS = nil
             }
@@ -227,6 +220,56 @@ public struct ElectricalStandardLayoutImportFlowStageExecutor: FlowStageExecutor
         } catch {
             return failureResult(stageID: stage.stageID, code: "ELECTRICAL_STANDARD_LAYOUT_IMPORT_FAILED", message: String(describing: error))
         }
+    }
+
+    private func exportDerivedGDS(_ document: LayoutDocument, converter: MaskDataFormatConverter,
+        maximum: UInt64, context: FlowExecutionContext) async throws -> Data {
+        let temporary = FileManager.default.temporaryDirectory.appending(
+            path: "xcircuite-layout-export-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        let path = temporary.appending(path: "derived.gds")
+        let outcome: Swift.Result<Data, any Error>
+        do {
+            try await context.checkCancellation()
+            try converter.exportDocument(document, to: path, format: .gds)
+            let handle = try FileHandle(forReadingFrom: path)
+            let readOutcome: Swift.Result<Data, any Error>
+            do {
+                var bytes = Data()
+                while true {
+                    try await context.checkCancellation()
+                    let remaining = maximum - UInt64(bytes.count)
+                    let count = remaining >= 65_536 ? 65_536 : Int(remaining) + 1
+                    guard let chunk = try handle.read(upToCount: count), !chunk.isEmpty else { break }
+                    let actual = UInt64(bytes.count) + UInt64(chunk.count)
+                    guard actual <= maximum && actual <= UInt64(Int.max) else {
+                        throw ElectricalStandardLayoutImportError.derivedGDSLimitExceeded(
+                            maximum: min(maximum, UInt64(Int.max)), actual: actual)
+                    }
+                    bytes.append(chunk)
+                }
+                readOutcome = .success(bytes)
+            } catch { readOutcome = .failure(error) }
+            do { try handle.close() }
+            catch {
+                let primary: String?
+                if case .failure(let failure) = readOutcome { primary = failure.localizedDescription }
+                else { primary = nil }
+                throw ElectricalStandardLayoutImportError.temporaryExportCleanupFailed(
+                    path: path.path, primary: primary, cleanup: error.localizedDescription)
+            }
+            outcome = readOutcome
+        } catch { outcome = .failure(error) }
+        do { try FileManager.default.removeItem(at: temporary) }
+        catch {
+            let primary: String?
+            if case .failure(let failure) = outcome { primary = failure.localizedDescription }
+            else { primary = nil }
+            throw ElectricalStandardLayoutImportError.temporaryExportCleanupFailed(
+                path: temporary.path, primary: primary, cleanup: error.localizedDescription)
+        }
+        return try outcome.get()
     }
 
     private func validate(stage: FlowStageDefinition, context: FlowExecutionContext) throws {

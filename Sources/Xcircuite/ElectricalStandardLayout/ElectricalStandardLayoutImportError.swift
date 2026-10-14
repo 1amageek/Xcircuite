@@ -2,6 +2,7 @@ import Foundation
 
 public enum ElectricalStandardLayoutImportError: Error, Sendable, Hashable, Codable, LocalizedError {
     case derivedGDSLimitExceeded(maximum: UInt64, actual: UInt64)
+    case temporaryExportCleanupFailed(path: String, primary: String?, cleanup: String)
     case stageMismatch
     case missingTechnology
     case missingTechnologyLayerMapping([String])
@@ -19,6 +20,9 @@ public enum ElectricalStandardLayoutImportError: Error, Sendable, Hashable, Coda
         switch self {
         case let .derivedGDSLimitExceeded(maximum, actual):
             return "Derived GDS exceeds its publication byte limit: \(actual) > \(maximum)."
+        case let .temporaryExportCleanupFailed(path, primary, cleanup):
+            return "Temporary layout export cleanup failed at \(path): \(cleanup)." +
+                (primary.map { " Original failure: \($0)." } ?? "")
         case .stageMismatch:
             return "Electrical standard-layout import stage does not match the requested stage."
         case .missingTechnology:

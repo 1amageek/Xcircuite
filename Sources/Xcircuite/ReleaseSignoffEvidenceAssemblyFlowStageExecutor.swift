@@ -2,18 +2,20 @@ import CircuiteFoundation
 import DesignFlowKernel
 import Foundation
 import ReleaseCore
+import LogicEngineCore
+import LogicEngineRuntime
 
 public struct ReleaseSignoffEvidenceAssemblyFlowStageExecutor: FlowStageExecutor {
     public let stageID: String
     public let toolID: String
     private let requestInput: XcircuiteFlowInputReference
-    private let assembler: any ReleaseSignoffEvidenceAssembling
+    private let assembler: (any ReleaseSignoffEvidenceAssembling)?
 
     public init(
         stageID: String = "release.evidence-assembly",
         toolID: String = "xcircuite.release-evidence-assembler",
         requestInput: XcircuiteFlowInputReference,
-        assembler: any ReleaseSignoffEvidenceAssembling = DefaultReleaseSignoffEvidenceAssembler()
+        assembler: (any ReleaseSignoffEvidenceAssembling)? = nil
     ) {
         self.stageID = stageID
         self.toolID = toolID
@@ -67,7 +69,17 @@ public struct ReleaseSignoffEvidenceAssemblyFlowStageExecutor: FlowStageExecutor
                     message: "Release evidence assembly request does not match the flow run."
                 )
             }
-            let records = try await assembler.assemble(
+            let activeAssembler: any ReleaseSignoffEvidenceAssembling
+            if let assembler {
+                activeAssembler = assembler
+            } else {
+                activeAssembler = DefaultReleaseSignoffEvidenceAssembler(
+                    logicSynthesisLoader: NativeLogicSynthesisEngine(
+                        artifactStore: FileSystemLogicArtifactStore(rootDirectory: projectRoot)
+                    )
+                )
+            }
+            let records = try await activeAssembler.assemble(
                 request,
                 reading: context.infrastructure
             )

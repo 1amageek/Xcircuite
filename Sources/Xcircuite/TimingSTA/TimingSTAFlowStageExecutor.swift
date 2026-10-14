@@ -35,6 +35,11 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
             try await context.checkCancellation()
             try validate(stage: stage)
             let request = try await makeRequest(context: context)
+            if let ceiling = inputs.maximumInputBytes {
+                for binding in request.artifactBindings where binding.byteCount > ceiling {
+                    throw TimingSTAInputError.inputByteCeilingExceeded(byteCount: binding.byteCount, maximum: ceiling)
+                }
+            }
             try await XcircuiteCandidateStageInputConsumer()
                 .recordConsumptionIfRequired(
                     of: request.inputs,
@@ -50,18 +55,33 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
                 kind: .request,
                 mode: .immutable
             )
-            let executingEngine: any STAExecuting
-            if let engine {
-                executingEngine = engine
-            } else {
-                executingEngine = NativeSTAEngine(
-                    reader: FileSystemTimingArtifactReader(
-                        workspaceRoot: try context.xcircuiteProjectRoot()
-                    ),
-                    artifactStore: nil
+            let result: STAExecutionResult
+            if let ceiling = inputs.maximumInputBytes {
+                let reader = FileSystemTimingArtifactReader(
+                    workspaceRoot: try context.xcircuiteProjectRoot()
                 )
+                let resources = STAExecutionResources(reader: reader,
+                    sourceLimits: try LibertySourceParseLimits(maximumNestingDepth: 64),
+                    sourceResources: STALibertyResources(),
+                    limits: try STAExecutionLimits(maximumInputBytes: ceiling))
+                let bounded: any STAExecutionPreparing & STAPreparedExecuting
+                if let engine {
+                    guard let configured = engine as? any STAExecutionPreparing & STAPreparedExecuting else {
+                        throw TimingSTAInputError.injectedEngineDoesNotSupportInputByteCeiling
+                    }
+                    bounded = configured
+                } else {
+                    bounded = NativeSTAEngine(reader: reader, artifactStore: nil)
+                }
+                let prepared = try await bounded.prepare(request, resources: resources)
+                result = try await bounded.execute(prepared)
+            } else if let engine {
+                result = try await engine.execute(request)
+            } else {
+                result = try await NativeSTAEngine(
+                    reader: FileSystemTimingArtifactReader(workspaceRoot: try context.xcircuiteProjectRoot()),
+                    artifactStore: nil).execute(request)
             }
-            let result = try await executingEngine.execute(request)
             try await context.checkCancellation()
             let resultArtifact = try await persistResult(result, context: context)
             return try makeStageResult(
@@ -71,6 +91,31 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
             )
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
+        } catch let error as STAPreparationError {
+            try await context.checkCancellation()
+            if case .cancelled = error { throw CancellationError() }
+            let diagnostic = FlowDiagnostic(severity: .error,
+                code: "TIMING_STA_PREPARATION_REFUSED", message: String(describing: error))
+            return FlowStageResult(stageID: stageID, status: .blocked, diagnostics: [diagnostic],
+                gates: [FlowGateResult(gateID: stageID, status: .blocked, diagnostics: [diagnostic])])
+        } catch let error as STAExecutionError {
+            try await context.checkCancellation()
+            let status: FlowStageStatus
+            switch error {
+            case .cancelled: throw CancellationError()
+            case .underlying(let cause):
+                if let timing = cause as? TimingError {
+                    if case .artifactWriteFailed = timing { status = .failed }
+                    else { status = .blocked }
+                } else {
+                    status = .failed
+                }
+            }
+            let diagnostic = FlowDiagnostic(severity: .error,
+                code: "TIMING_STA_EXECUTION_ERROR", message: String(describing: error))
+            return FlowStageResult(stageID: stageID, status: status, diagnostics: [diagnostic],
+                gates: [FlowGateResult(gateID: stageID, status: status == .blocked ? .blocked : .failed,
+                    diagnostics: [diagnostic])])
         } catch let error as TimingSTAInputError {
             let diagnostic = FlowDiagnostic(
                 severity: .error,
@@ -105,6 +150,11 @@ public struct TimingSTAFlowStageExecutor: FlowStageExecutor {
         try FlowIdentifierValidator().validate(stageID, kind: .stageID)
         try FlowIdentifierValidator().validate(toolID, kind: .toolID)
         try inputs.validateCornerMapping()
+        if inputs.maximumInputBytes != nil, let engine {
+            guard engine is any STAExecutionPreparing & STAPreparedExecuting else {
+                throw TimingSTAInputError.injectedEngineDoesNotSupportInputByteCeiling
+            }
+        }
     }
 
     private func makeRequest(context: FlowExecutionContext) async throws -> STARequest {

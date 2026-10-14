@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import DesignFlowKernel
 import ToolQualification
@@ -41,10 +42,16 @@ struct FlowExecutionCancellationProbeTests {
             toolRegistry: ToolRegistry(),
             healthResults: [:]
         )
-        let probe = FlowExecutionCancellationProbe.make(context: context)
-
-        await #expect(throws: FlowRunLedgerPersistenceError.self) {
-            _ = try await probe()
+        let dispatched = Mutex(false)
+        await #expect(throws: FlowRunLedgerPersistenceError.artifactIntegrityFailure(
+            path: ".xcircuite/runs/\(runID)/cancellation.json",
+            reason: "Control byte count or digest mismatch."
+        )) {
+            _ = try await FlowExecutionCancellationProbe.withControl(context: context) { _ in
+                dispatched.withLock { $0 = true }
+                return true
+            }
         }
+        #expect(!dispatched.withLock { $0 })
     }
 }

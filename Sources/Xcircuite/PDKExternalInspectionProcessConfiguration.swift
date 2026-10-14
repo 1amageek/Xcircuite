@@ -9,13 +9,21 @@ public struct PDKExternalInspectionProcessConfiguration: Sendable, Hashable, Cod
     public var redactedArgumentIndexes: [Int]
     public var workingDirectoryPath: String?
     public var timeoutSeconds: Double
+    public var maximumOutputByteCount: UInt64?
+    public var cleanupTimeoutSeconds: Double?
+    public static let defaultMaximumOutputByteCount: UInt64 = 64 * 1_024 * 1_024
+    public static let defaultCleanupTimeoutSeconds: Double = 2
+    public var resolvedMaximumOutputByteCount: UInt64 { maximumOutputByteCount ?? Self.defaultMaximumOutputByteCount }
+    public var resolvedCleanupTimeoutSeconds: Double { cleanupTimeoutSeconds ?? Self.defaultCleanupTimeoutSeconds }
 
     public init(
         executablePath: String,
         arguments: [String] = [],
         redactedArgumentIndexes: [Int] = [],
         workingDirectoryPath: String? = nil,
-        timeoutSeconds: Double = 300
+        timeoutSeconds: Double = 300,
+        maximumOutputByteCount: UInt64? = nil,
+        cleanupTimeoutSeconds: Double? = nil
     ) {
         self.schemaVersion = Self.currentSchemaVersion
         self.executablePath = executablePath
@@ -23,6 +31,8 @@ public struct PDKExternalInspectionProcessConfiguration: Sendable, Hashable, Cod
         self.redactedArgumentIndexes = redactedArgumentIndexes
         self.workingDirectoryPath = workingDirectoryPath
         self.timeoutSeconds = timeoutSeconds
+        self.maximumOutputByteCount = maximumOutputByteCount
+        self.cleanupTimeoutSeconds = cleanupTimeoutSeconds
     }
 
     public func validate() throws {
@@ -37,6 +47,14 @@ public struct PDKExternalInspectionProcessConfiguration: Sendable, Hashable, Cod
         }
         guard timeoutSeconds.isFinite, timeoutSeconds > 0 else {
             throw PDKExternalInspectionProcessConfigurationError.invalidTimeout(timeoutSeconds)
+        }
+        guard resolvedMaximumOutputByteCount > 0, resolvedMaximumOutputByteCount <= UInt64(Int.max) else {
+            throw PDKExternalInspectionProcessConfigurationError.invalidMaximumOutputByteCount(resolvedMaximumOutputByteCount)
+        }
+        let cleanupNanoseconds = (resolvedCleanupTimeoutSeconds * 1_000_000_000).rounded()
+        guard resolvedCleanupTimeoutSeconds.isFinite, resolvedCleanupTimeoutSeconds > 0,
+              cleanupNanoseconds.isFinite, cleanupNanoseconds >= 0, cleanupNanoseconds < Double(UInt64.max) else {
+            throw PDKExternalInspectionProcessConfigurationError.invalidCleanupTimeout(resolvedCleanupTimeoutSeconds)
         }
         guard redactedArgumentIndexes == Array(Set(redactedArgumentIndexes)).sorted(),
               redactedArgumentIndexes.allSatisfy(arguments.indices.contains) else {

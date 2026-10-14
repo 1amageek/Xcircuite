@@ -23,27 +23,6 @@ public enum LogicToolDescriptors {
         )
     }
 
-    public static func lowering() -> ToolDescriptor {
-        ToolDescriptor(
-            toolID: "logic-lowering",
-            displayName: "Native Logic Lowering",
-            kind: .rtlVerification,
-            version: "1.0.0",
-            capabilities: [
-                ToolCapability(
-                    operationID: "logic-lower",
-                    inputFormats: [.json],
-                    outputFormats: [.json]
-                ),
-            ],
-            trustProfile: ToolTrustProfile(level: .unknown),
-            environment: ToolEnvironment(
-                executablePath: "in-process",
-                platform: "macOS"
-            )
-        )
-    }
-
     public static func simulation() -> ToolDescriptor {
         ToolDescriptor(
             toolID: "logic-simulation",

@@ -6,7 +6,7 @@ extension XcircuiteFlowCLICommand {
         context: XcircuiteFlowCLIExecutionContext,
         operation: (XcircuiteFlowRuntime) async throws -> Value) async throws -> Value {
         let hasProfile = spec.executors.contains { executor in
-            switch executor { case .profileSimulation, .profileSTA: true; default: false }
+            switch executor { case .profileSimulation, .profileSTA, .releaseAuthorization: true; default: false }
         }
         let session: XcircuiteWorkspaceSession?
         if hasProfile, let host = context.databaseHost {
@@ -19,6 +19,10 @@ extension XcircuiteFlowCLICommand {
             result = try await operation(runtime)
         } catch {
             if let session, case .cleanupFailed(let failures) = await session.shutdown() {
+                if let pending = error as? XcircuitePendingProcessCleanupError {
+                    throw XcircuitePendingProcessCleanupError(failures: pending.failures,
+                        secondaryIssues: pending.secondaryIssues + failures.map(\.diagnosticDescription))
+                }
                 throw XcircuiteFlowCLIError.databaseHostCleanupFailed(primary: String(describing: error),
                     cleanup: failures.map(\.diagnosticDescription).sorted().joined(separator: ", "))
             }

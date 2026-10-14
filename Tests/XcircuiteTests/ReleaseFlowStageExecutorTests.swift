@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import CircuiteFoundationCrypto
 import DesignDatabaseCore
 import DesignFlowKernel
 import Foundation
@@ -332,13 +333,29 @@ struct ReleaseFlowStageExecutorTests {
             pdkDigest: String(repeating: "2", count: 64),
             finalLayoutDigest: String(repeating: "3", count: 64)
         )
+        let reviewedData = try encode(FlowStageResult(
+            stageID: "release.authorization",
+            status: .succeeded,
+            artifacts: [bundleArtifact]
+        ))
+        let reviewedArtifact = try makeArtifact(
+            artifactID: "release-reviewed-stage-result",
+            path: "release/reviewed-stage-result.json",
+            role: .output,
+            kind: .report,
+            format: .json,
+            digestHexadecimalValue: SHA256ContentDigester().digest(data: reviewedData).hexadecimalValue,
+            byteCount: UInt64(reviewedData.count),
+            producer: producer
+        )
         let evaluatedAt = Date()
         let exactReleaseBundle = try makeExactReleaseBundle(
-            retained: [bundleArtifact, planArtifact, qualificationArtifact],
+            retained: [bundleArtifact, planArtifact, reviewedArtifact, qualificationArtifact],
             approvals: [planArtifact],
             qualifications: [qualificationArtifact]
         )
         return ReleaseAuthorizationRequest(
+            rootRevision: exactReleaseBundle.rootRevision,
             runID: runID,
             stageID: "release.authorization",
             signoffBundle: signoffBundle,
@@ -351,7 +368,7 @@ struct ReleaseFlowStageExecutorTests {
                 createdAt: evaluatedAt,
                 evidence: FlowApprovalEvidenceBinding(
                     plan: planArtifact,
-                    stageResult: bundleArtifact
+                    stageResult: reviewedArtifact
                 )
             ),
             approvalArtifacts: [planArtifact],
@@ -359,6 +376,7 @@ struct ReleaseFlowStageExecutorTests {
             artifactBindings: try [
                 bundleArtifact,
                 planArtifact,
+                reviewedArtifact,
                 qualificationArtifact,
             ].map { try $0.releaseBinding() },
             toolTrustDecisions: [],
@@ -614,6 +632,15 @@ struct ReleaseFlowStageExecutorTests {
                 version: "1.0.0"
             )
         )
+        let reviewedArtifact = try writeArtifact(
+            encode(FlowStageResult(stageID: "release.authorization", status: .succeeded,
+                artifacts: [bundleArtifact])),
+            path: "release/reviewed-stage-result.json",
+            kind: .report,
+            format: .json,
+            root: root,
+            producer: try releaseFixtureProducer()
+        )
         let approval = FlowApprovalRecord(
             runID: runID,
             stageID: "release.authorization",
@@ -623,7 +650,7 @@ struct ReleaseFlowStageExecutorTests {
             createdAt: issuedAt.addingTimeInterval(0.25),
             evidence: FlowApprovalEvidenceBinding(
                 plan: planArtifact,
-                stageResult: bundleArtifact
+                stageResult: reviewedArtifact
             )
         )
         let authorizationProducer = try ProducerIdentity(
@@ -639,6 +666,7 @@ struct ReleaseFlowStageExecutorTests {
                 layout,
                 evidence,
                 planArtifact,
+                reviewedArtifact,
                 qualificationArtifact,
             ],
             approvals: [planArtifact],
@@ -660,6 +688,7 @@ struct ReleaseFlowStageExecutorTests {
                 inputs: [
                     bundleArtifact.reference,
                     planArtifact.reference,
+                    reviewedArtifact.reference,
                     evidence.reference,
                 ],
                 startedAt: issuedAt.addingTimeInterval(0.25),
@@ -810,6 +839,7 @@ struct ReleaseFlowStageExecutorTests {
     private func makeArtifact(
         artifactID: String? = nil,
         path: String,
+        role: ArtifactRole = .input,
         kind: ArtifactKind,
         format: ArtifactFormat,
         digestHexadecimalValue: String,
@@ -823,7 +853,7 @@ struct ReleaseFlowStageExecutorTests {
             ),
             byteCount: byteCount,
             descriptor: ArtifactDescriptor(
-                role: .input,
+                role: role,
                 kind: kind,
                 format: format
             )
@@ -900,6 +930,7 @@ struct ReleaseFlowStageExecutorTests {
             identities.append(identity)
         }
         return ReleaseExactBundle(
+            rootRevision: revision,
             databaseRevisions: [ReleaseDatabaseRevisionBinding(
                 databaseRole: "design",
                 revision: revision

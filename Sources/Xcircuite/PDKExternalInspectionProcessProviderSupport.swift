@@ -20,15 +20,18 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
     let configuration: PDKExternalInspectionProcessConfiguration
     let stageID: String
     let runner: any PDKExternalInspectionProcessRunning
+    let cleanupOwner: (any XcircuitePendingProcessCleanupRetaining)?
 
     init(
         configuration: PDKExternalInspectionProcessConfiguration,
         stageID: String,
-        runner: any PDKExternalInspectionProcessRunning
+        runner: any PDKExternalInspectionProcessRunning,
+        cleanupOwner: (any XcircuitePendingProcessCleanupRetaining)? = nil
     ) {
         self.configuration = configuration
         self.stageID = stageID
         self.runner = runner
+        self.cleanupOwner = cleanupOwner
     }
 
     func execute<Request: Encodable>(
@@ -143,7 +146,7 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
             )
         }
         let startedAt = Date()
-        var processOutcome = await run(
+        var processOutcome = try await run(
             executablePath: executableURL.path,
             arguments: arguments,
             workingDirectory: workingDirectory,
@@ -164,8 +167,8 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
             )
         }
 
-        let standardOutputData = Data(processOutcome.standardOutput.utf8)
-        let standardErrorData = Data(processOutcome.standardError.utf8)
+        let standardOutputData = processOutcome.standardOutputData
+        let standardErrorData = processOutcome.standardErrorData
         let resultData = try resultData(
             resultURL: resultURL,
             standardOutput: processOutcome.standardOutput,
@@ -412,77 +415,59 @@ struct PDKExternalInspectionProcessProviderSupport: Sendable {
         workingDirectory: URL,
         runID: String,
         projectRoot: URL
-    ) async -> ProcessOutcome {
+    ) async throws -> ProcessOutcome {
         do {
-            let result = try await runner.run(
-                executablePath: executablePath,
-                arguments: arguments,
-                workingDirectory: workingDirectory,
-                timeoutSeconds: configuration.timeoutSeconds,
-                cancellationCheck: FlowExecutionCancellationProbe.make(
-                    runID: runID,
-                    projectRoot: projectRoot
-                )
-            )
-            let failure: PDKExternalInspectionProcessError?
-            if result.exitCode == 0 {
-                failure = nil
-            } else {
-                failure = .nonZeroExit(result.exitCode)
+            let operation: @Sendable (TimedProcessControl) async throws -> TimedProcessResult = { control in
+                try await runner.run(executablePath: executablePath, arguments: arguments,
+                    workingDirectory: workingDirectory, timeoutSeconds: configuration.timeoutSeconds,
+                    maximumOutputByteCount: configuration.resolvedMaximumOutputByteCount,
+                    cleanupTimeoutSeconds: configuration.resolvedCleanupTimeoutSeconds, control: control)
             }
-            return ProcessOutcome(
-                exitCode: result.exitCode,
-                standardOutput: result.standardOutput,
-                standardError: result.standardError,
-                failure: failure
-            )
+            let result: TimedProcessResult
+            if let cleanupOwner {
+                result = try await FlowExecutionCancellationProbe.withControl(runID: runID, projectRoot: projectRoot,
+                    cleanupOwner: cleanupOwner, cleanupTimeoutSeconds: configuration.resolvedCleanupTimeoutSeconds,
+                    processExecutablePath: executablePath, operation: operation)
+            } else {
+                result = try await FlowExecutionCancellationProbe.withControl(runID: runID, projectRoot: projectRoot,
+                    processExecutablePath: executablePath, operation: operation)
+            }
+            return ProcessOutcome(exitCode: result.exitCode,
+                standardOutputData: result.standardOutputData, standardErrorData: result.standardErrorData,
+                failure: result.exitCode == 0 ? nil : .nonZeroExit(result.exitCode))
         } catch let error as TimedProcessError {
-            let streams = processStreams(from: error)
-            return ProcessOutcome(
-                exitCode: nil,
-                standardOutput: streams.standardOutput,
-                standardError: streams.standardError,
-                failure: processError(from: error)
-            )
+            try await FlowExecutionCancellationProbe.closeCleanup(after: error, timeoutSeconds: configuration.resolvedCleanupTimeoutSeconds)
+            if case .executionFailed(let failure) = error {
+                let mapped: PDKExternalInspectionProcessError
+                switch failure.cause {
+                case .cancelled: mapped = .cancelled
+                case .timedOut(let seconds): mapped = .timedOut(seconds)
+                default: mapped = .processFailed(error.localizedDescription)
+                }
+                return ProcessOutcome(exitCode: nil, standardOutputData: failure.standardOutputData,
+                    standardErrorData: failure.standardErrorData, failure: mapped)
+            }
+            return ProcessOutcome(exitCode: nil, standardOutputData: Data(), standardErrorData: Data(),
+                failure: .processFailed(error.localizedDescription))
+        } catch let pending as XcircuitePendingProcessCleanupError {
+            // Runtime already owns the pending handles; artifacts retain exact captured bytes.
+            return ProcessOutcome(exitCode: nil, standardOutputData: pending.failures.first?.standardOutputData ?? Data(),
+                standardErrorData: pending.failures.first?.standardErrorData ?? Data(),
+                failure: .processFailed(pending.localizedDescription))
+        } catch is CancellationError {
+            return ProcessOutcome(exitCode: nil, standardOutputData: Data(), standardErrorData: Data(), failure: .cancelled)
         } catch {
-            return ProcessOutcome(
-                exitCode: nil,
-                standardOutput: "",
-                standardError: "",
-                failure: .processFailed(error.localizedDescription)
-            )
-        }
-    }
-
-    private func processError(from error: TimedProcessError) -> PDKExternalInspectionProcessError {
-        switch error {
-        case .invalidConfiguration(let message), .launchFailed(_, let message),
-             .cancellationCheckFailed(_, let message, _, _):
-            .processFailed(message)
-        case .cancelled:
-            .cancelled
-        case .timedOut(_, let timeout, _, _):
-            .timedOut(timeout)
-        }
-    }
-
-    private func processStreams(
-        from error: TimedProcessError
-    ) -> (standardOutput: String, standardError: String) {
-        switch error {
-        case .invalidConfiguration, .launchFailed:
-            ("", "")
-        case .cancellationCheckFailed(_, _, let standardOutput, let standardError),
-             .cancelled(_, let standardOutput, let standardError),
-             .timedOut(_, _, let standardOutput, let standardError):
-            (standardOutput, standardError)
+            return ProcessOutcome(exitCode: nil, standardOutputData: Data(), standardErrorData: Data(),
+                failure: .processFailed(error.localizedDescription))
         }
     }
 
     private struct ProcessOutcome: Sendable {
         var exitCode: Int32?
-        var standardOutput: String
-        var standardError: String
+        var standardOutputData: Data
+        var standardErrorData: Data
         var failure: PDKExternalInspectionProcessError?
+        var standardOutput: String { String(decoding: standardOutputData, as: UTF8.self) }
+        var standardError: String { String(decoding: standardErrorData, as: UTF8.self) }
     }
 }

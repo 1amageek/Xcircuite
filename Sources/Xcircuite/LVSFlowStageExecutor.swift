@@ -197,10 +197,10 @@ public struct LVSFlowStageExecutor: FlowStageExecutor {
                 mode: .immutable
             )
             try await context.checkCancellation()
-            let executionResult = try await engine.run(
-                request,
-                cancellationCheck: FlowExecutionCancellationProbe.make(context: context)
-            )
+            let executionResult = try await FlowExecutionCancellationProbe.withControl(context: context) { control in
+                try await engine.run(request,
+                    cancellationCheck: FlowExecutionCancellationProbe.cancellationCheck(control: control))
+            }
             guard executionResult.request == request else {
                 throw LVSError.backendFailed(
                     "LVS execution result does not retain the verified flow request."

@@ -48,8 +48,9 @@ flowchart TD
 - Each source run executes native `moveCell` and native global routing with four SPECIALNETS of 240 DBU width. Its request, result, snapshot, DEF and manifest are retained and resolved publicly.
 - Import validates exact gate/PDK/library roots and the real producer pairing. Canonical DEF identity equals producer DEF identity with explicit purpose mapping. Candidate readback preserves the actual routed geometry.
 - Public standard-layout import uses that DEF, the selected cell LEF and original full master mask. Derived TOP/U1 retains original INV shapes and both MOS W/L.
-- Device-aware native PEX configuration uses the derived GDS's existing source-bound top pins and verifies their rectangles against the retained DEF. Each version-3 source-declared selector records the captured net's actual owning occurrence, source cell name and declared net name; canonical output names remain separate. Actual backend preparation resolves these selectors into its own imported net UUIDs. Electrode faces use actual captured coordinates and pin indices retain the lower owner's exact-input ordering contract. It supplies no supplemental replacement pins. It retains four connected components, four nets, four top-level pins, two devices, and no short/open. Child occurrence pin inventory is preserved and distinguished from the top-level invariant. The checker default vss warning is retained separately from this identity proof.
+- Device-aware native PEX configuration uses the derived GDS's existing source-bound top pins and verifies their rectangles against the retained DEF. Each version-3 source-declared selector records the captured net's actual owning occurrence, source cell name and declared net name; canonical output names remain separate. Actual backend preparation resolves these selectors into its own imported net UUIDs. Electrode faces use actual captured coordinates and pin indices retain the lower owner's exact-input ordering contract. It supplies no supplemental replacement pins. It retains four connected components, four nets, four top-level pins, two devices, and no short/open. Child occurrence pin inventory is preserved and distinguished from the top-level invariant. The native source-connectivity report proves exact required-root-terminal closure against the retained SPICE. TOP and its single INV occurrence each contribute the original four terminal identities, yielding eight distinct source occurrence/node identities. All four extracted root pin nodes match; unmatched extracted nodes, missing required source nodes and checker diagnostics are empty, and no source-connectivity warning is present.
 - PEX, DRC and LVS consume the same derived GDS; STA consumes the actual PEX SPEF. Distributed IR and SPEF operators remain intact. Native STA uses its documented cap-load reduction, not distributed RC propagation.
+- The actual measured Liberty grammar separates signal `pin(in/out)` from retained `pg_pin(vdd/vss)` and their related power/ground metadata. The parsed `TimingCell.pins` inventory must equal `in/out` before timing design assembly. The Native STA fixture projects only those two instance signal connections; all four top-level ports and nets, four physical instance connections, original Liberty bytes and complete SPEF remain unchanged. This independent timing projection claims neither a mapped receipt nor power/ground timing analysis. No supply pin is fabricated as a normal timing pin or arc.
 - Native DRC explicitly requests `deviceAwareMOS` through the public DRC options, matching the PEX electrical interpretation. The actual retained DRC request must preserve that selection. The lower owner separates MOS channels for electrical connectivity while physical DRC still evaluates the original full mask and rules; no device inference, geometry replacement or short-diagnostic suppression is used.
 - Actual effective output load and input slew must lie within every measured Liberty table. Out-of-grid input fails; coefficients, source geometry and SPEF are not adjusted to obtain success.
 - Five stage results and runtime-produced attestations bind the exact candidate receipt. Physical review consumption includes the manifest and every artifact named by it.
@@ -65,9 +66,33 @@ Every test invocation owns one UUID directory, workspace store and backing datab
 
 ## Failure, Concurrency, and Constraints
 
+The fixture owner selects `maximumInputBytes: 16 * 1024 * 1024` for native STA before a fresh run's initial immutable plan. The retained complete SPEF measured 9,012,063 bytes; the prior retained run's other exact inputs measured 777 bytes (design), 2,276 bytes (Liberty), 91 bytes (SDC) and 3,929 bytes (PDK manifest). This operational selection uses the host's [positive per-input byte-ceiling contract](../../Sources/Xcircuite/TimingSTA/DESIGN.md). The fixture preserves original master, measured Liberty, constraints and PDK source bytes, distributed SPEF operators, sample laws and characterization. It never changes the ceiling during same-run resume. An input above the selected ceiling remains a structured capacity refusal. These observations belong to this nonproduction fixture and its retained inputs.
+
 The suite has one lifecycle method and a bounded time limit. It shares no mutable fixture state with other suites. Actual native failure, stage failure, grid refusal, unknown mutation/retention outcome or close failure is a test failure with retained diagnostics; none becomes a successful placeholder. The native routing technology input uses the admitted LEF routing subset: units, direction, pitch, offset, width and spacing, with the unique site supplied by the unchanged cell LEF. Manufacturing geometry rules remain owned by the original canonical technology JSON consumed by native TOP DRC. Unsupported LEF manufacturing-grid declarations are not asserted as native routing capability. Actual routed TOP DRC admission and PEX grid admission are runtime observations to be established, not inherited from the standalone master proof.
 
 ## Verification and Change Impact
+
+`sameCandidateBuiltCLIAvailabilityRepairApprovalAndResume` uses the built
+`xcircuite-flow` executable with the existing native candidate and five-engine
+feedback profile. It creates a genuine output-directory obstruction, retains the
+failed run, removes that obstruction, and resumes the identical candidate and
+immutable plan into its human review gate with status `blocked`. A persisted
+rejection makes another resume `failed` without advancing any stage; approval
+then permits the same run to finish. Exact commit, plan bytes, original
+source digests, ledger revisions, diagnostics, and review artifacts remain
+inspectable. This is availability repair. Geometry repair is proved separately
+by the sibling-from-one-base lifecycle below; an immutable candidate is never
+mutated in place. The CLI proof is explicitly enabled by
+`LSI_XCIRCUITE_FLOW_EXECUTABLE`, and captures each invocation's raw output with
+bounded process execution in the newly selected evidence directory.
+
+`exactCandidateGraphAndCurrentClaimComeFromTheDatabase` composes the real
+authenticated SQLite handle, candidate outcome, retained retention request,
+exact resolver snapshots and current claim lookup. The default release
+authorizer receives these facts and rejects independently invalid signoff and
+approval evidence. Releasing the real claim makes the same retained historical
+receipt inadmissible. This proves facts intake and refusal, not production tool
+qualification or human publication authority.
 
 `sameBaseNativeCandidateRepairReviewAndCollection` proves source identities, actual candidate snapshots, all five feedback/attestations, rejection, exact acceptance CAS, active-claim refusal, release/collection and accepted/base preservation. Changes to routing/import, capture units, sample law, characterization, attestation consumption, retention or collection require this owner proof; root owns build, focused runtime, integration review and commit.
 

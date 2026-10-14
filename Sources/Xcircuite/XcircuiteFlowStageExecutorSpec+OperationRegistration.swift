@@ -3,7 +3,7 @@ public extension XcircuiteFlowStageExecutorSpec {
         switch self {
         case .logicElaboration, .powerIntent:
             "logic-design"
-        case .logicLowering, .logicSimulation, .logicSynthesis,
+        case .logicSimulation, .logicSynthesis,
              .logicEquivalence, .logicEvidenceValidation:
             "logic-execution"
         case .layoutCommand:
@@ -41,7 +41,6 @@ public extension XcircuiteFlowStageExecutorSpec {
     var operationHandlerIdentity: String {
         switch self {
         case .logicElaboration: "Xcircuite.LogicElaborationFlowStageExecutor"
-        case .logicLowering: "Xcircuite.LogicLoweringFlowStageExecutor"
         case .logicSimulation: "Xcircuite.LogicSimulationFlowStageExecutor"
         case .powerIntent: "Xcircuite.PowerIntentFlowStageExecutor"
         case .layoutCommand: "Xcircuite.LayoutCommandFlowStageExecutor"

@@ -29,7 +29,9 @@ struct PhysicalCandidateTiming: Sendable {
         #expect(measurement.masterDigests == master.contentDigests)
         let bytes = try Data(contentsOf: destination.appending(path: "INV.lib"))
         let parsed = try LibertyParser().parse(bytes)
-        let arc = try #require(try parsed.cell(named: "INV").arcs(from: "in", to: "out").first)
+        let timingCell = try parsed.cell(named: "INV")
+        try #require(Set(timingCell.pins.map(\.name)) == Set(["in", "out"]))
+        let arc = try #require(timingCell.arcs(from: "in", to: "out").first)
         #expect(arc.sense == .negativeUnate)
         let tables = [arc.delayRise, arc.delayFall, arc.transitionRise, arc.transitionFall]
         let low = try #require(tables.compactMap { $0.inputSlews.first }.max())
@@ -38,7 +40,7 @@ struct PhysicalCandidateTiming: Sendable {
         let designValue = TimingDesign(topDesignName: "TOP", ports: [
             .init(name: "in", direction: .input), .init(name: "out", direction: .output),
             .init(name: "vdd", direction: .bidirectional), .init(name: "vss", direction: .bidirectional)
-        ], instances: [.init(name: "U1", cell: "INV", connections: ["in": "in", "out": "out", "vdd": "vdd", "vss": "vss"])],
+        ], instances: [.init(name: "U1", cell: "INV", connections: ["in": "in", "out": "out"])],
             nets: PhysicalCandidateFixture.ports.map { .init(name: $0, capacitance: $0 == "out" ? externalLoad : 0) })
         let design = try await store.persistProjectArtifact(content: PhysicalInverterCharacterizationFixture.encode(designValue),
             logicalID: "same-inverter-timing-design", relativePath: ArtifactRelativePath(segments: ["timing-design.json"]),
@@ -105,7 +107,7 @@ struct PhysicalCandidateTiming: Sendable {
                 artifactID: "canonical-spef-roundtrip-fixture_nominal", kind: .parasitics, format: .spef)),
             topDesignName: "TOP", processID: manifest.processID, pdkVersion: manifest.version,
             pdkDigest: pdk.reference.digest.hexadecimalValue, modeIDs: ["sample_nominal"], cornerIDs: ["fixture_nominal"],
-            analysisKinds: [.setup], requiresPostLayoutInputs: true)
+            analysisKinds: [.setup], requiresPostLayoutInputs: true, maximumInputBytes: 16 * 1024 * 1024)
     }
 
     func check(load: Double) throws {

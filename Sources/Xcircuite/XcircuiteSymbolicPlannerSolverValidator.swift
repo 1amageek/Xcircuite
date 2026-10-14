@@ -45,6 +45,8 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
                 executablePath: request.executablePath,
                 arguments: request.arguments,
                 timeoutSeconds: request.timeoutSeconds,
+                maximumOutputByteCount: request.maximumOutputByteCount,
+                cleanupTimeoutSeconds: request.cleanupTimeoutSeconds,
                 domainArtifactID: request.domainArtifactID,
                 domainPath: request.domainPath,
                 problemArtifactID: request.problemArtifactID,
@@ -802,7 +804,9 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         process.currentDirectoryURL = workingDirectoryURL
 
         let startedAt = Self.currentTimestamp()
-        let outcome = await runProofChecker(process: process, timeoutSeconds: request.proofCheckerTimeoutSeconds)
+        let outcome = try await runProofChecker(process: process, timeoutSeconds: request.proofCheckerTimeoutSeconds,
+            maximumOutputByteCount: request.resolvedProofCheckerMaximumOutputByteCount,
+            cleanupTimeoutSeconds: request.resolvedProofCheckerCleanupTimeoutSeconds, runID: request.runID, projectRoot: projectRoot)
         let finishedAt = Self.currentTimestamp()
         let status = proofValidationStatus(for: outcome)
         var validation = XcircuiteSymbolicPlannerProofValidation(
@@ -827,8 +831,8 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         )
         let artifactSet = try await artifactStore.persistSymbolicPlannerProofValidation(
             validation,
-            standardOutput: outcome.standardOutput,
-            standardError: outcome.standardError,
+            standardOutputData: outcome.standardOutputData,
+            standardErrorData: outcome.standardErrorData,
             runID: request.runID,
             projectRoot: projectRoot
         )
@@ -972,121 +976,65 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         }
     }
 
-    private func runProofChecker(process: Process, timeoutSeconds: Double) async -> ProofProcessOutcome {
+    private func runProofChecker(
+        process: Process,
+        timeoutSeconds: Double,
+        maximumOutputByteCount: UInt64,
+        cleanupTimeoutSeconds: Double,
+        runID: String,
+        projectRoot: URL
+    ) async throws -> ProofProcessOutcome {
         do {
-            let result = try await TimedProcessRunner(timeoutSeconds: timeoutSeconds).run(process: process)
-            return ProofProcessOutcome(
-                exitCode: result.exitCode,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: result.standardOutput,
-                standardError: result.standardError,
-                diagnostics: result.exitCode == 0 ? [] : [
-                    XcircuiteSymbolicPlannerProofValidationDiagnostic(
-                        severity: "error",
-                        code: "proof-checker-non-zero-exit",
-                        message: "Symbolic planner proof checker exited with code \(result.exitCode)."
-                    ),
-                ]
-            )
+            let result = try await FlowExecutionCancellationProbe.withControl(runID: runID, projectRoot: projectRoot,
+                processExecutablePath: process.executableURL?.path(percentEncoded: false)) { control in
+                try await TimedProcessRunner(timeoutSeconds: timeoutSeconds,
+                    maximumOutputByteCount: maximumOutputByteCount, cleanupTimeoutSeconds: cleanupTimeoutSeconds)
+                    .run(process: process, control: control)
+            }
+            return ProofProcessOutcome(exitCode: result.exitCode, didTimeout: false, didCancel: false,
+                standardOutputData: result.standardOutputData, standardErrorData: result.standardErrorData,
+                diagnostics: result.exitCode == 0 ? [] : [.init(severity: "error", code: "proof-checker-non-zero-exit",
+                    message: "Symbolic planner proof checker exited with code \(result.exitCode).")])
         } catch let error as TimedProcessError {
+            try await FlowExecutionCancellationProbe.closeCleanup(after: error, timeoutSeconds: cleanupTimeoutSeconds)
             return proofOutcome(for: error)
+        } catch let cancellation as FlowRunCancellationError {
+            throw cancellation
+        } catch is CancellationError {
+            return ProofProcessOutcome(exitCode: nil, didTimeout: false, didCancel: true,
+                standardOutputData: Data(), standardErrorData: Data(),
+                diagnostics: [.init(severity: "error", code: "proof-checker-cancelled", message: "Process execution was cancelled before launch.")])
         } catch {
-            return ProofProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: "",
-                standardError: "",
-                diagnostics: [
-                    XcircuiteSymbolicPlannerProofValidationDiagnostic(
-                        severity: "error",
-                        code: "proof-checker-process-runner-error",
-                        message: error.localizedDescription
-                    ),
-                ]
-            )
+            return ProofProcessOutcome(exitCode: nil, didTimeout: false, didCancel: false,
+                standardOutputData: Data(), standardErrorData: Data(),
+                diagnostics: [.init(severity: "error", code: "proof-checker-process-runner-error", message: error.localizedDescription)])
         }
     }
 
     private func proofOutcome(for error: TimedProcessError) -> ProofProcessOutcome {
+        let code: String
+        var didTimeout = false
+        var didCancel = false
+        var output = Data()
+        var errorOutput = Data()
         switch error {
-        case .invalidConfiguration(let message):
-            return ProofProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: "",
-                standardError: "",
-                diagnostics: [
-                    XcircuiteSymbolicPlannerProofValidationDiagnostic(
-                        severity: "error",
-                        code: "proof-checker-invalid-process-configuration",
-                        message: message
-                    ),
-                ]
-            )
-        case .launchFailed(_, let message):
-            return ProofProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: "",
-                standardError: "",
-                diagnostics: [
-                    XcircuiteSymbolicPlannerProofValidationDiagnostic(
-                        severity: "error",
-                        code: "proof-checker-launch-failed",
-                        message: message
-                    ),
-                ]
-            )
-        case .cancellationCheckFailed(_, let message, let standardOutput, let standardError):
-            return ProofProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: standardOutput,
-                standardError: standardError,
-                diagnostics: [
-                    XcircuiteSymbolicPlannerProofValidationDiagnostic(
-                        severity: "error",
-                        code: "proof-checker-cancellation-check-failed",
-                        message: message
-                    ),
-                ]
-            )
-        case .cancelled(_, let standardOutput, let standardError):
-            return ProofProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: true,
-                standardOutput: standardOutput,
-                standardError: standardError,
-                diagnostics: [
-                    XcircuiteSymbolicPlannerProofValidationDiagnostic(
-                        severity: "error",
-                        code: "proof-checker-cancelled",
-                        message: "Symbolic planner proof checker process was cancelled."
-                    ),
-                ]
-            )
-        case .timedOut(_, let timeoutSeconds, let standardOutput, let standardError):
-            return ProofProcessOutcome(
-                exitCode: nil,
-                didTimeout: true,
-                didCancel: false,
-                standardOutput: standardOutput,
-                standardError: standardError,
-                diagnostics: [
-                    XcircuiteSymbolicPlannerProofValidationDiagnostic(
-                        severity: "error",
-                        code: "proof-checker-timed-out",
-                        message: "Symbolic planner proof checker process timed out after \(timeoutSeconds) seconds."
-                    ),
-                ]
-            )
+        case .invalidConfiguration: code = "proof-checker-invalid-process-configuration"
+        case .launchFailed: code = "proof-checker-launch-failed"
+        case .executionFailed(let failure):
+            output = failure.standardOutputData
+            errorOutput = failure.standardErrorData
+            switch failure.cause {
+            case .cancelled: code = "proof-checker-cancelled"; didCancel = true
+            case .timedOut: code = "proof-checker-timed-out"; didTimeout = true
+            case .controlFailed: code = "proof-checker-cancellation-check-failed"
+            case .outputLimitExceeded: code = "proof-checker-output-limit-exceeded"
+            case .ioFailed: code = "proof-checker-process-io-failed"
+            case .cleanupIncomplete: code = "proof-checker-cleanup-incomplete"
+            }
         }
+        return ProofProcessOutcome(exitCode: nil, didTimeout: didTimeout, didCancel: didCancel,
+            standardOutputData: output, standardErrorData: errorOutput,
+            diagnostics: [.init(severity: "error", code: code, message: error.localizedDescription)])
     }
 
     private func proofValidationStatus(for outcome: ProofProcessOutcome) -> String {
@@ -1182,8 +1130,10 @@ public struct XcircuiteSymbolicPlannerSolverValidator: Sendable {
         var exitCode: Int32?
         var didTimeout: Bool
         var didCancel: Bool
-        var standardOutput: String
-        var standardError: String
+        var standardOutputData: Data
+        var standardErrorData: Data
+        var standardOutput: String { String(decoding: standardOutputData, as: UTF8.self) }
+        var standardError: String { String(decoding: standardErrorData, as: UTF8.self) }
         var diagnostics: [XcircuiteSymbolicPlannerProofValidationDiagnostic]
     }
 }

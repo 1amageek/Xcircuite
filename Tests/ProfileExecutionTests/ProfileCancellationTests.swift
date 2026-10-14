@@ -6,13 +6,15 @@ import Testing
 @testable import Xcircuite
 
 private final class JoiningExecution: SPICENativeExecuting {
-    private struct State { var started = false; var ended = false }
+    private struct State { var started = false; var ended = false; var nativeTokenCancelled = false }
     private let state = Mutex(State())
     var started: Bool { state.withLock { $0.started } }
     var ended: Bool { state.withLock { $0.ended } }
+    func noteDispatch() { state.withLock { $0.started = true } }
+    var nativeTokenCancelled: Bool { state.withLock { $0.nativeTokenCancelled } }
     func execute(_ prepared: consuming PreparedNativeSPICESimulation, cancellation: CancellationToken) async throws(SPICENativeExecutionError) -> SPICENativeSimulationOutput {
         state.withLock { $0.started = true }
-        defer { state.withLock { $0.ended = true } }
+        defer { state.withLock { $0.ended = true; $0.nativeTokenCancelled = cancellation.isCancelled } }
         do {
             while true { try await Task.sleep(for: .milliseconds(10)) }
         } catch { throw .cancelled }
@@ -43,7 +45,26 @@ struct ProfileCancellationTests {
         _ = try await fixture.store.persistCancellationRequest(.init(runID: fixture.runID, requestedBy: "fixture", reason: "cancel numerical execution"))
         await #expect(throws: FlowRunCancellationError.self) { _ = try await task.value }
         #expect(execution.ended)
+        #expect(execution.nativeTokenCancelled)
     }
+    @Test func retainedCancellationRefusesDispatchAndCancelsNativeToken() async throws {
+        let fixture = try await ProfileFixture.make()
+        defer { fixture.remove() }
+        _ = try await fixture.store.persistCancellationRequest(.init(runID: fixture.runID,
+            requestedBy: "fixture", reason: "cancel before native dispatch"))
+        let token = CancellationToken()
+        let execution = JoiningExecution()
+        await #expect(throws: FlowRunCancellationError.self) {
+            _ = try await ProfileExecutionCancellation().execute(context: fixture.context,
+                onCancel: { token.cancel() }) {
+                execution.noteDispatch()
+                return "unexpected dispatch"
+            }
+        }
+        #expect(!execution.started)
+        #expect(token.isCancelled)
+    }
+
     @Test func immutablePreparationAndMatchExistBeforeSameOwnerExecution() async throws {
         let fixture = try await ProfileFixture.make(); defer { fixture.remove() }
         let stage = try await fixture.execute(fixture.request(), executing: MutatingSimulationExecution(root: fixture.root))

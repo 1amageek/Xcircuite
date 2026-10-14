@@ -111,41 +111,42 @@ public struct XcircuiteFlowRuntime: Sendable {
     public func run(request: FlowOperationRequest) async throws -> FlowRunResult {
         let operationRequest = requestWithToolchainProfile(request)
         let artifactPreparer = flowRunArtifactPreparer()
-        let result = try await orchestrator.run(
-            request: operationRequest,
-            toolRegistry: toolRegistry,
-            healthResults: healthResults,
-            executors: executors,
-            artifactPreparer: artifactPreparer
-        )
+        let result: FlowRunResult
+        do {
+            result = try await orchestrator.run(
+                request: operationRequest,
+                toolRegistry: toolRegistry,
+                healthResults: healthResults,
+                executors: executors,
+                artifactPreparer: artifactPreparer
+            )
+        } catch {
+            try await rethrowWithPendingCleanup(error)
+        }
+        let pending = await workspaceStore.takePendingProcessCleanupFailures()
+        guard pending.isEmpty else { throw XcircuitePendingProcessCleanupError(failures: pending) }
         return result
     }
 
     public func resume(request: FlowRunResumeRequest) async throws -> FlowRunResumeResult {
-        do {
-            let ledger = try await workspaceStore.loadAttestedRunLedger(runID: request.runID)
-            let context = FlowExecutionContext(workspaceID: request.workspaceID, runID: request.runID,
-                infrastructure: workspaceStore, toolRegistry: toolRegistry, healthResults: healthResults)
-            for stage in ledger.stages {
-                if stage.artifacts.contains(where: { $0.logicalID == "profile-execution-record" }) {
-                    guard let verifier = profileResumeVerifiers.first(where: { $0.stageID == stage.stageID }) else {
-                        throw ProfileExecutionError.resumeMismatch("profile executor removed")
-                    }
-                    try await verifier.verifyReuse(stage: stage, context: context, store: workspaceStore)
-                } else if stage.status == .succeeded, profileResumeVerifiers.contains(where: { $0.stageID == stage.stageID }) {
-                    throw ProfileExecutionError.resumeMismatch("successful profile stage has no retained record")
-                }
-            }
-        }
+        let resumePreparer = XcircuiteProfileResumeArtifactPreparer(workspaceStore: workspaceStore,
+            verifiers: profileResumeVerifiers, toolRegistry: toolRegistry, healthResults: healthResults)
         let profileRecord = toolchainProfileRecord(runID: request.runID)
-        let result = try await resumer.resumeRun(
-            request: request,
-            toolRegistry: toolRegistry,
-            healthResults: healthResults,
-            executors: executors,
-            toolchainProfile: profileRecord,
-            artifactPreparer: nil
-        )
+        let result: FlowRunResumeResult
+        do {
+            result = try await resumer.resumeRun(
+                request: request,
+                toolRegistry: toolRegistry,
+                healthResults: healthResults,
+                executors: executors,
+                toolchainProfile: profileRecord,
+                artifactPreparer: resumePreparer
+            )
+        } catch {
+            try await rethrowWithPendingCleanup(error)
+        }
+        let pending = await workspaceStore.takePendingProcessCleanupFailures()
+        guard pending.isEmpty else { throw XcircuitePendingProcessCleanupError(failures: pending) }
         let reviewBundler = DefaultFlowRunReviewBundler(
             loader: workspaceStore,
             persistence: workspaceStore
@@ -164,6 +165,14 @@ public struct XcircuiteFlowRuntime: Sendable {
         var operationRequest = request
         operationRequest.toolchainProfile = profileRecord
         return operationRequest
+    }
+
+    private func rethrowWithPendingCleanup(_ error: any Error) async throws -> Never {
+        let pending = await workspaceStore.takePendingProcessCleanupFailures()
+        guard !pending.isEmpty else { throw error }
+        let issues = (error as? XcircuitePendingProcessCleanupError)?.secondaryIssues
+            ?? [String(describing: error)]
+        throw XcircuitePendingProcessCleanupError(failures: pending, secondaryIssues: issues)
     }
 
     private func toolchainProfileRecord(runID: String) -> FlowToolchainProfileRecord? {

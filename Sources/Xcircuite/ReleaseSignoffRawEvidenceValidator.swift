@@ -598,7 +598,7 @@ struct ReleaseSignoffRawEvidenceValidator: Sendable {
     private func lvsSourceKind(for kind: LVSArtifactRecord.Kind) -> ArtifactKind? {
         switch kind {
         case .layout: .layout
-        case .layoutNetlist, .schematicNetlist: .netlist
+        case .layoutNetlist, .schematicNetlist, .sourceDependency: .netlist
         case .technology, .extractionProfile: .technology
         case .extractionDeck: .ruleDeck
         case .waiver, .modelEquivalence, .terminalEquivalence, .devicePolicy: .constraint

@@ -8,8 +8,7 @@ import ElectricalSignoffEngine
 import Foundation
 import LogicIR
 import LogicDesignSerialization
-import LogicLegacySimulation
-import LogicLegacySynthesis
+import LogicEngineRuntime
 import PowerIntent
 import PEXEngine
 import PhysicalDesignCore
@@ -23,12 +22,15 @@ import LVSEngine
 
 public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAssembling {
     private let qualificationValidator: any ToolProcessQualificationEvidenceValidating
+    private let logicSynthesisLoader: (any LogicSynthesisArtifactLoading)?
 
     public init(
         qualificationValidator: any ToolProcessQualificationEvidenceValidating =
-            ToolProcessQualificationEvidenceValidator()
+            ToolProcessQualificationEvidenceValidator(),
+        logicSynthesisLoader: (any LogicSynthesisArtifactLoading)? = nil
     ) {
         self.qualificationValidator = qualificationValidator
+        self.logicSynthesisLoader = logicSynthesisLoader
     }
 
     public func assemble(
@@ -92,7 +94,8 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                 qualification: qualification,
                 designArtifact: request.designArtifact,
                 pdkArtifact: request.pdkArtifact,
-                evaluatedAt: request.evaluatedAt
+                evaluatedAt: request.evaluatedAt,
+                checkedDesignOutput: evaluatedEvidence.checkedDesignOutput
             )
             let inputs = uniqueArtifacts(evaluatedEvidence.provenance.inputs)
             records.append(ReleaseSignoffEvidenceReference(
@@ -268,7 +271,8 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
         qualification: ToolProcessQualificationEvidence,
         designArtifact: FlowArtifactBinding,
         pdkArtifact: FlowArtifactBinding,
-        evaluatedAt: Date
+        evaluatedAt: Date,
+        checkedDesignOutput: ArtifactReference?
     ) throws {
         let qualifiedImplementation = [provenance.producer] + provenance.supportingTools
         guard qualifiedImplementation.contains(where: {
@@ -282,13 +286,13 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                 "execution provenance does not identify the qualified implementation, version, and executable digest"
             )
         }
-        guard provenance.inputs.contains(where: {
+        guard (checkedDesignOutput == designArtifact.reference || provenance.inputs.contains(where: {
             matchesImmutableArtifact($0, designArtifact.reference)
-        }), provenance.inputs.contains(where: {
+        })), provenance.inputs.contains(where: {
             matchesImmutableArtifact($0, pdkArtifact.reference)
         }) else {
             throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
-                "execution provenance does not bind the exact release design and PDK artifacts"
+                "execution provenance or checked output does not bind the exact release design and consumed PDK artifacts"
             )
         }
         guard executionDate(provenance.completedAt) <= evaluatedAt else {
@@ -324,61 +328,25 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
         let requestData = try await artifacts.loadArtifactContent(for: source.requestArtifact)
         switch source.producer {
         case .logicSimulation:
-            let request = try decode(LogicSimulationRequest.self, from: requestData)
-            try request.validate()
-            try requireRunID(request.runID, expected: runID)
-            let result = try decode(LogicSimulationResult.self, from: data)
-            try requireRunID(result.runID, expected: runID)
-            try requireExactInputs(request.inputs, provenance: result.provenance)
-            try await verify(
-                result.artifacts,
-                bindings: source.allArtifacts,
-                reading: artifacts
+            if try containsField("observations", in: data) {
+                return try await evaluateCurrentSimulation(source, data: data, requestData: requestData,
+                    runID: runID, reading: artifacts)
+            }
+            throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation(
+                "Current simulation evidence requires retained source-based v3 observations; obsolete metadata simulation is not functional evidence."
             )
-            return EvaluatedEvidence(
-                evaluation: executionEvaluation(
-                    result.status,
-                    passed: result.payload.assertionFailureCount == 0,
-                    failureReason: "Functional simulation reported assertion failures."
-                ),
-                provenance: result.provenance
-            )
-        // FIXME(INCOMPLETE_IMPLEMENTATION): The release intake still consumes legacy structural metadata.
-        // DefaultReleaseSignoffEvidenceAssembler is the production caller. Functional release
-        // admission requires qualified exact actual-cell receipt replay; this branch always blocks.
         case .logicSynthesisEquivalence:
-            let evidence = try decode(LogicSynthesisEquivalenceEvidence.self, from: data)
-            try evidence.validate()
-            try requireRunID(evidence.runID, expected: runID)
-            let request = try decode(LogicSynthesisEquivalenceRequest.self, from: requestData)
-            try request.validate()
-            try requireRunID(request.runID, expected: runID)
-            try requireExactInputs(
-                [
-                    request.sourceDesign.artifact,
-                    request.mappedDesign.artifact,
-                    request.synthesisProvenance,
-                    request.pdkArtifact,
-                ],
-                provenance: evidence.provenance
-            )
-            guard request.mappedDesign.designDigest.caseInsensitiveCompare(designDigest) == .orderedSame else {
-                throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
-                    "mapped design digest does not match the release design artifact"
-                )
-            }
-            if let proofArtifact = evidence.proofArtifact {
-                _ = try await artifacts.loadArtifactContent(
-                    for: try requireBinding(
-                        for: proofArtifact,
-                        in: source.allArtifacts
+            if try containsField("receipt", in: data) {
+                guard try containsField("payload", in: data) else {
+                    throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation(
+                        "A raw equivalence observation has no retained synthesis execution provenance; use the current synthesis result and checked receipt."
                     )
-                )
+                }
+                return try await evaluateActualCellSynthesis(source, data: data, requestData: requestData,
+                    runID: runID, designDigest: designDigest, reading: artifacts)
             }
-            return EvaluatedEvidence(
-                evaluation: Evaluation(disposition: .blocked,
-                    reason: "Legacy structural comparison cannot establish actual-cell functional equivalence. Checked receipt replay and qualified release intake are required."),
-                provenance: evidence.provenance
+            throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation(
+                "Metadata-only structural synthesis is not actual-cell equivalence evidence; retain the current synthesis result and checked receipt."
             )
         case .rtlVerification:
             let request = try decode(RTLVerificationRequest.self, from: requestData)
@@ -397,7 +365,9 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                 $0.severity == .error || $0.severity == .warning
             }
             if source.axis == .formalProof,
-               (!request.proofView.requiresSolver || !result.payload.proofView.requiresSolver) {
+               (!request.proofView.requiresSolver || !result.payload.proofView.requiresSolver
+                || result.payload.proofEvidenceKind == .structuralComparison
+                || result.payload.proofEvidenceKind == .boundedTrace) {
                 return EvaluatedEvidence(evaluation: Evaluation(disposition: .blocked,
                     reason: "Structural comparison does not establish functional proof scope."), provenance: result.provenance)
             }
@@ -407,6 +377,7 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
                     && result.payload.proofView.requiresSolver
                     && !hasSignoffFinding
                     && result.payload.proofStatus == "proved"
+                    && result.payload.proofEvidenceKind != nil
                     && !result.payload.proofArtifactIDs.isEmpty
             return EvaluatedEvidence(
                 evaluation: executionEvaluation(
@@ -1252,8 +1223,97 @@ public struct DefaultReleaseSignoffEvidenceAssembler: ReleaseSignoffEvidenceAsse
     }
 }
 
-private extension DefaultReleaseSignoffEvidenceAssembler {
-    struct DFTArtifactReader: DFTArtifactReading {
+extension DefaultReleaseSignoffEvidenceAssembler {
+    private func containsField(_ key: String, in data: Data) throws -> Bool {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw ReleaseSignoffEvidenceAssemblyError.invalidArtifact("Domain result must be a JSON object.")
+        }
+        return object[key] != nil
+    }
+
+    func evaluateActualCellSynthesis(
+        _ source: ReleaseSignoffEvidenceSource,
+        data: Data,
+        requestData: Data,
+        runID: String,
+        designDigest: String,
+        reading artifacts: any FlowArtifactPersisting
+    ) async throws -> EvaluatedEvidence {
+        var request = try decode(LogicEngineRuntime.LogicSynthesisRequest.self, from: requestData)
+        try request.validate()
+        let result = try decode(LogicEngineRuntime.LogicSynthesisResult.self, from: data)
+        try requireRunID(request.runID, expected: runID)
+        try requireRunID(result.runID, expected: runID)
+        try requireExactInputs(request.inputs, provenance: result.provenance)
+        guard let logicSynthesisLoader else {
+            throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation(
+                "Actual-cell release intake requires a root-bound checked Runtime receipt loader."
+            )
+        }
+        try await verify(result.artifacts + request.inputs, bindings: source.allArtifacts, reading: artifacts)
+        let checked = try await logicSynthesisLoader.load(result.receipt, limits: request.limits)
+        // The stage owns its output location; every semantic request field remains exact.
+        request.artifactDirectory = checked.request.artifactDirectory
+        guard checked.request == request, checked.receipt == result.payload,
+              checked.receipt.netlist.reference.digest.hexadecimalValue.caseInsensitiveCompare(designDigest) == .orderedSame else {
+            throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch(
+                "Checked actual-cell request, receipt or mapped netlist differs from the release source."
+            )
+        }
+        try await verify(checked.request.inputs + checked.receipt.artifacts.map(\.reference),
+            bindings: source.allArtifacts, reading: artifacts)
+        return EvaluatedEvidence(evaluation: Evaluation(disposition: .passed, reason: nil),
+            provenance: result.provenance, checkedDesignOutput: checked.receipt.netlist.reference)
+    }
+
+    func evaluateCurrentSimulation(
+        _ source: ReleaseSignoffEvidenceSource,
+        data: Data,
+        requestData: Data,
+        runID: String,
+        reading artifacts: any FlowArtifactPersisting
+    ) async throws -> EvaluatedEvidence {
+        var request = try decode(LogicEngineRuntime.LogicSimulationRequest.self, from: requestData)
+        try request.validate()
+        let result = try decode(LogicEngineRuntime.LogicSimulationResult.self, from: data)
+        try requireRunID(request.runID, expected: runID)
+        try requireRunID(result.runID, expected: runID)
+        try requireExactInputs(request.inputs, provenance: result.provenance)
+        guard result.schemaVersion == LogicEngineRuntime.LogicSimulationRequest.currentSchemaVersion,
+              result.status == .completed, result.diagnostics.isEmpty,
+              result.provenance.producer.identifier == "logic.four-state.simulation",
+              result.artifactBindings.count == 2,
+              result.evidence.artifacts == result.artifacts else {
+            throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation("Invalid current four-state simulation envelope.")
+        }
+        try await verify(result.artifacts + request.inputs, bindings: source.allArtifacts, reading: artifacts)
+        let retainedRequestBinding = result.artifactBindings[0]
+        let retainedRequest = try decode(LogicEngineRuntime.LogicSimulationRequest.self,
+            from: await artifacts.loadArtifactContent(for: requireBinding(for: retainedRequestBinding.reference, in: source.allArtifacts)))
+        request.artifactDirectory = retainedRequest.artifactDirectory
+        let observations = try decode([LogicSimulationObservationRecord].self,
+            from: await artifacts.loadArtifactContent(for: requireBinding(for: result.artifactBindings[1].reference, in: source.allArtifacts)))
+        guard request == retainedRequest, result.observations == observations,
+              observations.count == request.events.count + 1 else {
+            throw ReleaseSignoffEvidenceAssemblyError.resultIdentityMismatch("Simulation request or retained observations differ from the result.")
+        }
+        if let receipt = request.mappedReceipt {
+            guard let logicSynthesisLoader else {
+                throw ReleaseSignoffEvidenceAssemblyError.resultContractViolation("Mapped simulation intake requires checked receipt replay.")
+            }
+            let checked = try await logicSynthesisLoader.load(receipt, limits: request.limits)
+            try await verify(checked.request.inputs + checked.receipt.artifacts.map(\.reference),
+                bindings: source.allArtifacts, reading: artifacts)
+        }
+        // FIXME(INCOMPLETE_IMPLEMENTATION): Current simulation has no specification acceptance contract.
+        // DefaultReleaseSignoffEvidenceAssembler consumes these observations in production.
+        // Release success requires independent retained assertions; ordinary execution remains complete.
+        return EvaluatedEvidence(evaluation: Evaluation(disposition: .blocked,
+            reason: "Four-state simulation v3 retains observations but no independent assertion or specification acceptance contract."),
+            provenance: result.provenance)
+    }
+
+    private struct DFTArtifactReader: DFTArtifactReading {
         let persistence: any FlowArtifactPersisting
 
         func data(for binding: DFTArtifactBinding) async throws -> Data {
@@ -1270,6 +1330,7 @@ private extension DefaultReleaseSignoffEvidenceAssembler {
     struct EvaluatedEvidence: Sendable, Hashable {
         var evaluation: Evaluation
         var provenance: ExecutionProvenance
+        var checkedDesignOutput: ArtifactReference? = nil
     }
 
     struct Evaluation: Sendable, Hashable {
@@ -1277,7 +1338,7 @@ private extension DefaultReleaseSignoffEvidenceAssembler {
         var reason: String?
     }
 
-    struct QualificationArtifactReader: ToolQualificationArtifactReading {
+    private struct QualificationArtifactReader: ToolQualificationArtifactReading {
         let persistence: any FlowArtifactPersisting
         let bindings: [FlowArtifactBinding]
 

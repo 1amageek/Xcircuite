@@ -171,7 +171,7 @@ public struct XcircuiteAgentLoopLineageAuditor: Sendable {
                 for: approvalRecord.evidence.stageResult,
                 role: "releaseApprovalArtifacts[\(index)].stageResult"
             )
-            try validateReleaseApproval(
+            try await validateReleaseApproval(
                 approvalRecord,
                 binding: approval,
                 lineage: lineage
@@ -282,7 +282,7 @@ public struct XcircuiteAgentLoopLineageAuditor: Sendable {
         _ approval: FlowApprovalRecord,
         binding: FlowArtifactBinding,
         lineage: XcircuiteAgentLoopLineage
-    ) throws {
+    ) async throws {
         guard approval.runID == lineage.runID,
               !approval.stageID.isEmpty,
               approval.reviewerKind == .human,
@@ -293,15 +293,14 @@ public struct XcircuiteAgentLoopLineageAuditor: Sendable {
                     reason: "Release requires an accepted human approval for the same run."
                 )
         }
-        let signoffArtifact = approval.evidence.stageResult
+        let reviewedArtifact = approval.evidence.stageResult
         guard approval.evidence.plan.reference
                 == lineage.verificationEvidence.commitReceipt,
               approval.evidence.designDiff == lineage.artifacts.revisionDiff,
-              signoffArtifact.role == .output,
-              signoffArtifact.kind == .release,
-              signoffArtifact.format == .json,
+              reviewedArtifact.role == .output,
+              reviewedArtifact.format == .json,
               lineage.releaseBundle.contentIdentities.contains(
-                signoffArtifact.reference.id
+                reviewedArtifact.reference.id
               ),
               lineage.releaseBundle.approvalContentIdentities.contains(
                 binding.reference.id
@@ -311,6 +310,16 @@ public struct XcircuiteAgentLoopLineageAuditor: Sendable {
                     logicalID: binding.logicalID,
                     reason: "The release approval does not bind the exact signoff bundle and candidate diff."
                 )
+        }
+        let reviewedData = try await content(for: reviewedArtifact, role: "releaseReviewedSnapshot")
+        let reviewed = try JSONDecoder().decode(FlowStageResult.self, from: reviewedData)
+        guard reviewed.stageID == approval.stageID,
+              reviewed.artifacts.contains(where: { artifact in
+                  artifact.role == .output && artifact.kind == .release && artifact.format == .json
+                    && lineage.releaseBundle.contentIdentities.contains(artifact.reference.id)
+              }) else {
+            throw XcircuiteAgentLoopLineageValidationError.approvalArtifactInvalid(
+                logicalID: binding.logicalID, reason: "The reviewed stage snapshot does not retain its exact signoff bundle.")
         }
         guard approval.createdAt >= lineage.promotionRecord.recordedAt else {
             throw XcircuiteAgentLoopLineageValidationError

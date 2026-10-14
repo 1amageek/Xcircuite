@@ -62,8 +62,9 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
             let executing = self.executing
             dispatched = true
             phase = .numericalExecution
-            let output = try await ProfileExecutionCancellation().execute(context: context) {
-                try await executing.execute(try prepared.domain.take(), cancellation: .init())
+            let cancellation = CancellationToken()
+            let output = try await ProfileExecutionCancellation().execute(context: context, onCancel: { cancellation.cancel() }) {
+                try await executing.execute(try prepared.domain.take(), cancellation: cancellation)
             }
             try await context.checkCancellation()
             phase = .outputValidation
@@ -85,14 +86,25 @@ public struct ProfileSimulationFlowStageExecutor: FlowStageExecutor, ProfileExec
             let receipt = ProfileSimulationOutput(schemaVersion: 1, executionInputIdentity: output.sourceInputIdentity,
                 configurationIdentity: output.configurationIdentity, inputs: prepared.observation.inputs,
                 schedule: output.waveform.sweepValues, pointCount: output.waveform.pointCount,
-                models: try output.executedModels.map { .init(instanceName: $0.instanceName, deviceType: $0.deviceType,
-                    modelName: $0.mosPreparation.map { receipt in
+                models: try output.executedModels.map { model in
+                    let modelName: String?
+                    let declarationID: String?
+                    if let receipt = model.mosPreparation {
                         let resolved = receipt.identity.resolved
-                        return resolved.symbolNames[Int(resolved.selectedName.rawValue)]
-                    } ?? $0.model?.name,
-                    modelDeclarationID: try $0.mosPreparation.map { receipt in
-                        try prepared.record.input.lowered.compiled.modelOrigin(for: receipt.identity.resolved)?.declarationID
-                    } ?? $0.model?.declarationID, completedPointCount: $0.completedPointCount) },
+                        modelName = resolved.symbolNames[Int(resolved.selectedName.rawValue)]
+                        declarationID = try prepared.record.input.lowered.compiled.modelOrigin(for: resolved)?.declarationID
+                    } else if let receipt = model.diodePreparation {
+                        let resolved = receipt.identity.resolved
+                        modelName = try prepared.record.input.lowered.compiled.modelName(for: resolved)
+                        declarationID = try prepared.record.input.lowered.compiled.modelOrigin(for: resolved)?.declarationID
+                    } else {
+                        modelName = model.model?.name
+                        declarationID = model.model?.declarationID
+                    }
+                    return .init(instanceName: model.instanceName, deviceType: model.deviceType,
+                        modelName: modelName, modelDeclarationID: declarationID,
+                        completedPointCount: model.completedPointCount)
+                },
                 statistics: output.statistics, completed: true)
             let result = try await context.persistJSONArtifact(receipt, artifactID: "profile-simulation-result", stageID: stageID,
                 fileName: "profile-simulation-result.json", producer: producer, mode: .immutable)

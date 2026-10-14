@@ -42,6 +42,10 @@ struct XcircuiteReleaseExactBundleStoreTests {
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         try await store.createWorkspace()
         let invalid = ReleaseExactBundle(
+            rootRevision: DesignRevisionReference(
+                databaseID: try DesignDatabaseID(high: 101, low: 1),
+                revisionID: DesignRevisionID(high: 101, low: 2)
+            ),
             databaseRevisions: [],
             semanticDependencyGraphDigest: try digest("1"),
             contentIdentities: [],
@@ -212,6 +216,7 @@ struct XcircuiteReleaseExactBundleStoreTests {
             )
         )
         return ReleaseExactBundle(
+            rootRevision: revision,
             databaseRevisions: [
                 ReleaseDatabaseRevisionBinding(
                     databaseRole: "design",

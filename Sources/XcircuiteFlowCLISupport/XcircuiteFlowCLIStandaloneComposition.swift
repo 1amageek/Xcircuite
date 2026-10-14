@@ -85,7 +85,8 @@ struct XcircuiteFlowCLIStandaloneComposition: Sendable {
                 authorizationSubjectScopeID: configuration
                     .authorizationSubjectScopeID,
                 authorizer: authorizer,
-                artifactAccessor: artifactRootCapability
+                artifactAccessor: artifactRootCapability,
+                actualCellLoader: XcircuiteActualCellDatabaseLoaderFactory.make(projectRoot: standardizedProjectRoot)
             )
             let host = XcircuiteFlowCLIWorkspaceRuntimeHost(
                 projectRoot: standardizedProjectRoot,

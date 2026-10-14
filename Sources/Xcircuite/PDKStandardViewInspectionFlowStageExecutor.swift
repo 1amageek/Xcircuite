@@ -54,12 +54,14 @@ public struct PDKStandardViewInspectionFlowStageExecutor: FlowStageExecutor {
         manifestInput: XcircuiteFlowInputReference,
         assetID: String,
         format: PDKStandardViewFormat,
-        runner: any PDKExternalInspectionProcessRunning = TimedPDKExternalInspectionProcessRunner()
+        runner: any PDKExternalInspectionProcessRunning = TimedPDKExternalInspectionProcessRunner(),
+        cleanupOwner: (any XcircuitePendingProcessCleanupRetaining)? = nil
     ) -> PDKStandardViewInspectionFlowStageExecutor {
         let provider = ExternalPDKStandardViewProcessProvider(
             configuration: configuration,
             stageID: stageID,
-            runner: runner
+            runner: runner,
+            cleanupOwner: cleanupOwner
         )
         return PDKStandardViewInspectionFlowStageExecutor(
             stageID: stageID,

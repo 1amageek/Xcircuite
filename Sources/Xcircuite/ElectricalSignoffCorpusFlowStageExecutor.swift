@@ -228,19 +228,27 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
         let startedAt = Date()
         let processResult: TimedProcessResult
         do {
-            processResult = try await oracleProcessRunner.run(
-                executablePath: configuration.executablePath,
-                arguments: arguments,
-                workingDirectory: workingDirectory,
-                timeoutSeconds: configuration.timeoutSeconds,
-                cancellationCheck: {
-                    try await context.checkCancellation()
-                    return false
-                }
-            )
+            processResult = try await FlowExecutionCancellationProbe.withControl(
+                context: context, cleanupTimeoutSeconds: configuration.resolvedCleanupTimeoutSeconds,
+                processExecutablePath: configuration.executablePath
+            ) { control in
+                try await oracleProcessRunner.run(
+                    executablePath: configuration.executablePath, arguments: arguments,
+                    workingDirectory: workingDirectory, timeoutSeconds: configuration.timeoutSeconds,
+                    maximumOutputByteCount: configuration.resolvedMaximumOutputByteCount,
+                    cleanupTimeoutSeconds: configuration.resolvedCleanupTimeoutSeconds, control: control)
+            }
         } catch let cancellationError as FlowRunCancellationError {
             throw cancellationError
         } catch {
+            let retainedFailure: TimedProcessFailure?
+            if let processError = error as? TimedProcessError {
+                try await FlowExecutionCancellationProbe.closeCleanup(after: processError, timeoutSeconds: configuration.resolvedCleanupTimeoutSeconds)
+                if case .executionFailed(let failure) = processError { retainedFailure = failure }
+                else { retainedFailure = nil }
+            } else if let pending = error as? XcircuitePendingProcessCleanupError {
+                retainedFailure = pending.failures.first
+            } else { retainedFailure = nil }
             let execution = ElectricalSignoffOracleProcessExecution(
                 runID: context.runID,
                 executablePath: configuration.executablePath,
@@ -256,8 +264,8 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
                 completedAt: Date(),
                 message: error.localizedDescription
             )
-            _ = try await persistData(Data(), path: stdoutPath, artifactID: "electrical-signoff-oracle-stdout", format: .text, context: context)
-            _ = try await persistData(Data(error.localizedDescription.utf8), path: stderrPath, artifactID: "electrical-signoff-oracle-stderr", format: .text, context: context)
+            _ = try await persistData(retainedFailure?.standardOutputData ?? Data(), path: stdoutPath, artifactID: "electrical-signoff-oracle-stdout", format: .text, context: context)
+            _ = try await persistData(retainedFailure?.standardErrorData ?? Data(error.localizedDescription.utf8), path: stderrPath, artifactID: "electrical-signoff-oracle-stderr", format: .text, context: context)
             _ = try await persistJSON(execution, path: executionPath, artifactID: "electrical-signoff-oracle-execution", kind: .report, context: context)
             throw ElectricalSignoffCorpusFlowError.externalOracleProcessFailed(
                 error.localizedDescription
@@ -280,8 +288,8 @@ public struct ElectricalSignoffCorpusFlowStageExecutor: FlowStageExecutor {
             completedAt: Date(),
             message: processSucceeded ? nil : "External oracle process exited with code \(processResult.exitCode)."
         )
-        let stdoutReference = try await persistData(Data(processResult.standardOutput.utf8), path: stdoutPath, artifactID: "electrical-signoff-oracle-stdout", format: .text, context: context)
-        let stderrReference = try await persistData(Data(processResult.standardError.utf8), path: stderrPath, artifactID: "electrical-signoff-oracle-stderr", format: .text, context: context)
+        let stdoutReference = try await persistData(processResult.standardOutputData, path: stdoutPath, artifactID: "electrical-signoff-oracle-stdout", format: .text, context: context)
+        let stderrReference = try await persistData(processResult.standardErrorData, path: stderrPath, artifactID: "electrical-signoff-oracle-stderr", format: .text, context: context)
         let executionReference = try await persistJSON(execution, path: executionPath, artifactID: "electrical-signoff-oracle-execution", kind: .report, context: context)
         guard processSucceeded else {
             throw ElectricalSignoffCorpusFlowError.externalOracleProcessFailed(

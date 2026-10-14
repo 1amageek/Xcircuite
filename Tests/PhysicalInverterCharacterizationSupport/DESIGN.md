@@ -62,3 +62,26 @@ necessary explicit default policy initializer. The selected characterization
 product must continue to exclude Xcircuite, CLI and provider targets from its
 compilation closure. Root-owned bounded preparation and execution verify the
 module boundary; this move alone does not establish execution success.
+
+### Explicit diffusion geometry source roles
+
+AD, AS, PD and PS are MOS instance geometry in both the original pinned
+CoreSpice schema and the current schema. The analytical law retains its four
+explicit zero geometry values on each MOS instance in the generated simulation
+deck, rather than placing them in the model coefficient declarations. The
+original master.spice bytes and digest remain unchanged. The public SPICE parser
+selects the two INV MOS statements and supplies their source line coordinates;
+the fixture appends the four assignments only at those checked coordinates.
+All model coefficients, device ports, W/L, stimulus, load and numerical policy
+remain unchanged. Lowered geometry must show four explicit zeros on both MOS
+instances before preparation; missing or different geometry refuses the run.
+
+The retained generated deck contains the assignments actually executed. The
+existing characterization runtime methods own the numerical regression proof;
+no permissive schema, backend fallback or alternate device law is introduced.
+
+SPICE subcircuit identity is case-insensitive under the public parser default;
+INV selection compares that identity rather than requiring uppercase tokens.
+The existing wrong-circuit refusal retains a reason identifying declaration
+shape, source-coordinate geometry insertion, lowered geometry/count or baseline
+ports. These diagnostics preserve every existing circuit admission condition.

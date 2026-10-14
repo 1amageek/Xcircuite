@@ -123,6 +123,9 @@ enum QualifiedToolFixtures {
             level: level,
             toolID: descriptor.toolID
         )
+        if level >= .corpusChecked {
+            qualifiedDescriptor.trustProfile.assessmentPolicyArtifact = try fixtureAssessment(toolID: descriptor.toolID).policy.binding.reference
+        }
         try materializeEvidence(for: [qualifiedDescriptor], in: projectRoot)
 
         let healthResult = health(toolID: descriptor.toolID, level: level)
@@ -278,6 +281,7 @@ enum QualifiedToolFixtures {
                 ))
             }
             if descriptor.trustProfile.level >= .corpusChecked {
+                artifacts += try fixtureAssessment(toolID: descriptor.toolID).artifacts
                 artifacts += [try supportingArtifact(toolID: descriptor.toolID, name: "tool-executable", producer: issuer),
                     try caseExecutionArtifact(toolID: descriptor.toolID, oracle: false)]
             }
@@ -353,18 +357,15 @@ enum QualifiedToolFixtures {
 
     private static func corpusFixture(toolID: String) throws -> EvidenceFixture {
         let issuer = try qualificationIssuer(toolID: toolID)
+        let assessment = try fixtureAssessment(toolID: toolID)
         let original = try caseExecutionArtifact(toolID: toolID, oracle: false).binding.reference
         let result = ToolCorpusQualificationResult(
             resultID: "\(toolID)-corpus",
             qualificationID: "\(toolID)-qualification",
             toolID: toolID,
-            scope: qualificationScope(toolID: toolID),
+            scope: try qualificationScope(toolID: toolID),
             issuer: issuer,
-            inputArtifacts: [try supportingArtifact(
-                toolID: toolID,
-                name: "input",
-                producer: issuer
-            ).binding.reference],
+            inputArtifacts: assessment.inputs,
             outputArtifacts: [try supportingArtifact(
                 toolID: toolID,
                 name: "output",
@@ -377,7 +378,8 @@ enum QualifiedToolFixtures {
                 comparisons: [ToolQualificationMetricComparison(
                     metricID: "pass",
                     observed: 1,
-                    expected: 1
+                    expected: 1,
+                    criterionArtifact: assessment.criterion.binding.reference
                 )]
             )],
             checkedAt: checkedAt
@@ -392,6 +394,7 @@ enum QualifiedToolFixtures {
     }
 
     private static func oracleFixture(toolID: String) throws -> EvidenceFixture {
+        let assessment = try fixtureAssessment(toolID: toolID)
         let issuer = try qualificationIssuer(toolID: toolID)
         let outcome = ToolQualificationCaseOutcome(
             caseID: "fixture-case",
@@ -400,7 +403,8 @@ enum QualifiedToolFixtures {
             comparisons: [ToolQualificationMetricComparison(
                 metricID: "pass",
                 observed: 1,
-                expected: 1
+                expected: 1,
+                criterionArtifact: assessment.criterion.binding.reference
             )]
         )
         let oracleOutcome = ToolQualificationCaseOutcome(caseID: outcome.caseID,
@@ -411,13 +415,9 @@ enum QualifiedToolFixtures {
             qualificationID: "\(toolID)-qualification",
             primaryToolID: toolID,
             oracleToolID: "\(toolID)-oracle-tool",
-            scope: qualificationScope(toolID: toolID),
+            scope: try qualificationScope(toolID: toolID),
             issuer: issuer,
-            inputArtifacts: [try supportingArtifact(
-                toolID: toolID,
-                name: "input",
-                producer: issuer
-            ).binding.reference],
+            inputArtifacts: assessment.inputs,
             primaryOutputArtifacts: [try supportingArtifact(
                 toolID: toolID,
                 name: "primary-output",
@@ -435,7 +435,8 @@ enum QualifiedToolFixtures {
                 agreementComparisons: [ToolOracleMetricComparison(
                     metricID: "pass",
                     primaryObserved: 1,
-                    oracleObserved: 1
+                    oracleObserved: 1,
+                    criterionArtifact: assessment.agreement.binding.reference
                 )]
             )],
             checkedAt: checkedAt
@@ -455,7 +456,7 @@ enum QualifiedToolFixtures {
             resultID: "\(toolID)-health-check",
             qualificationID: "\(toolID)-qualification",
             toolID: toolID,
-            scope: qualificationScope(toolID: toolID),
+            scope: try qualificationScope(toolID: toolID),
             issuer: issuer,
             inputArtifacts: [try supportingArtifact(
                 toolID: toolID,
@@ -544,6 +545,47 @@ enum QualifiedToolFixtures {
         )
     }
 
+    // These independent fixed criteria exercise protocol intake only, never host production qualification.
+    private struct FixtureAssessment {
+        let definition: ArtifactFixture
+        let criterion: ArtifactFixture
+        let agreement: ArtifactFixture
+        let policy: ArtifactFixture
+        let artifacts: [ArtifactFixture]
+        let inputs: [ArtifactReference]
+    }
+
+    private static func fixtureAssessment(toolID: String) throws -> FixtureAssessment {
+        let issuer = try qualificationIssuer(toolID: toolID)
+        let domain = try supportingArtifact(toolID: toolID, name: "fixture-metric-domain", producer: issuer)
+        let requirement = try supportingArtifact(toolID: toolID, name: "fixture-fixed-requirement", producer: issuer)
+        func retained(_ name: String, _ data: Data) throws -> ArtifactFixture {
+            try artifactFixture(logicalID: "\(toolID)-\(name)",
+                relativePath: "qualification/test-fixtures/\(toolID)-\(name).json",
+                descriptor: .init(role: .input, kind: .evidence, format: .json), data: data, producer: issuer)
+        }
+        let definition = try retained("fixture-definition", ToolQualificationMetricDefinition(
+            metricID: "pass", unitID: "fixture-scalar", extractionID: "fixture-fixed-observation",
+            domainArtifact: domain.binding.reference).canonicalData())
+        let criterion = try retained("fixture-criterion", ToolQualificationMetricCriterion(
+            purpose: .implementationCorrelation, metricDefinitionArtifact: definition.binding.reference,
+            requirementArtifact: requirement.binding.reference, referenceValue: 1,
+            comparisonRule: .absolute(maximumError: 0)).canonicalData())
+        let agreement = try retained("fixture-agreement", ToolQualificationMetricCriterion(
+            purpose: .implementationCorrelation, metricDefinitionArtifact: definition.binding.reference,
+            requirementArtifact: requirement.binding.reference, referenceValue: nil,
+            comparisonRule: .absolute(maximumError: 0)).canonicalData())
+        let originalInput = try supportingArtifact(toolID: toolID, name: "input", producer: issuer).binding.reference
+        let policy = try retained("fixture-policy", ToolQualificationAssessmentPolicy(
+            policyID: "fixture-fixed-policy", requirements: [.init(caseID: "fixture-case", metricID: "pass",
+                inputArtifacts: [originalInput], phaseIDs: ["fixture"], metricDefinitionArtifact: definition.binding.reference,
+                applicability: .primaryAndOracle, primaryCriterionArtifact: criterion.binding.reference,
+                oracleCriterionArtifact: criterion.binding.reference, agreementCriterionArtifact: agreement.binding.reference)]).canonicalData())
+        let artifacts = [domain, requirement, definition, criterion, agreement, policy]
+        return FixtureAssessment(definition: definition, criterion: criterion, agreement: agreement,
+            policy: policy, artifacts: artifacts, inputs: [originalInput] + artifacts.map(\.binding.reference))
+    }
+
     private static func caseExecutionArtifact(toolID: String, oracle: Bool) throws -> ArtifactFixture {
         let issuer = try qualificationIssuer(toolID: toolID)
         let name = oracle ? "oracle-original" : "primary-original"
@@ -556,6 +598,7 @@ enum QualifiedToolFixtures {
                 name: oracle ? "oracle-executable" : "tool-executable", producer: issuer).binding.reference,
             inputArtifacts: [try supportingArtifact(toolID: toolID, name: "input", producer: issuer).binding.reference],
             phaseIDs: ["fixture"], metricPhaseIDs: ["pass": ["fixture"]],
+            metricDefinitionArtifacts: ["pass": try fixtureAssessment(toolID: toolID).definition.binding.reference],
             modelReceiptArtifacts: [], observedMetrics: ["pass": 1])
         return try artifactFixture(logicalID: "\(toolID)-\(name)",
             relativePath: "qualification/test-fixtures/\(toolID)-\(name).json",
@@ -733,11 +776,12 @@ enum QualifiedToolFixtures {
         )
     }
 
-    static func qualificationScope(toolID: String) -> ToolQualificationScope {
-        ToolQualificationScope(
+    static func qualificationScope(toolID: String) throws -> ToolQualificationScope {
+        let issuer = try qualificationIssuer(toolID: toolID)
+        return ToolQualificationScope(
             implementationID: toolID,
             toolVersion: "1",
-            binaryDigest: String(repeating: "1", count: 64),
+            binaryDigest: try supportingArtifact(toolID: toolID, name: "tool-executable", producer: issuer).binding.digest.hexadecimalValue,
             algorithmVersion: "fixture-v1",
             processProfileID: "fixture-process",
             processProfileDigest: String(repeating: "2", count: 64),
@@ -747,8 +791,9 @@ enum QualifiedToolFixtures {
             oracle: ToolOracleQualificationScope(
                 implementationID: "\(toolID)-oracle-tool",
                 version: "1",
-                binaryDigest: String(repeating: "5", count: 64)
-            )
+                binaryDigest: try supportingArtifact(toolID: toolID, name: "oracle-executable", producer: issuer).binding.digest.hexadecimalValue
+            ),
+            assessmentPolicyArtifact: try fixtureAssessment(toolID: toolID).policy.binding.reference
         )
     }
 }

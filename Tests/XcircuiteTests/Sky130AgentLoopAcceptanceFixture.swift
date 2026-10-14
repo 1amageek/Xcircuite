@@ -9,7 +9,8 @@ import Foundation
 import LogicEngineCore
 import LogicIR
 import LogicDesignSerialization
-import LogicLegacySynthesis
+import LogicEngineRuntime
+import LogicKernelCore
 import PDKCore
 import ReleaseCore
 import RTLVerificationCore
@@ -313,71 +314,42 @@ struct Sky130AgentLoopAcceptanceFixture {
             role: .output,
             using: store
         )
-        let logicDesignDocument = LogicDesignDocument(
-            topDesignName: "top",
-            ports: [
-                LogicPort(name: "a", direction: .input),
-                LogicPort(name: "b", direction: .input),
-                LogicPort(name: "y", direction: .output),
-            ],
-            signals: [
-                LogicSignal(name: "a"),
-                LogicSignal(name: "b"),
-                LogicSignal(name: "y"),
-            ],
-            nodes: [
-                LogicNode(
-                    id: "and0",
-                    kind: .and,
-                    inputs: ["a", "b"],
-                    outputs: ["y"]
-                ),
-            ]
-        )
-        let logicDesign = try await persistProjectArtifact(
-            encoder.encode(logicDesignDocument),
-            logicalID: "sky130A-logic-design",
-            path: "inputs/logic-design.json",
-            kind: .netlist,
-            format: .json,
-            using: store
-        )
+        guard let libraryURL = Bundle.module.url(
+            forResource: "timing",
+            withExtension: "lib",
+            subdirectory: "Fixtures/LogicEngine"
+        ) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
         let timingLibrary = try await persistProjectArtifact(
-            Data(
-                #"{"schemaVersion":1,"libraryName":"sky130A-open-reference","cells":[{"name":"AND2_X1","kind":"and","inputCount":2,"area":1.0,"power":0.1,"driveStrength":1}]}"#.utf8
-            ),
-            logicalID: "sky130A-logic-cells",
-            path: "inputs/logic-cells.json",
+            Data(contentsOf: libraryURL),
+            logicalID: "sample-inv-liberty",
+            path: "inputs/sample-inv.lib",
             kind: .timingLibrary,
-            format: .json,
+            format: .liberty,
             using: store
         )
-        let synthesisConstraints = try await persistProjectArtifact(
-            Data(#"{"schemaVersion":1,"maximumArea":2.0}"#.utf8),
-            logicalID: "sky130A-logic-constraints",
-            path: "inputs/logic-constraints.json",
-            kind: .constraint,
-            format: .json,
-            using: store
-        )
-        let synthesisRequest = LogicSynthesisRequest(
+        let synthesisRequest = LogicEngineRuntime.LogicSynthesisRequest(
             runID: runID,
-            inputBindings: [try logicDesign.logicArtifactBinding()],
-            design: LogicDesignReference(
-                artifact: logicDesign.reference,
-                topDesignName: logicDesignDocument.topDesignName,
-                canonicalDesignDigest: logicDesign.reference.digest
-            ),
-            libraries: [TimingLibraryReference(
-                artifact: try timingLibrary.timingArtifactBinding(),
-                cornerIDs: ["typical"]
-            )],
-            constraints: try synthesisConstraints.logicArtifactBinding(),
-            pdk: try PDKReference(
-                manifest: pdk.reference,
-                manifestLocator: try pdk.localLocator(),
-                processID: "sky130A",
-                version: "open-reference-v1"
+            sources: [.init(logicalName: "top.sv", artifact: try rawRTL.logicArtifactBinding())],
+            roots: ["top.sv"],
+            top: "top",
+            library: try timingLibrary.logicArtifactBinding(),
+            limits: .init(
+                kernelMaximums: Dictionary(uniqueKeysWithValues: LogicResource.allCases.map {
+                    ($0.rawValue, UInt64(1_000_000_000))
+                }),
+                maximumInputBytes: 50_000_000,
+                maximumOutputBytes: 10_000_000,
+                timeoutNanoseconds: 10_000_000_000,
+                maximumTokens: 10_000,
+                maximumTableEntries: 500,
+                maximumNesting: 64,
+                maximumCutInputs: 3,
+                maximumCellInputs: 4,
+                maximumCutsPerNode: 8,
+                firstLibraryEntityID: 100_000,
+                firstMappedEntityID: 1_000_000
             )
         )
         let synthesisRequestArtifact = try await persistProjectArtifact(
@@ -393,9 +365,7 @@ struct Sky130AgentLoopAcceptanceFixture {
             rawRTL: rawRTL,
             pdk: pdk,
             pdkInterfaceEvidence: pdkInterfaceEvidence,
-            logicDesign: logicDesign,
             timingLibrary: timingLibrary,
-            synthesisConstraints: synthesisConstraints,
             synthesisRequest: synthesisRequestArtifact
         )
     }
@@ -1020,9 +990,8 @@ struct Sky130AgentLoopAcceptanceFixture {
             case "logic.synthesize":
                 artifacts = [
                     inputs.synthesisRequest,
-                    inputs.logicDesign,
+                    inputs.rawRTL,
                     inputs.timingLibrary,
-                    inputs.synthesisConstraints,
                     inputs.pdk,
                 ]
             case "simulation.core-spice",
@@ -1423,6 +1392,37 @@ struct Sky130AgentLoopAcceptanceFixture {
         let designDiffArtifact = try requiredRevisionDiffArtifact(
             candidateMutationArtifacts
         )
+        let reviewedStageData = try JSONEncoder().encode(FlowStageResult(
+            stageID: "release-signoff-review",
+            status: .succeeded,
+            artifacts: [signoffFlowArtifact]
+        ))
+        let reviewedDescriptor = ArtifactDescriptor(role: .output, kind: .report, format: .json)
+        let reviewedReference = try ArtifactReference(
+            digest: SHA256ContentDigester().digest(data: reviewedStageData),
+            byteCount: UInt64(reviewedStageData.count), descriptor: reviewedDescriptor)
+        let reviewedLogicalID = "release-reviewed-stage-result"
+        let reviewedLedger = try await store.appendActionArtifact(
+            content: reviewedStageData,
+            logicalID: reviewedLogicalID,
+            relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", runID,
+                "release", "reviewed-stage-result.json"]),
+            descriptor: reviewedDescriptor,
+            producer: signoffFlowArtifact.producer,
+            action: FlowRunActionRecord(
+                actionID: "release-reviewed-stage-" + reviewedReference.digest.hexadecimalValue,
+                runID: runID, stageID: "release-signoff-review",
+                actor: .init(kind: .system, identifier: "release-signoff"),
+                actionKind: "release.retainReviewedStageResult", status: .succeeded,
+                inputs: [signoffFlowArtifact.reference], outputs: [reviewedReference],
+                createdAt: decidedAt.addingTimeInterval(45)
+            )
+        )
+        guard let reviewedStageArtifact = reviewedLedger.artifacts.first(where: {
+            $0.logicalID == reviewedLogicalID && $0.reference == reviewedReference
+        }) else {
+            throw XcircuiteRuntimeError.invalidConfiguration("Release reviewed stage snapshot was not retained.")
+        }
         let releaseApproval = FlowApprovalRecord(
             runID: runID,
             stageID: "release-signoff-review",
@@ -1432,14 +1432,14 @@ struct Sky130AgentLoopAcceptanceFixture {
             createdAt: decidedAt.addingTimeInterval(60),
             evidence: FlowApprovalEvidenceBinding(
                 plan: candidateMutationArtifacts.commitExecution,
-                stageResult: signoffFlowArtifact,
+                stageResult: reviewedStageArtifact,
                 designDiff: designDiffArtifact
             )
         )
         let releaseApprovalArtifact = try await Sky130AcceptanceApprovalSupport.persist(
             releaseApproval,
             commitExecutionArtifact: candidateMutationArtifacts.commitExecution,
-            reviewedStageArtifact: signoffFlowArtifact,
+            reviewedStageArtifact: reviewedStageArtifact,
             designDiffArtifact: designDiffArtifact,
             using: store
         )
@@ -1464,6 +1464,8 @@ struct Sky130AgentLoopAcceptanceFixture {
         ).map(\.reference.id)
         let value = try DefaultReleaseExactBundleBuilder().build(
             ReleaseExactBundleBuildRequest(
+                rootRevision: candidateRevision,
+                reviewedStageResultData: reviewedStageData,
                 databaseRevisions: [ReleaseDatabaseRevisionBinding(
                     databaseRole: "design",
                     revision: candidateRevision
@@ -1576,9 +1578,7 @@ private struct Inputs {
     let rawRTL: FlowArtifactBinding
     let pdk: FlowArtifactBinding
     let pdkInterfaceEvidence: FlowArtifactBinding
-    let logicDesign: FlowArtifactBinding
     let timingLibrary: FlowArtifactBinding
-    let synthesisConstraints: FlowArtifactBinding
     let synthesisRequest: FlowArtifactBinding
 }
 

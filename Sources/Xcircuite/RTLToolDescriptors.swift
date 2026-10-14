@@ -31,11 +31,6 @@ public enum RTLToolDescriptors {
                     outputFormats: [.json]
                 ),
                 ToolCapability(
-                    operationID: "rtl.equivalence.rtlToMappedExecutionStructural",
-                    inputFormats: [.systemVerilog, .verilog, .json],
-                    outputFormats: [.json]
-                ),
-                ToolCapability(
                     operationID: "logic-equivalence",
                     inputFormats: [.json],
                     outputFormats: [.json]

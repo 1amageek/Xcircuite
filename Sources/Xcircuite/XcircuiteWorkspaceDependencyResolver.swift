@@ -18,6 +18,8 @@ package actor XcircuiteWorkspaceDependencyResolver {
         package let interfaceRecords: [
             DesignDependencyResolutionEvidence.InterfaceRecord
         ]
+        package let semanticIdentity: DesignSemanticDependencyGraphIdentity
+        package let retainedSnapshots: [any DesignReadSnapshot]
     }
 
     private enum VisitState {
@@ -55,6 +57,8 @@ package actor XcircuiteWorkspaceDependencyResolver {
         any XcircuiteDependencyInterfaceVerifying
     )?
     private let budget: XcircuiteDependencyResolutionBudget
+    private let retainsSnapshots: Bool
+    private var retainedSnapshots: [any DesignReadSnapshot] = []
 
     private var visitState: [DesignRevisionReference: VisitState] = [:]
     private var resolvedByRevision: [
@@ -92,7 +96,8 @@ package actor XcircuiteWorkspaceDependencyResolver {
         interfaceVerifier: (
             any XcircuiteDependencyInterfaceVerifying
         )? = nil,
-        budget: XcircuiteDependencyResolutionBudget
+        budget: XcircuiteDependencyResolutionBudget,
+        retainsSnapshots: Bool = false
     ) {
         self.mountsByID = mountsByID
         self.handles = handles
@@ -106,6 +111,7 @@ package actor XcircuiteWorkspaceDependencyResolver {
             }
         )
         self.budget = budget
+        self.retainsSnapshots = retainsSnapshots
     }
 
     package func resolve(
@@ -163,8 +169,16 @@ package actor XcircuiteWorkspaceDependencyResolver {
                     $1.sourceRevision.revisionID.description,
                     $1.dependencyID.rawValue
                 )
-            }
+            },
+            semanticIdentity: rootResolution.semanticIdentity,
+            retainedSnapshots: retainedSnapshots
         )
+    }
+
+    package func closeRetainedSnapshots() async {
+        let snapshots = retainedSnapshots
+        retainedSnapshots.removeAll()
+        for snapshot in snapshots { _ = await snapshot.close() }
     }
 
     private func visit(
@@ -415,7 +429,11 @@ package actor XcircuiteWorkspaceDependencyResolver {
             dependencyRootDigest: snapshot.dependencyRootDigest,
             semanticGraphDigest: snapshot.semanticDependencyGraphDigest
         )
-        _ = await snapshot.close()
+        if retainsSnapshots {
+            retainedSnapshots.append(snapshot)
+        } else {
+            _ = await snapshot.close()
+        }
 
         guard facts.designSchemaBundle.rootDigest
                 == facts.designSchemaBundleDigest else {

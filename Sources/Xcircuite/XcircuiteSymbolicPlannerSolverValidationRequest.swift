@@ -1,9 +1,16 @@
 public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable, Hashable {
+    public var resolvedMaximumOutputByteCount: UInt64 { maximumOutputByteCount ?? XcircuiteSymbolicPlannerSolverRequest.defaultMaximumOutputByteCount }
+    public var resolvedCleanupTimeoutSeconds: Double { cleanupTimeoutSeconds ?? XcircuiteSymbolicPlannerSolverRequest.defaultCleanupTimeoutSeconds }
+    public var resolvedProofCheckerMaximumOutputByteCount: UInt64 { proofCheckerMaximumOutputByteCount ?? XcircuiteSymbolicPlannerSolverRequest.defaultMaximumOutputByteCount }
+    public var resolvedProofCheckerCleanupTimeoutSeconds: Double { proofCheckerCleanupTimeoutSeconds ?? XcircuiteSymbolicPlannerSolverRequest.defaultCleanupTimeoutSeconds }
+
     public var runID: String
     public var toolID: String
     public var executablePath: String
     public var arguments: [String]
     public var timeoutSeconds: Double
+    public var maximumOutputByteCount: UInt64?
+    public var cleanupTimeoutSeconds: Double?
     public var expectedActionIDs: [String]
     public var requireGoalCoverage: Bool
     public var requireOptimality: Bool
@@ -27,6 +34,8 @@ public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable
     public var proofCheckerExecutablePath: String?
     public var proofCheckerArguments: [String]
     public var proofCheckerTimeoutSeconds: Double
+    public var proofCheckerMaximumOutputByteCount: UInt64?
+    public var proofCheckerCleanupTimeoutSeconds: Double?
     public var proofCheckerWorkingDirectoryPath: String?
 
     private enum CodingKeys: String, CodingKey {
@@ -35,6 +44,8 @@ public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable
         case executablePath
         case arguments
         case timeoutSeconds
+        case maximumOutputByteCount
+        case cleanupTimeoutSeconds
         case expectedActionIDs
         case requireGoalCoverage
         case requireOptimality
@@ -58,6 +69,8 @@ public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable
         case proofCheckerExecutablePath
         case proofCheckerArguments
         case proofCheckerTimeoutSeconds
+        case proofCheckerMaximumOutputByteCount
+        case proofCheckerCleanupTimeoutSeconds
         case proofCheckerWorkingDirectoryPath
     }
 
@@ -67,6 +80,8 @@ public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable
         executablePath: String,
         arguments: [String] = [],
         timeoutSeconds: Double = 300,
+        maximumOutputByteCount: UInt64? = nil,
+        cleanupTimeoutSeconds: Double? = nil,
         expectedActionIDs: [String] = [],
         requireGoalCoverage: Bool = true,
         requireOptimality: Bool = false,
@@ -90,6 +105,8 @@ public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable
         proofCheckerExecutablePath: String? = nil,
         proofCheckerArguments: [String] = [],
         proofCheckerTimeoutSeconds: Double = 30,
+        proofCheckerMaximumOutputByteCount: UInt64? = nil,
+        proofCheckerCleanupTimeoutSeconds: Double? = nil,
         proofCheckerWorkingDirectoryPath: String? = nil
     ) {
         self.runID = runID
@@ -97,6 +114,8 @@ public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable
         self.executablePath = executablePath
         self.arguments = arguments
         self.timeoutSeconds = timeoutSeconds
+        self.maximumOutputByteCount = maximumOutputByteCount
+        self.cleanupTimeoutSeconds = cleanupTimeoutSeconds
         self.expectedActionIDs = expectedActionIDs
         self.requireGoalCoverage = requireGoalCoverage
         self.requireOptimality = requireOptimality
@@ -120,6 +139,8 @@ public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable
         self.proofCheckerExecutablePath = proofCheckerExecutablePath
         self.proofCheckerArguments = proofCheckerArguments
         self.proofCheckerTimeoutSeconds = proofCheckerTimeoutSeconds
+        self.proofCheckerMaximumOutputByteCount = proofCheckerMaximumOutputByteCount
+        self.proofCheckerCleanupTimeoutSeconds = proofCheckerCleanupTimeoutSeconds
         self.proofCheckerWorkingDirectoryPath = proofCheckerWorkingDirectoryPath
     }
 
@@ -131,6 +152,8 @@ public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable
             executablePath: try container.decode(String.self, forKey: .executablePath),
             arguments: try container.decode([String].self, forKey: .arguments),
             timeoutSeconds: try container.decode(Double.self, forKey: .timeoutSeconds),
+            maximumOutputByteCount: try container.decodeIfPresent(UInt64.self, forKey: .maximumOutputByteCount),
+            cleanupTimeoutSeconds: try container.decodeIfPresent(Double.self, forKey: .cleanupTimeoutSeconds),
             expectedActionIDs: try container.decode([String].self, forKey: .expectedActionIDs),
             requireGoalCoverage: try container.decode(Bool.self, forKey: .requireGoalCoverage),
             requireOptimality: try container.decode(Bool.self, forKey: .requireOptimality),
@@ -154,6 +177,8 @@ public struct XcircuiteSymbolicPlannerSolverValidationRequest: Codable, Sendable
             proofCheckerExecutablePath: try container.decodeIfPresent(String.self, forKey: .proofCheckerExecutablePath),
             proofCheckerArguments: try container.decode([String].self, forKey: .proofCheckerArguments),
             proofCheckerTimeoutSeconds: try container.decode(Double.self, forKey: .proofCheckerTimeoutSeconds),
+            proofCheckerMaximumOutputByteCount: try container.decodeIfPresent(UInt64.self, forKey: .proofCheckerMaximumOutputByteCount),
+            proofCheckerCleanupTimeoutSeconds: try container.decodeIfPresent(Double.self, forKey: .proofCheckerCleanupTimeoutSeconds),
             proofCheckerWorkingDirectoryPath: try container.decodeIfPresent(String.self, forKey: .proofCheckerWorkingDirectoryPath)
         )
     }

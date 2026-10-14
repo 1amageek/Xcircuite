@@ -48,7 +48,8 @@ public struct PDKRuleDeckInspectionFlowStageExecutor: FlowStageExecutor {
         toolID: String = "pdk-rule-deck-inspection",
         manifestInput: XcircuiteFlowInputReference,
         assetID: String,
-        runner: any PDKExternalInspectionProcessRunning = TimedPDKExternalInspectionProcessRunner()
+        runner: any PDKExternalInspectionProcessRunning = TimedPDKExternalInspectionProcessRunner(),
+        cleanupOwner: (any XcircuitePendingProcessCleanupRetaining)? = nil
     ) -> PDKRuleDeckInspectionFlowStageExecutor {
         PDKRuleDeckInspectionFlowStageExecutor(
             stageID: stageID,
@@ -59,7 +60,8 @@ public struct PDKRuleDeckInspectionFlowStageExecutor: FlowStageExecutor {
                 provider: ExternalPDKRuleDeckProcessProvider(
                     configuration: configuration,
                     stageID: stageID,
-                    runner: runner
+                    runner: runner,
+                    cleanupOwner: cleanupOwner
                 )
             )
         )

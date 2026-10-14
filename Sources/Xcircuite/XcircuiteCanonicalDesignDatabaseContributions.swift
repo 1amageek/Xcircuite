@@ -10,11 +10,11 @@ import StandardCellLibraryDesignDatabaseRuntimeAdapter
 import TimingDesignDatabaseRuntimeAdapter
 
 enum XcircuiteCanonicalDesignDatabaseContributions {
-    static func make()
+    static func make(actualCellLoader: (any LogicActualCellDatabaseLoading)? = nil)
         throws(DesignDatabaseRuntimeError) -> [DesignDatabaseRuntimeContribution] {
         do {
             return [
-                try LogicDesignDatabaseRuntimeAdapter().contribution(),
+                try LogicDesignDatabaseRuntimeAdapter(actualCellLoader: actualCellLoader).contribution(),
                 try PDKDesignDatabaseRuntimeAdapter().contribution(),
                 try PDKDatabaseProfileRuntimeAdapter().contribution(),
                 try StandardCellLibraryDesignDatabaseRuntimeAdapter().contribution(),

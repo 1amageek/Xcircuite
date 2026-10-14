@@ -1,6 +1,7 @@
 import CircuiteFoundation
 import Foundation
 import CoreSpice
+import CoreSpiceDiodeContracts
 import CoreSpiceIO
 import CoreSpiceWaveform
 
@@ -14,6 +15,7 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         let initial: [Node: Double]
         let guesses: [Node: Double]
     }
+    private let policy: CoreSpiceSimulationPolicy
     private let producerIdentifier: String
     private let producerVersion: String
 
@@ -35,9 +37,11 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
     }
 
     public init(
+        policy: CoreSpiceSimulationPolicy = .init(),
         producerIdentifier: String = "corespice",
         producerVersion: String = "1.0.0"
     ) {
+        self.policy = policy
         self.producerIdentifier = producerIdentifier
         self.producerVersion = producerVersion
     }
@@ -46,7 +50,7 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         let startedAt = Date()
         let analysis = try await runAnalysis(
             netlistSource: request.netlistSource,
-            fileName: request.fileName
+            fileName: request.fileName, cancellation: request.cancellation
         )
         let completedAt = Date()
         let execution = try CoreSpiceSimulationExecution(
@@ -83,25 +87,27 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
 
     private func runAnalysis(
         netlistSource: String,
-        fileName: String?
+        fileName: String?, cancellation: CancellationToken
     ) async throws -> SimulationAnalysisOutput {
+        if cancellation.isCancelled { throw AnalysisError.cancelled }
+        try Task.checkCancellation()
         let csvExporter = SimulationWaveformCSVExporter()
         let netlist = try await SPICEIO.parse(netlistSource, fileName: fileName).get()
         let resolutionLimits = try CoreSpiceExecutionPolicy.resolutionLimits()
         let compiled = try NetlistLowering.compile(netlist, limits: resolutionLimits)
         var session = try NetlistLowering.beginEvaluation(compiled, profile: CoreSpiceExecutionPolicy.profile,
-            limits: resolutionLimits, seed: CoreSpiceExecutionPolicy.seed)
+            limits: resolutionLimits, seed: CoreSpiceExecutionPolicy.seed,
+            temperaturePolicy: policy.temperaturePolicy())
         let options = try SPICEAnalysisOptions.resolve(from: compiled, session: &session)
         guard let analysis = try firstAnalysis(of: compiled, session: &session) else {
             throw EngineError.missingAnalysisDirective
         }
-        let cancellation = CancellationToken()
         if case .monteCarlo(let spec) = analysis {
             let parametric = try await runMonteCarlo(spec: spec, compiled: compiled, cancellation: cancellation)
             return SimulationAnalysisOutput(analysisLabel: "mc", measurements: [],
                 waveformCSV: try csvExporter.csv(from: parametric))
         }
-        try session.lower(geometryScale: options.geometryScale)
+        try session.lower(geometryScale: options.geometryScale, diodeProfile: policy.diodeProfile())
         let nodeVoltages = try resolveNodeVoltages(session: &session, analysis: analysis)
         let lowered = try session.finish()
         defer { withExtendedLifetime(lowered) {} }
@@ -110,6 +116,7 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         let solver = SparseLUSolver()
         let waveform: WaveformData
         let label: String
+        var poleZeroMeasurements: [SimulationMeasurementValue] = []
 
         switch analysis {
         case .op:
@@ -227,7 +234,9 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             let outputNode = try outputNode(from: spec.output, in: plan, label: ".sens output")
             let completedRun = try await SensitivityAnalysis(
                 outputNode: outputNode,
-                dcConfig: options.convergence
+                dcConfig: options.convergence,
+                deviceBinding: StandardCircuitDeviceBinding(registry: options.deviceRegistry(),
+                    operatingConditions: options.operatingConditions())
             ).run(
                 circuit: consume circuit,
                 solver: solver,
@@ -239,24 +248,30 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             waveform = WaveformData.from(sensitivityResult: result, title: "Sensitivity")
             label = "sens"
         case .poleZero(let spec):
-            guard spec.transferType == .voltage else {
-                throw EngineError.unsupportedAnalysis(".pz current transfer type")
-            }
-            try requireGroundReference(spec.outputReference, label: ".pz output reference node")
-            let outputNode = try node(named: spec.outputNode, in: plan)
-            let inputSourceName = try inputVoltageSourceName(for: spec, in: plan)
+            let positive = try node(named: spec.inputNode, in: plan)
+            let reference = try node(named: spec.inputReference, in: plan)
+            let input: PoleZeroInput = spec.transferType == .voltage
+                ? .voltage(positive: positive, reference: reference)
+                : .current(positive: positive, reference: reference)
             let completedRun = try await PoleZeroAnalysis(
-                outputNode: outputNode,
-                inputSourceName: inputSourceName,
+                input: input, outputPositiveNode: node(named: spec.outputNode, in: plan),
+                outputReferenceNode: node(named: spec.outputReference, in: plan),
                 dcConfig: options.convergence
-            ).run(
-                circuit: consume circuit,
-                solver: solver,
-                observer: nil,
-                cancellation: cancellation
-            )
+            ).run(circuit: consume circuit, solver: solver, observer: nil, cancellation: cancellation)
             defer { withExtendedLifetime(completedRun) {} }
-            let result = completedRun.result
+            let result = try PoleZeroResult(
+                poles: spec.analysisType == .zeros ? [] : completedRun.result.poles,
+                zeros: spec.analysisType == .poles ? [] : completedRun.result.zeros,
+                dcGain: completedRun.result.dcGain, variableMap: completedRun.result.variableMap)
+            poleZeroMeasurements = [.init(name: "dc-gain", value: result.dcGain, unit: "")]
+            for (index, pole) in result.poles.enumerated() {
+                poleZeroMeasurements.append(.init(name: "pole:\(index):real", value: pole.real, unit: "rad/s"))
+                poleZeroMeasurements.append(.init(name: "pole:\(index):imag", value: pole.imag, unit: "rad/s"))
+            }
+            for (index, zero) in result.zeros.enumerated() {
+                poleZeroMeasurements.append(.init(name: "zero:\(index):real", value: zero.real, unit: "rad/s"))
+                poleZeroMeasurements.append(.init(name: "zero:\(index):imag", value: zero.imag, unit: "rad/s"))
+            }
             waveform = WaveformData.from(poleZeroResult: result, title: "Pole-Zero")
             label = "pz"
         case .fourier(let spec, let transientSpec):
@@ -293,9 +308,9 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             if case .measure(let measure) = control { return measure }
             return nil
         }
-        let measurements = try SPICEMeasureEvaluator()
+        let measurements = poleZeroMeasurements + (try SPICEMeasureEvaluator()
             .evaluate(measures: measures, waveform: waveform)
-            .map { SimulationMeasurementValue(name: $0.name, value: $0.value, unit: $0.unit) }
+            .map { SimulationMeasurementValue(name: $0.name, value: $0.value, unit: $0.unit) })
 
         return SimulationAnalysisOutput(
             analysisLabel: label,
@@ -416,14 +431,15 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
     private func prepareNative(_ ir: CircuitIR, options: SPICEAnalysisOptions,
                                analysis: StageAnalysis, nodeVoltages: SourceNodeVoltages) throws -> PreparedNativeCircuit {
         var capabilities: MOSAnalysisCapabilities = [.dc]
+        var diodeAnalyses: DiodeAnalysisCapabilities = [.dc]
         var numerical = options.executionLimits ?? CoreSpiceExecutionPolicy.numericalLimits
         switch analysis {
-        case .ac, .poleZero: capabilities.insert(.ac)
-        case .noise: capabilities.formUnion([.ac, .noise])
+        case .ac, .poleZero: capabilities.insert(.ac); diodeAnalyses.insert(.ac)
+        case .noise: capabilities.formUnion([.ac, .noise]); diodeAnalyses.formUnion([.ac, .noise])
         case .transient(let spec):
-            capabilities.insert(.transient); numerical = try transientConfig(from: spec, options: options, nodeVoltages: nodeVoltages).requiredExecutionLimits()
+            capabilities.insert(.transient); diodeAnalyses.insert(.transient); numerical = try transientConfig(from: spec, options: options, nodeVoltages: nodeVoltages).requiredExecutionLimits()
         case .fourier(_, let spec):
-            capabilities.insert(.transient); numerical = try transientConfig(from: spec, options: options, nodeVoltages: nodeVoltages).requiredExecutionLimits()
+            capabilities.insert(.transient); diodeAnalyses.insert(.transient); numerical = try transientConfig(from: spec, options: options, nodeVoltages: nodeVoltages).requiredExecutionLimits()
         default: break
         }
         if options.bsim4PreparationPolicy == nil,
@@ -433,7 +449,9 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         }
         return try NativeCircuitPreparer().prepare(ir: ir, registry: options.deviceRegistry(),
             operatingConditions: options.operatingConditions(),
-            limits: CoreSpiceExecutionPolicy.nativeLimits(options: options, capabilities: capabilities),
+            limits: CoreSpiceExecutionPolicy.nativeLimits(options: options, capabilities: capabilities,
+                diodeLimits: policy.diodeLimits(),
+                diodeAnalyses: policy.diodeAnalyses(required: diodeAnalyses)),
             numericalLimits: numerical, resources: CoreSpiceExecutionPolicy.resources())
     }
 
@@ -472,13 +490,13 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             if cancellation.isCancelled { throw AnalysisError.cancelled }
             let seed = baseSeed &+ UInt64(index)
             var session = try NetlistLowering.beginEvaluation(compiled, profile: CoreSpiceExecutionPolicy.profile,
-                limits: limits, seed: seed)
+                limits: limits, seed: seed, temperaturePolicy: policy.temperaturePolicy())
             let options = try SPICEAnalysisOptions.resolve(from: compiled, session: &session)
             guard case .monteCarlo(let sample) = try SPICEAnalysisCommands.resolve(
                 compiled.source.analyses[commandIndex], at: commandIndex, from: compiled, session: &session) else {
                 throw EngineError.unsupportedAnalysis("Monte Carlo command identity")
             }
-            try session.lower(geometryScale: options.geometryScale)
+            try session.lower(geometryScale: options.geometryScale, diodeProfile: policy.diodeProfile())
             let nodeVoltages = try resolveNodeVoltages(session: &session, analysis: monteCarloStage(sample.analysis))
             let lowered = try session.finish()
             let waveform = try await runMonteCarloInnerAnalysis(sample.analysis,
@@ -676,20 +694,6 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
     private func isGroundName(_ name: String) -> Bool {
         let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return normalized == "0" || normalized == "gnd" || normalized == "ground"
-    }
-
-    private func inputVoltageSourceName(for spec: PoleZeroSpec, in plan: ExecutionPlan) throws -> String {
-        let inputNode = try node(named: spec.inputNode, in: plan)
-        let inputReference = try node(named: spec.inputReference, in: plan)
-        for instance in plan.ir.instances where instance.typeName == "vsource" {
-            guard instance.nodes.count >= 2 else {
-                continue
-            }
-            if instance.nodes[0] == inputNode && instance.nodes[1] == inputReference {
-                return instance.name
-            }
-        }
-        throw EngineError.unsupportedAnalysis(".pz input node pair does not resolve to a voltage source")
     }
 
     private func validatedSweepSource(

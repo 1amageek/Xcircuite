@@ -19,6 +19,7 @@ The production scope decision belongs to the host assembler.
 |---|---|---|---|---|
 | [Host module](../../Sources/Xcircuite/DESIGN.md) | verifies | Native timing release admission | Analytical completion versus production scope | Blocked prerequisites cannot be waived |
 | [Reduction](../../../TimingEngine/Sources/TimingCore/ParasiticReduction/DESIGN.md) | depends on | Source-preserving approximation evidence | Actual native loads and loss inventory | Empty loss is not distributed analysis |
+| [Signal integrity](../../../TimingEngine/Sources/SignalIntegrityEngine/DESIGN.md) | depends on | Current completed-result constructor and decoder | Settings and reduction policy must agree | Missing reduction is malformed completed SI, regardless of producer |
 | [ToolQualification](../../../ToolQualification/DESIGN.md) | depends on | Retained corpus/oracle/health builder | Fully bound trust fixture | Policy ID is not algorithm version |
 | [ReleaseEngine](../../../ReleaseEngine/DESIGN.md) | depends on | Signoff evaluator and scoped waiver | Final blocked authority | No release publication |
 
@@ -33,10 +34,16 @@ Unique workspace -> actual native STA/SI -> retained request/result/raw outputs
 ## Contracts and Invariants
 
 Completed, violation-free native results with complete modes/corners and exact
-qualified inputs/raw outputs remain blocked for production with loss present,
-loss absent, or omitted reduction evidence. A scoped waiver cannot convert this
-prerequisite failure into release authority. Explicit non-distributed evidence is
-blocked for other producer IDs too; external nil evidence retains existing intake.
+qualified inputs/raw outputs remain blocked for production with loss present or
+loss absent. STA omission still reaches the assembler's blocked-scope admission.
+Current completed SI requires reduction policy identity to match its exact
+effective configuration. The omitted-SI controls preserve a legal native complete
+result and raw settings, remove only reduction from a retained negative wire,
+and require semantic constructor, decoder and assembler rejection. The exact
+invariant diagnostic distinguishes semantic refusal from a checksum failure.
+Changing producer identity does not permit malformed completed SI. A scoped
+waiver cannot convert these failures into release authority. Explicit
+non-distributed evidence is blocked for other producer IDs too.
 An identity-control case re-envelops actual native numerical results through public
 constructors with a fixture external ID. This tests scope dispatch, not external
 tool execution or accuracy. Ordinary cap-load Flow completion is preserved.

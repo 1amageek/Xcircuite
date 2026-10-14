@@ -49,11 +49,23 @@ struct PhysicalCandidateFeedback: Sendable {
             let port = try #require(native.topPort)
             let pin = try #require(top.pins.first { $0.name == name })
             let scale = document.units.scale
-            let x = scale.micrometers(forDatabaseUnits: port.placementX + port.rectangle.x)
-            let y = scale.micrometers(forDatabaseUnits: port.placementY + port.rectangle.y)
+            func midpoint(placement: Int64, origin: Int64, span: Int64) throws -> Int64 {
+                let (minimum, minimumOverflow) = placement.addingReportingOverflow(origin)
+                try #require(!minimumOverflow)
+                let (maximum, maximumOverflow) = minimum.addingReportingOverflow(span)
+                try #require(!maximumOverflow && span > 0)
+                let (doubledCenter, centerOverflow) = minimum.addingReportingOverflow(maximum)
+                try #require(!centerOverflow && doubledCenter.isMultiple(of: 2))
+                return doubledCenter / 2
+            }
+            // Source endpoints own the exact integer center before one DBU conversion.
+            let centerX = try midpoint(placement: port.placementX, origin: port.rectangle.x, span: port.rectangle.width)
+            let centerY = try midpoint(placement: port.placementY, origin: port.rectangle.y, span: port.rectangle.height)
+            let x = scale.micrometers(forDatabaseUnits: centerX)
+            let y = scale.micrometers(forDatabaseUnits: centerY)
             let width = scale.micrometers(forDatabaseUnits: port.rectangle.width)
             let height = scale.micrometers(forDatabaseUnits: port.rectangle.height)
-            #expect(pin.layer == m1 && pin.position == .init(x: x + width / 2, y: y + height / 2))
+            #expect(pin.layer == m1 && pin.position == .init(x: x, y: y))
             #expect(pin.size == .init(width: width, height: height))
             #expect(pin.netID != nil)
             return .init(cellName: "TOP", pin: pin)
@@ -176,8 +188,9 @@ struct PhysicalCandidateFeedback: Sendable {
             stageThenImportRegistrations: XcircuiteStageImportRegistrations.make(executors: [source], inputReader: fixture.store))
     }
 
-    func verify(execution: XcircuiteCandidateMutationExecution, artifacts: XcircuiteCandidateMutationExecutionArtifacts,
-        registry: XcircuiteOperationRegistry) async throws -> (XcircuiteVerificationDispatchResult, FlowArtifactBinding) {
+    func dispatchRequest(execution: XcircuiteCandidateMutationExecution,
+        artifacts: XcircuiteCandidateMutationExecutionArtifacts, stages: [FlowStageDefinition]
+    ) async throws -> XcircuiteVerificationDispatchRequest {
         var inputs: [XcircuiteCandidateVerificationStageInput] = []
         for requirement in execution.commitExecution.verificationRequirements where requirement.kind == .flowStage {
             let stageID = try #require(requirement.stageID)
@@ -185,16 +198,22 @@ struct PhysicalCandidateFeedback: Sendable {
                 commitExecution: execution.commitExecution, commitExecutionArtifact: artifacts.commitExecution,
                 requirement: requirement, inputs: try #require(declared[stageID]), maximumArtifactByteCount: 32 * 1_024 * 1_024))
         }
-        let ordered = try specs.map { spec in try #require(inputs.first { $0.stageID == spec.stageID }) }
-        let runtime = try XcircuiteFlowRuntime(toolRegistry: ToolRegistry(), healthResults: [:],
-            executors: specs.map { try XcircuiteFlowStageRegistration(spec: $0).makeExecutor(projectRoot: fixture.root) }, operationRegistry: registry, workspaceStore: fixture.store)
+        let ordered = try stages.map { stage in try #require(inputs.first { $0.stageID == stage.stageID }) }
         let flow = FlowOperationRequest(workspaceID: try FlowWorkspaceID(rawValue: await fixture.store.loadManifest().identity.projectID),
             runID: execution.commitExecution.runID, intent: "Verify the exact full-mask physical candidate with actual engines",
-            stages: specs.map { .init(stageID: $0.stageID, displayName: $0.stageID) },
+            stages: stages,
             stageInputs: ordered.map(\.flowStageInputBinding), allowExistingRun: true)
-        let dispatch = try await XcircuiteVerificationDispatcher(runner: runtime, artifactReader: fixture.store).dispatch(
-            .init(commitExecution: execution.commitExecution, commitExecutionArtifact: artifacts.commitExecution,
-                stageInputs: ordered, flowRequest: flow, maximumArtifactByteCount: 32 * 1_024 * 1_024))
+        return .init(commitExecution: execution.commitExecution, commitExecutionArtifact: artifacts.commitExecution,
+            stageInputs: ordered, flowRequest: flow, maximumArtifactByteCount: 32 * 1_024 * 1_024)
+    }
+
+    func verify(execution: XcircuiteCandidateMutationExecution, artifacts: XcircuiteCandidateMutationExecutionArtifacts,
+        registry: XcircuiteOperationRegistry) async throws -> (XcircuiteVerificationDispatchResult, FlowArtifactBinding) {
+        let request = try await dispatchRequest(execution: execution, artifacts: artifacts,
+            stages: specs.map { .init(stageID: $0.stageID, displayName: $0.stageID) })
+        let runtime = try XcircuiteFlowRuntime(toolRegistry: ToolRegistry(), healthResults: [:],
+            executors: specs.map { try XcircuiteFlowStageRegistration(spec: $0).makeExecutor(projectRoot: fixture.root) }, operationRegistry: registry, workspaceStore: fixture.store)
+        let dispatch = try await XcircuiteVerificationDispatcher(runner: runtime, artifactReader: fixture.store).dispatch(request)
         #expect(dispatch.flowResult.stages.map(\.stageID) == specs.map(\.stageID))
         #expect(dispatch.evidenceBinding.stageEvidence.count == 5)
         let binding = try await XcircuiteVerificationEvidenceStore(workspaceStore: fixture.store).persist(
@@ -228,8 +247,15 @@ struct PhysicalCandidateFeedback: Sendable {
         let checkerRecord = try #require(pex.artifactManifest.artifacts(kind: .sourceConnectivityReport).first)
         let checkerBinding = try #require(pexStage.artifacts.first { $0.logicalID == checkerRecord.id.rawValue })
         let checker = try JSONDecoder().decode(PEXSourceConnectivityReport.self, from: await fixture.store.verifiedData(for: checkerBinding))
-        #expect(checker.status == .failed && checker.unmatchedExtractedPinNodes == ["vss"])
-        #expect(pex.warnings.contains { $0.message.hasPrefix("Source-netlist connectivity:") })
+        #expect(request.topCell == "TOP" && request.sourceNetlistFormat == .spice)
+        #expect(request.executionInputArtifacts.contains(try fixture.binding("top-spice").reference))
+        #expect(checker.status == .passed && checker.sourceNetlistFormat == .spice)
+        // TOP and its single INV occurrence each declare the original four terminals.
+        #expect(checker.sourceNodeCount == PhysicalCandidateFixture.ports.count * 2)
+        #expect(checker.extractedPinNodeCount == PhysicalCandidateFixture.ports.count)
+        #expect(checker.matchedPinNodeCount == PhysicalCandidateFixture.ports.count)
+        #expect(checker.unmatchedExtractedPinNodes.isEmpty && checker.sourceOnlyNodes.isEmpty && checker.diagnostics.isEmpty)
+        #expect(!pex.warnings.contains { $0.message.hasPrefix("Source-netlist connectivity:") })
         let ir = try #require(pex.cornerResults.first?.ir)
         #expect(Set(ir.nets.map { $0.name.value }) == Set(PhysicalCandidateFixture.ports))
         for net in ir.nets { #expect(net.nodes.filter { $0.kind == .pin }.map { $0.name.value } == [net.name.value]) }

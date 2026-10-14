@@ -16,7 +16,7 @@ import Testing
 
 @Suite("Flow runtime executor schema coverage")
 struct XcircuiteFlowRuntimeExecutorCoverageTests {
-    @Test("schema v8 decodes, validates, and constructs retained legacy executor kinds")
+    @Test("schema v8 decodes, validates, and constructs current executor kinds")
     func schemaConstructsEveryExecutorKind() async throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "runtime-executor-coverage-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -38,9 +38,9 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
         let decoded = try JSONDecoder().decode(XcircuiteFlowRuntimeSpec.self, from: data)
 
         #expect(decoded.schemaVersion == 8)
-        #expect(decoded.executors.count == 35)
-        #expect(discriminators.executors.count == 35)
-        #expect(Set(discriminators.executors.map(\.kind)).count == 35)
+        #expect(decoded.executors.count == 34)
+        #expect(discriminators.executors.count == 34)
+        #expect(Set(discriminators.executors.map(\.kind)).count == 34)
         #expect(decoded == original)
         try decoded.validate(projectRoot: root)
 
@@ -98,10 +98,6 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
                 sourceInput: .path("rtl/top.sv"),
                 topDesignName: "top"
             )),
-            .logicLowering(.init(
-                stageID: "logic.lower",
-                requestInput: .path("requests/logic-lowering.json")
-            )),
             .logicSimulation(.init(
                 stageID: "logic.simulate",
                 requestInput: .path("requests/logic-simulation.json")
@@ -136,6 +132,17 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
                 topCell: "TOP",
                 corners: [PEXCorner(id: "tt")],
                 technology: .jsonFile(path: "pdk/pex-technology.json"),
+                nativeInput: .init(
+                    referenceInput: .stageArtifact(.init(
+                        stageID: "pex.inputs", artifactID: "pex-native-reference-input",
+                        kind: .other, format: .json
+                    )),
+                    configurationInput: .stageArtifact(.init(
+                        stageID: "pex.inputs", artifactID: "pex-native-configuration-input",
+                        kind: try ArtifactKind(rawValue: PEXArtifactKind.nativeConfigurationInput.foundationRawValue),
+                        format: .json
+                    ))
+                ),
                 backendSelection: PEXBackendSelection(backendID: "native")
             )),
             .coreSpiceSimulation(.init(
@@ -439,7 +446,6 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
     private func expectedExecutorTypeSuffixes() -> [String: String] {
         [
             "logic.elaborate": "LogicElaborationFlowStageExecutor",
-            "logic.lower": "LogicLoweringFlowStageExecutor",
             "logic.simulate": "LogicSimulationFlowStageExecutor",
             "logic.power-intent": "PowerIntentFlowStageExecutor",
             "layout.command": "LayoutCommandFlowStageExecutor",

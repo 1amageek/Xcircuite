@@ -8,6 +8,27 @@ import ToolQualification
 
 @Suite("Timing headless flow")
 struct TimingHeadlessFlowTests {
+    @Test("explicit STA byte ceiling refuses actual oversized inputs without escalation", .timeLimit(.minutes(1)))
+    func explicitByteCeilingRefusesOversizedInput() async throws {
+        let root = try makeProjectRoot(name: "sta-explicit-byte-ceiling")
+        let digest = try writeSTAInputs(to: root)
+        let context = try await makeContext(projectRoot: root, runID: "sta-explicit-byte-ceiling")
+        let actualBytes = try Data(contentsOf: root.appending(path: "design.json")).count
+        try #require(actualBytes > 1)
+        let inputs = TimingSTAFlowInputs(design: .path("design.json"),
+            libraries: [.init(input: .path("library.lib"), cornerIDs: ["typical"])],
+            constraints: .path("constraints.sdc"), pdkManifest: .path("pdk.json"),
+            topDesignName: "top", processID: "fixture-process", pdkVersion: "1", pdkDigest: digest,
+            cornerIDs: ["typical"], maximumInputBytes: 1)
+        let result = try await TimingSTAFlowStageExecutor(inputs: inputs).execute(
+            stage: .init(stageID: "timing.sta", displayName: "STA byte ceiling"), context: context)
+        #expect(result.status == .blocked && result.gates.first?.status == .blocked)
+        #expect(result.diagnostics.first?.code == "TIMING_STA_INPUT_INVALID")
+        #expect(result.diagnostics.first?.message.contains("requested ceiling 1") == true)
+        #expect(result.artifacts.isEmpty)
+        #expect(inputs.maximumInputBytes == 1)
+    }
+
     @Test("host passes exact per-library corners to real native STA and retains distinct results", .timeLimit(.minutes(1)))
     func nativeSTAUsesExactLibraryCorners() async throws {
         let projectRoot = try makeProjectRoot(name: "timing-multi-corner")

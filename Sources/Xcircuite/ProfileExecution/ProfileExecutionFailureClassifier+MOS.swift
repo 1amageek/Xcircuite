@@ -1,4 +1,5 @@
 import CoreSpiceIO
+import CoreSpiceEvaluationContracts
 
 extension ProfileExecutionFailureClassifier {
     func mosPreparation(_ error: MOSPreparationFailure) -> Cause {
@@ -43,6 +44,15 @@ extension ProfileExecutionFailureClassifier {
         case .invalidScope: cause = Cause("MOS_RESOLUTION_INVALID_SCOPE")
         case .invalidInvocation(let invocation): cause = Cause("MOS_RESOLUTION_INVALID_INVOCATION", ["invocation": String(invocation)])
         case .duplicateInvocation(let invocation): cause = Cause("MOS_RESOLUTION_DUPLICATE_INVOCATION", ["invocation": String(invocation)])
+        case .conditionCycle(let condition):
+            cause = Cause("MOS_RESOLUTION_CONDITION_CYCLE", ["condition": conditionName(condition)])
+        case .invalidTemperature(let condition, let failure):
+            return [Cause("MOS_RESOLUTION_INVALID_TEMPERATURE", ["condition": conditionName(condition)]), temperature(failure)]
+        case .environmentUnavailable: cause = Cause("MOS_RESOLUTION_ENVIRONMENT_UNAVAILABLE")
+        case .reservedParameter(let symbol):
+            cause = Cause("MOS_RESOLUTION_RESERVED_PARAMETER", ["symbol": String(symbol.rawValue)])
+        case .unsupportedScalarVariable(let symbol):
+            cause = Cause("MOS_RESOLUTION_UNSUPPORTED_SCALAR_VARIABLE", ["symbol": String(symbol.rawValue)])
         case .conditionMismatch: cause = Cause("MOS_RESOLUTION_CONDITION_MISMATCH")
         case .duplicateParameter(let symbol): cause = Cause("MOS_RESOLUTION_DUPLICATE_PARAMETER", ["symbol": String(symbol.rawValue)])
         case .undefinedParameter(let symbol): cause = Cause("MOS_RESOLUTION_UNDEFINED_PARAMETER", ["symbol": String(symbol.rawValue)])
@@ -67,6 +77,13 @@ extension ProfileExecutionFailureClassifier {
         case .poisonedSession: cause = Cause("MOS_RESOLUTION_POISONED_SESSION")
         }
         return [cause]
+    }
+
+    private func conditionName(_ condition: EvaluationCondition) -> String {
+        switch condition {
+        case .ambient: "ambient"
+        case .nominal: "nominal"
+        }
     }
 
     private func mosSchema(_ error: MOSSchemaFailure) -> Cause {

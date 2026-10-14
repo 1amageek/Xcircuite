@@ -611,6 +611,12 @@ private actor ResolverTestHandle: DesignDatabaseHandle {
         throw .closed
     }
 
+    func currentRetentionClaim(
+        claimID: DesignRevisionRetentionID
+    ) async throws(DesignDatabaseError) -> DesignRevisionRetentionClaim? {
+        throw .closed
+    }
+
     func retentionStatus(
         operation: DesignDatabaseOperationReference,
         requestDigest: ContentDigest

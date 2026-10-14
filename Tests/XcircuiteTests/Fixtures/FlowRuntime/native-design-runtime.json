@@ -31,40 +31,11 @@
       }
     },
     {
-      "kind" : "logicLowering",
-      "value" : {
-        "designInput" : {
-          "kind" : "stageArtifact",
-          "value" : {
-            "artifactID" : "logic-design",
-            "format" : "json",
-            "kind" : "rtl",
-            "stageID" : "logic.elaborate"
-          }
-        },
-        "stageID" : "logic.lower",
-        "tool" : { "qualificationRecord" : null },
-        "topDesignName" : "top"
-      }
-    },
-    {
       "kind" : "logicSimulation",
       "value" : {
-        "designInput" : {
-          "kind" : "stageArtifact",
-          "value" : {
-            "artifactID" : "logic-execution-design",
-            "format" : "json",
-            "kind" : "netlist",
-            "stageID" : "logic.lower"
-          }
-        },
-        "seed" : 7,
-        "pdkInput" : { "kind" : "path", "value" : "pdk/manifest.json" },
+        "requestInput" : { "kind" : "path", "value" : "requests/logic-simulation.json" },
         "stageID" : "logic.simulate",
-        "stimulusInput" : { "kind" : "path", "value" : "logic/stimulus.json" },
-        "tool" : { "qualificationRecord" : null },
-        "topDesignName" : "top"
+        "tool" : { "qualificationRecord" : null }
       }
     },
     {
@@ -82,15 +53,7 @@
         "inputs" : {
           "analysisKinds" : [ "setup", "hold" ],
           "cornerIDs" : [ "tt" ],
-          "design" : {
-            "kind" : "stageArtifact",
-            "value" : {
-              "artifactID" : "logic-execution-design",
-              "format" : "json",
-              "kind" : "netlist",
-              "stageID" : "logic.lower"
-            }
-          },
+          "design" : { "kind" : "path", "value" : "timing/design.json" },
           "libraries" : [ { "input" : { "kind" : "path", "value" : "timing/cells.lib" }, "cornerIDs" : [ "tt" ] } ],
           "modeIDs" : [ "functional" ],
           "parasitics" : {
@@ -119,15 +82,7 @@
       "value" : {
         "inputs" : {
           "constraints" : { "kind" : "path", "value" : "timing/top.sdc" },
-          "design" : {
-            "kind" : "stageArtifact",
-            "value" : {
-              "artifactID" : "logic-execution-design",
-              "format" : "json",
-              "kind" : "netlist",
-              "stageID" : "logic.lower"
-            }
-          },
+          "design" : { "kind" : "path", "value" : "timing/design.json" },
           "maxDeltaDelay" : 0.5,
           "maxNoiseRatio" : 0.1,
           "modeIDs" : [ "functional" ],

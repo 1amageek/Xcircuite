@@ -7,6 +7,8 @@ public protocol PDKExternalInspectionProcessRunning: Sendable {
         arguments: [String],
         workingDirectory: URL,
         timeoutSeconds: Double,
-        cancellationCheck: @escaping @Sendable () async throws -> Bool
+        maximumOutputByteCount: UInt64,
+        cleanupTimeoutSeconds: Double,
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult
 }

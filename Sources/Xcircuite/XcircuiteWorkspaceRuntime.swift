@@ -1,6 +1,7 @@
 import CircuiteFoundation
 import DesignDatabaseCore
 import DesignDatabaseRuntime
+import LogicDesignDatabaseRuntimeAdapter
 
 public struct XcircuiteWorkspaceRuntime: Sendable {
     private let registration: DesignDatabaseRuntimeRegistrationBundle
@@ -20,6 +21,7 @@ public struct XcircuiteWorkspaceRuntime: Sendable {
         authorizationSubjectScopeID: DesignAuthorizationSubjectScopeID,
         authorizer: any DesignDatabaseAuthorizing,
         artifactAccessor: (any ArtifactAccessing)? = nil,
+        actualCellLoader: (any LogicActualCellDatabaseLoading)? = nil,
         retentionVerifier: (
             any XcircuiteDependencyRetentionVerifying
         )? = nil,
@@ -28,7 +30,7 @@ public struct XcircuiteWorkspaceRuntime: Sendable {
         )? = nil
     ) throws(DesignDatabaseRuntimeError) {
         self.registration = try XcircuiteDesignDatabaseRegistrationBuilder()
-            .build()
+            .build(actualCellLoader: actualCellLoader)
         self.providerRegistry = providerRegistry
         self.authorizationSubjectScopeID = authorizationSubjectScopeID
         self.authorizer = authorizer

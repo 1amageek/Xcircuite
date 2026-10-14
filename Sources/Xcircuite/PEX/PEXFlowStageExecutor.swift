@@ -2,6 +2,7 @@ import CircuiteFoundation
 import DesignFlowKernel
 import Foundation
 import PEXEngine
+import SignoffToolSupport
 
 public struct PEXFlowStageExecutor: FlowStageExecutor {
     public let stageID: String
@@ -154,10 +155,14 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
                 mode: .immutable
             )
             try await context.checkCancellation()
-            let runResult = try await engine.run(
-                request,
-                cancellationCheck: FlowExecutionCancellationProbe.make(context: context)
-            )
+            let runResult = try await FlowExecutionCancellationProbe.withControl(context: context) { control in
+                do {
+                    return try await engine.run(request,
+                        cancellationCheck: FlowExecutionCancellationProbe.cancellationCheck(control: control))
+                } catch let cleanup as PEXProcessCleanupFailure {
+                    throw TimedProcessError.executionFailed(cleanup.processFailure)
+                }
+            }
             guard runResult.provenance.producer.identifier == toolID else {
                 throw XcircuiteRuntimeError.invalidConfiguration(
                     "PEX result producer \(runResult.provenance.producer.identifier) does not match stage tool \(toolID)."

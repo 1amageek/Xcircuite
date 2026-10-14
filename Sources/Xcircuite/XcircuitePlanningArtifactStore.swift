@@ -409,9 +409,13 @@ public struct XcircuitePlanningArtifactStore: Sendable {
     }
 
     public func persistSymbolicPlannerProofValidation(_ value: XcircuiteSymbolicPlannerProofValidation, standardOutput: String, standardError: String, runID: String, projectRoot: URL) async throws -> XcircuiteSymbolicPlannerProofValidationArtifactSet {
+        try await persistSymbolicPlannerProofValidation(value, standardOutputData: Data(standardOutput.utf8), standardErrorData: Data(standardError.utf8), runID: runID, projectRoot: projectRoot)
+    }
+
+    public func persistSymbolicPlannerProofValidation(_ value: XcircuiteSymbolicPlannerProofValidation, standardOutputData: Data, standardErrorData: Data, runID: String, projectRoot: URL) async throws -> XcircuiteSymbolicPlannerProofValidationArtifactSet {
         try validateRun(value.runID, expected: runID)
-        let stdout = try await persistRunText(standardOutput, id: Self.symbolicPlannerProofValidationStdoutArtifactID, path: Self.symbolicPlannerProofValidationStdoutRelativePath, runID: runID, projectRoot: projectRoot)
-        let stderr = try await persistRunText(standardError, id: Self.symbolicPlannerProofValidationStderrArtifactID, path: Self.symbolicPlannerProofValidationStderrRelativePath, runID: runID, projectRoot: projectRoot)
+        let stdout = try await persistRunData(standardOutputData, id: Self.symbolicPlannerProofValidationStdoutArtifactID, path: Self.symbolicPlannerProofValidationStdoutRelativePath, format: .text, runID: runID, projectRoot: projectRoot)
+        let stderr = try await persistRunData(standardErrorData, id: Self.symbolicPlannerProofValidationStderrArtifactID, path: Self.symbolicPlannerProofValidationStderrRelativePath, format: .text, runID: runID, projectRoot: projectRoot)
         var persisted = value
         persisted.standardOutputArtifact = stdout
         persisted.standardErrorArtifact = stderr
@@ -420,9 +424,13 @@ public struct XcircuitePlanningArtifactStore: Sendable {
     }
 
     public func persistSymbolicPlannerSolverExecution(report: XcircuiteSymbolicPlannerSolverExecutionReport, standardOutput: String, standardError: String, runID: String, projectRoot: URL) async throws -> XcircuiteSymbolicPlannerSolverArtifactSet {
+        try await persistSymbolicPlannerSolverExecution(report: report, standardOutputData: Data(standardOutput.utf8), standardErrorData: Data(standardError.utf8), runID: runID, projectRoot: projectRoot)
+    }
+
+    public func persistSymbolicPlannerSolverExecution(report: XcircuiteSymbolicPlannerSolverExecutionReport, standardOutputData: Data, standardErrorData: Data, runID: String, projectRoot: URL) async throws -> XcircuiteSymbolicPlannerSolverArtifactSet {
         try validateRun(report.runID, expected: runID)
-        let stdout = try await persistRunText(standardOutput, id: Self.symbolicPlannerSolverStdoutArtifactID, path: Self.symbolicPlannerSolverStdoutRelativePath, runID: runID, projectRoot: projectRoot)
-        let stderr = try await persistRunText(standardError, id: Self.symbolicPlannerSolverStderrArtifactID, path: Self.symbolicPlannerSolverStderrRelativePath, runID: runID, projectRoot: projectRoot)
+        let stdout = try await persistRunData(standardOutputData, id: Self.symbolicPlannerSolverStdoutArtifactID, path: Self.symbolicPlannerSolverStdoutRelativePath, format: .text, runID: runID, projectRoot: projectRoot)
+        let stderr = try await persistRunData(standardErrorData, id: Self.symbolicPlannerSolverStderrArtifactID, path: Self.symbolicPlannerSolverStderrRelativePath, format: .text, runID: runID, projectRoot: projectRoot)
         let run = try await persistRunJSON(report, id: Self.symbolicPlannerSolverRunArtifactID, path: Self.symbolicPlannerSolverRunRelativePath, runID: runID, projectRoot: projectRoot)
         return XcircuiteSymbolicPlannerSolverArtifactSet(runArtifact: run, standardOutputArtifact: stdout, standardErrorArtifact: stderr)
     }

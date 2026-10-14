@@ -5,6 +5,8 @@ public enum PDKExternalInspectionProcessConfigurationError: Error, Sendable, Has
     case emptyExecutablePath
     case executablePathMustBeAbsolute(String)
     case invalidTimeout(Double)
+    case invalidMaximumOutputByteCount(UInt64)
+    case invalidCleanupTimeout(Double)
     case emptyWorkingDirectoryPath
     case unsafeWorkingDirectoryPath(String)
     case invalidRedactedArgumentIndexes([Int])
@@ -20,6 +22,10 @@ public enum PDKExternalInspectionProcessConfigurationError: Error, Sendable, Has
             "External PDK process executablePath must be absolute: \(path)."
         case .invalidTimeout(let timeout):
             "External PDK process timeout must be a positive finite number: \(timeout)."
+        case .invalidMaximumOutputByteCount(let count):
+            "Process maximumOutputByteCount must be positive and representable as Int: \(count)."
+        case .invalidCleanupTimeout(let seconds):
+            "Process cleanup timeout must be positive finite representable seconds: \(seconds)."
         case .emptyWorkingDirectoryPath:
             "External PDK process workingDirectoryPath must not be empty."
         case .unsafeWorkingDirectoryPath(let path):

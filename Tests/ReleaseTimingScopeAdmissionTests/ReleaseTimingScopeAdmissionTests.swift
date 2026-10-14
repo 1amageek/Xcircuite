@@ -28,6 +28,11 @@ struct ReleaseTimingScopeAdmissionTests {
         #expect(fixture.qualification.scope.algorithmVersion
             != fixture.actualReduction.policyID)
 
+        if analysis == .signalIntegrity && retainedReduction == .omitted {
+            try await expectMissingSIReductionRefusal(fixture)
+            return
+        }
+
         let records = try await DefaultReleaseSignoffEvidenceAssembler().assemble(
             fixture.assemblyRequest, reading: fixture.store
         )
@@ -44,7 +49,7 @@ struct ReleaseTimingScopeAdmissionTests {
         try await expectNonWaivable(fixture, records: records)
     }
 
-    @Test("explicit approximation cannot borrow another producer identity; external nil preserves intake",
+    @Test("explicit approximation cannot borrow producer identity or admit malformed completed SI",
           arguments: [true, false], [false, true])
     func explicitScopeSurvivesProducerRebinding(retainsReduction: Bool, failedResult: Bool) async throws {
         let fixture = try await ReleaseTimingScopeFixture.make(
@@ -52,6 +57,10 @@ struct ReleaseTimingScopeAdmissionTests {
             externalProducer: true, failedResult: failedResult
         )
         defer { fixture.remove() }
+        if !retainsReduction && !failedResult {
+            try await expectMissingSIReductionRefusal(fixture)
+            return
+        }
         let records = try await DefaultReleaseSignoffEvidenceAssembler().assemble(
             fixture.assemblyRequest, reading: fixture.store
         )
@@ -90,5 +99,16 @@ struct ReleaseTimingScopeAdmissionTests {
         #expect(signoff.payload.passed == false)
         #expect(!signoff.diagnostics.contains(where: { $0.code.rawValue.hasPrefix("WAIVER_") }))
         #expect(!signoff.diagnostics.contains(where: { $0.code.rawValue.hasPrefix("PROCESS_QUALIFICATION_") }))
+    }
+
+    private func expectMissingSIReductionRefusal(_ fixture: ReleaseTimingScopeFixture) async throws {
+        do {
+            _ = try await DefaultReleaseSignoffEvidenceAssembler().assemble(
+                fixture.assemblyRequest, reading: fixture.store)
+            Issue.record("Release intake accepted malformed completed SI without reduction.")
+        } catch let error as ReleaseSignoffEvidenceAssemblyError {
+            guard case .invalidArtifact(let reason) = error else { throw error }
+            #expect(reason.contains(ReleaseTimingScopeFixture.missingSIReductionReason))
+        }
     }
 }

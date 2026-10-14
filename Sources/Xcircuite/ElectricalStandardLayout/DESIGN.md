@@ -166,6 +166,14 @@ Exact standard source + source technology + explicit layer map + selected cell L
   and exact input bindings; workspace persistence verifies generated content.
   Downstream input-purpose conversion preserves content identity and producer.
   LVS rejects a generated output without producer before performing comparison.
+- Derived GDS uses `MaskDataFormatConverter.exportDocument` and its lower-owned
+  geometry exchange profile. The host does not copy the private projection or
+  strip properties. Original DEF and master bindings remain in the input
+  manifest; raw source properties remain subject to the converter's refusal.
+  A fresh private temporary directory owns export, bounded maximum-plus-one
+  reading, file close and directory removal. All cleanup completes before
+  publication. Cancellation and conversion/read/cleanup failures fail the
+  stage; cleanup diagnostics retain any preceding failure.
 
 ## Runtime Flows
 

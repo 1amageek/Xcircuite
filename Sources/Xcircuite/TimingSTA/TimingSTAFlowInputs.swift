@@ -15,6 +15,7 @@ public struct TimingSTAFlowInputs: Sendable, Hashable, Codable {
     public var cornerIDs: [String]
     public var analysisKinds: [STAAnalysisKind]
     public var requiresPostLayoutInputs: Bool
+    public var maximumInputBytes: UInt64?
 
     public init(
         design: XcircuiteFlowInputReference,
@@ -29,7 +30,8 @@ public struct TimingSTAFlowInputs: Sendable, Hashable, Codable {
         modeIDs: [String] = ["default"],
         cornerIDs: [String],
         analysisKinds: [STAAnalysisKind] = [.setup, .hold],
-        requiresPostLayoutInputs: Bool = false
+        requiresPostLayoutInputs: Bool = false,
+        maximumInputBytes: UInt64? = nil
     ) {
         self.design = design
         self.libraries = libraries
@@ -44,9 +46,44 @@ public struct TimingSTAFlowInputs: Sendable, Hashable, Codable {
         self.cornerIDs = cornerIDs
         self.analysisKinds = analysisKinds
         self.requiresPostLayoutInputs = requiresPostLayoutInputs
+        self.maximumInputBytes = maximumInputBytes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case design, libraries, constraints, pdkManifest, parasitics, topDesignName
+        case processID, pdkVersion, pdkDigest, modeIDs, cornerIDs, analysisKinds
+        case requiresPostLayoutInputs, maximumInputBytes
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        design = try container.decode(XcircuiteFlowInputReference.self, forKey: .design)
+        libraries = try container.decode([TimingSTALibraryInput].self, forKey: .libraries)
+        constraints = try container.decode(XcircuiteFlowInputReference.self, forKey: .constraints)
+        pdkManifest = try container.decode(XcircuiteFlowInputReference.self, forKey: .pdkManifest)
+        parasitics = try container.decodeIfPresent(XcircuiteFlowInputReference.self, forKey: .parasitics)
+        topDesignName = try container.decode(String.self, forKey: .topDesignName)
+        processID = try container.decode(String.self, forKey: .processID)
+        pdkVersion = try container.decode(String.self, forKey: .pdkVersion)
+        pdkDigest = try container.decode(String.self, forKey: .pdkDigest)
+        modeIDs = try container.decode([String].self, forKey: .modeIDs)
+        cornerIDs = try container.decode([String].self, forKey: .cornerIDs)
+        analysisKinds = try container.decode([STAAnalysisKind].self, forKey: .analysisKinds)
+        requiresPostLayoutInputs = try container.decode(Bool.self, forKey: .requiresPostLayoutInputs)
+        if container.contains(.maximumInputBytes) {
+            let value = try container.decode(UInt64.self, forKey: .maximumInputBytes)
+            guard value > 0 else {
+                throw DecodingError.dataCorruptedError(forKey: .maximumInputBytes,
+                    in: container, debugDescription: "STA input byte ceiling must be positive.")
+            }
+            maximumInputBytes = value
+        } else {
+            maximumInputBytes = nil
+        }
     }
 
     public func validateCornerMapping() throws {
+        if maximumInputBytes == 0 { throw TimingSTAInputError.invalidMaximumInputBytes }
         guard !libraries.isEmpty else { throw TimingSTAInputError.emptyLibraries }
         guard !cornerIDs.isEmpty else { throw TimingSTAInputError.emptyRequestedCorners }
         var selected = Set<String>()

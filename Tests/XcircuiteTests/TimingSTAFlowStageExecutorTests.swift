@@ -66,6 +66,35 @@ struct TimingSTAFlowStageExecutorTests {
         }
     }
 
+    @Test("STA byte ceiling preserves absent defaults and rejects invalid present values", arguments: [
+        "absent", "valid", "zero", "null", "malformed"
+    ])
+    func byteCeilingSchema(_ value: String) throws {
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(Self.inputs())) as? [String: Any])
+        switch value {
+        case "valid": object["maximumInputBytes"] = 16 * 1024 * 1024
+        case "zero": object["maximumInputBytes"] = 0
+        case "null": object["maximumInputBytes"] = NSNull()
+        case "malformed": object["maximumInputBytes"] = "16MiB"
+        default: object.removeValue(forKey: "maximumInputBytes")
+        }
+        let data = try JSONSerialization.data(withJSONObject: object)
+        if value == "absent" || value == "valid" {
+            let inputs = try JSONDecoder().decode(TimingSTAFlowInputs.self, from: data)
+            #expect(inputs.maximumInputBytes == (value == "valid" ? UInt64(16 * 1024 * 1024) : nil))
+            let reloaded = try JSONDecoder().decode(TimingSTAFlowInputs.self, from: JSONEncoder().encode(inputs))
+            #expect(reloaded == inputs)
+            try inputs.validateCornerMapping()
+        } else {
+            #expect(throws: DecodingError.self) {
+                _ = try JSONDecoder().decode(TimingSTAFlowInputs.self, from: data)
+            }
+        }
+        var invalid = Self.inputs()
+        invalid.maximumInputBytes = 0
+        #expect(throws: TimingSTAInputError.invalidMaximumInputBytes) { try invalid.validateCornerMapping() }
+    }
+
     private static func inputs() -> TimingSTAFlowInputs {
         TimingSTAFlowInputs(
             design: .path("design.json"),

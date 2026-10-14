@@ -11,6 +11,18 @@ import ToolQualification
 
 @Suite("RTL verification flow stage")
 struct RTLVerificationFlowStageExecutorTests {
+    @Test("structural evidence cannot publish functional proof IDs", .timeLimit(.minutes(1)))
+    func refusesStructuralProofPromotion() async throws {
+        let (_, context) = try await makeRTLStageFixture(runID: "structural-proof-promotion",
+            toolRegistry: ToolRegistry(), healthResults: [:])
+        let executor = RTLVerificationFlowStageExecutor(stageID: "rtl.lint", analysis: .lint,
+            rtlInput: .path("top.sv"), topModuleName: "top", engine: StructuralProofPromotionEngine())
+        let result = try await executor.execute(stage: .init(stageID: "rtl.lint", displayName: "Forged proof"), context: context)
+        #expect(result.status == .failed)
+        #expect(result.artifacts.isEmpty)
+        #expect(result.diagnostics.contains { $0.message.contains("functional proof") })
+    }
+
     @Test("native lint persists a headless stage artifact", .timeLimit(.minutes(1)))
     func nativeLintStage() async throws {
         let (_, context) = try await makeRTLStageFixture(
@@ -96,8 +108,8 @@ struct RTLVerificationFlowStageExecutorTests {
             healthResults: [:]
         )
         let evidenceInput = RTLVerificationEvidenceInput()
-        try JSONEncoder().encode(evidenceInput)
-            .write(to: projectRoot.appending(path: "evidence.json"))
+        let evidenceData = try JSONEncoder().encode(evidenceInput)
+        try evidenceData.write(to: projectRoot.appending(path: "evidence.json"))
         let capture = EvidenceRequestCapture()
         let executor = RTLVerificationFlowStageExecutor(
             stageID: "rtl.lint",
@@ -116,7 +128,14 @@ struct RTLVerificationFlowStageExecutorTests {
 
         #expect(result.status == .succeeded)
         #expect(request.evidenceInput == evidenceInput)
-        #expect(request.inputs.contains { $0.artifactID == "rtl-evidence-input" })
+        let evidenceBinding = try #require(request.inputBindings.first {
+            $0.logicalID == "rtl-evidence-input"
+        })
+        #expect(request.inputs.contains(evidenceBinding.reference))
+        #expect(evidenceBinding.availability.artifactID == evidenceBinding.reference.id)
+        let retained = try FlowArtifactBinding(logicalID: evidenceBinding.logicalID,
+            reference: evidenceBinding.reference, availability: evidenceBinding.availability)
+        #expect(try await context.infrastructure.loadArtifactContent(for: retained) == evidenceData)
     }
 
     @Test("evidence artifact integrity blocks before engine execution", .timeLimit(.minutes(1)))
@@ -220,6 +239,8 @@ struct RTLVerificationFlowStageExecutorTests {
             level: .oracleChecked,
             toolID: oracleToolID
         )
+        descriptor.trustProfile.assessmentPolicyArtifact = try QualifiedToolFixtures
+            .qualificationScope(toolID: oracleToolID).assessmentPolicyArtifact
         let toolRegistry = try ToolRegistry(descriptors: [descriptor])
         let health = oracleHealthResult(toolID: oracleToolID)
         let (projectRoot, context) = try await makeRTLStageFixture(
@@ -283,7 +304,7 @@ struct RTLVerificationFlowStageExecutorTests {
         )
 
         #expect(await counter.calls() == 1)
-        #expect(envelope.artifacts.contains { $0.artifactID == "oracle-rtl.lint-evidence" })
+        #expect(envelope.artifactBindings.contains { $0.logicalID == "oracle-rtl.lint-evidence" })
         #expect(envelope.payload.record.evidence.contains { $0.kind == .oracleCorrelation })
         #expect(envelope.payload.record.maturity == .oracleCorrelated)
     }
@@ -303,6 +324,8 @@ struct RTLVerificationFlowStageExecutorTests {
             level: .oracleChecked,
             toolID: oracleToolID
         )
+        descriptor.trustProfile.assessmentPolicyArtifact = try QualifiedToolFixtures
+            .qualificationScope(toolID: oracleToolID).assessmentPolicyArtifact
         let health = oracleHealthResult(toolID: oracleToolID)
         let toolRegistry = try ToolRegistry(descriptors: [descriptor])
         let (projectRoot, context) = try await makeRTLStageFixture(
@@ -506,6 +529,18 @@ private struct FixtureOracleProcessRunner: RTLExternalToolProcessRunning {
             payload: payload
         )
         return try JSONEncoder().encode(envelope)
+    }
+}
+
+private struct StructuralProofPromotionEngine: RTLVerificationExecuting {
+    func execute(_ request: RTLVerificationRequest) async throws -> RTLVerificationResult {
+        let now = Date()
+        return try RTLVerificationResult(schemaVersion: RTLVerificationRequest.currentSchemaVersion,
+            runID: request.runID, status: .completed,
+            provenance: ExecutionProvenance(producer: ProducerIdentity(kind: .engine, identifier: "forged-structural-fixture", version: "1"),
+                startedAt: now, completedAt: now),
+            payload: RTLVerificationPayload(findingCount: 0, proofStatus: "proved", proofEvidenceKind: .structuralComparison,
+                analysis: request.analysis, proofArtifactIDs: ["fake-functional-proof"], proofView: request.proofView))
     }
 }
 

@@ -24,15 +24,21 @@ public extension XcircuiteFlowStageExecutorSpec {
         public var stageID: String
         public var requestInput: XcircuiteFlowInputReference
         public var tool: XcircuiteFlowToolSpec
+        public var rootCommitInput: XcircuiteFlowInputReference?
+        public var maximumObservationAgeSeconds: Double?
 
         public init(
             stageID: String = "release.authorization",
             requestInput: XcircuiteFlowInputReference,
-            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
+            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec(),
+            rootCommitInput: XcircuiteFlowInputReference? = nil,
+            maximumObservationAgeSeconds: Double? = nil
         ) {
             self.stageID = stageID
             self.requestInput = requestInput
             self.tool = tool
+            self.rootCommitInput = rootCommitInput
+            self.maximumObservationAgeSeconds = maximumObservationAgeSeconds
         }
     }
 
@@ -59,6 +65,8 @@ public extension XcircuiteFlowStageExecutorSpec {
             public var arguments: [String]
             public var environment: [String: String]
             public var timeoutSeconds: Double
+            public var maximumOutputByteCount: UInt64?
+            public var cleanupTimeoutSeconds: Double?
 
             public init(
                 qualificationInput: XcircuiteFlowInputReference,
@@ -69,13 +77,17 @@ public extension XcircuiteFlowStageExecutorSpec {
                     "LC_ALL": "C",
                     "TZ": "UTC",
                 ],
-                timeoutSeconds: Double = 300
+                timeoutSeconds: Double = 300,
+                maximumOutputByteCount: UInt64? = nil,
+                cleanupTimeoutSeconds: Double? = nil
             ) {
                 self.qualificationInput = qualificationInput
                 self.reportOutput = reportOutput
                 self.arguments = arguments
                 self.environment = environment
                 self.timeoutSeconds = timeoutSeconds
+                self.maximumOutputByteCount = maximumOutputByteCount
+                self.cleanupTimeoutSeconds = cleanupTimeoutSeconds
             }
         }
 

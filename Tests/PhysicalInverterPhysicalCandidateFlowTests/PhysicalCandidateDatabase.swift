@@ -264,6 +264,12 @@ struct PhysicalCandidateDatabase: Sendable {
     }
 
     func retain(_ candidate: Candidate) async throws -> DesignRevisionRetentionReceipt {
+        let retained = try await retainWithRequest(candidate)
+        return retained.receipt
+    }
+
+    func retainWithRequest(_ candidate: Candidate) async throws
+        -> (receipt: DesignRevisionRetentionReceipt, request: DesignRevisionRetentionRequest) {
         let intent = try XcircuitePhysicalCandidateRetentionIntent(targetMountID: candidate.plan.editScope.targetMountID,
             operationID: DesignDatabaseOperationID(rawValue: "retain-" + candidate.plan.runID),
             claimID: DesignRevisionRetentionID(rawValue: "claim-" + candidate.plan.runID),
@@ -276,7 +282,7 @@ struct PhysicalCandidateDatabase: Sendable {
             candidatePlanArtifact: candidate.planArtifact, commitExecutionArtifact: candidate.artifacts.commitExecution,
             actor: .init(kind: .agent, identifier: "same-inverter-agent"))
         guard case .applied(let receipt) = try #require(outcome.execution).status else { throw Failure.retentionRefused }
-        return receipt
+        return (receipt, try #require(outcome.request))
     }
 
     func maintenance() async throws -> (DesignDatabaseRuntimeProvider, any DesignDatabaseHandle, any DesignDatabaseMaintenanceHandle) {

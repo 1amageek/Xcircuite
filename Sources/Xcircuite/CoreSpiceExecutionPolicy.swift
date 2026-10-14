@@ -1,4 +1,5 @@
 import CoreSpice
+import CoreSpiceDiodeContracts
 import CoreSpiceIO
 
 /// Finite Host-selected operational ceilings, independent of device physics qualification.
@@ -28,6 +29,7 @@ enum CoreSpiceExecutionPolicy {
             maximumHashedBytes: hashedBytes)
     }
     static func nativeLimits(options: SPICEAnalysisOptions, capabilities: MOSAnalysisCapabilities,
+        diodeLimits: DiodePreparationLimits, diodeAnalyses: DiodeAnalysisCapabilities,
         maximumDeviceCount: Int = 16384, maximumMatrixDimension: Int = 512,
         maximumAllocationBytes: UInt64 = 1024 * 1024 * 1024) throws -> SPICENativeExecutionLimits {
         let operating = try options.operatingConditions()
@@ -38,6 +40,7 @@ enum CoreSpiceExecutionPolicy {
             maximumAllocationBytes: maximumAllocationBytes,
             mosPreparationLimits: try .init(maximumRetainedBytes: 1024 * 1024,
                 maximumTemporaryBytes: 1024 * 1024, maximumDiagnosticBytes: 65536, maximumWorkUnits: 1000000),
-            mosPreparationConditions: conditions)
+            mosPreparationConditions: conditions,
+            diodePreparationLimits: diodeLimits, diodeAnalyses: diodeAnalyses)
     }
 }

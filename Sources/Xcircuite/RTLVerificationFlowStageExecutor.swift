@@ -412,11 +412,13 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                 message: "No ToolQualification descriptor is registered for \(toolID)."
             )
         }
-        let decision = await RTLVerificationToolTrustPolicy().evaluate(
+        var requirement = RTLVerificationToolTrustPolicy().requirement(
+            for: request, minimumLevel: .productionEligible)
+        requirement.assessmentPolicyArtifact = descriptor.trustProfile.assessmentPolicyArtifact
+        let decision = await ToolTrustEvaluator().evaluate(
             descriptor: descriptor,
-            request: request,
+            requirement: requirement,
             health: context.healthResults[toolID],
-            minimumLevel: .productionEligible,
             artifactReader: context.infrastructure,
             evaluatedAt: Date()
         )
@@ -472,11 +474,13 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                 message: "RTL oracle \(oracleToolID) must declare an executable path."
             )
         }
-        let decision = await RTLVerificationToolTrustPolicy().evaluate(
+        var requirement = RTLVerificationToolTrustPolicy().requirement(
+            for: request, minimumLevel: .oracleChecked)
+        requirement.assessmentPolicyArtifact = descriptor.trustProfile.assessmentPolicyArtifact
+        let decision = await ToolTrustEvaluator().evaluate(
             descriptor: descriptor,
-            request: request,
+            requirement: requirement,
             health: context.healthResults[oracleToolID],
-            minimumLevel: .oracleChecked,
             artifactReader: context.infrastructure,
             evaluatedAt: Date()
         )
@@ -590,6 +594,8 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                 coverage: payload.coverage,
                 policy: request.policy,
                 proofStatus: payload.proofStatus,
+                proofEvidenceKind: payload.proofEvidenceKind,
+                proofView: payload.proofView,
                 assessment: assessment
             )
             : .blocked
@@ -691,6 +697,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
         request: RTLVerificationRequest,
         context: FlowExecutionContext
     ) async throws -> [FlowArtifactBinding] {
+        try validateProofClassification(envelope)
         let requestReference = try await context.persistJSONArtifact(
             request,
             artifactID: "rtl-verification-request",
@@ -718,7 +725,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
             mode: .replaceable
         )
         let requestDigest = try digest(for: request)
-        let auditArtifactIDs = envelope.artifacts.map(\.artifactID)
+        let auditArtifactIDs = envelope.artifactBindings.map(\.logicalID)
             + [
                 "rtl-verification-result",
                 "rtl-verification-evidence-assessment",
@@ -825,9 +832,8 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
             return nil
         }
         if oracleToolID != nil,
-           !envelope.artifacts.contains(where: { reference in
-               reference.artifactID.hasSuffix("-evidence")
-                   && reference.artifactID.hasPrefix("oracle-")
+           !envelope.artifactBindings.contains(where: { binding in
+               binding.logicalID == "oracle-\(stageID)-evidence"
            }) {
             return nil
         }
@@ -896,6 +902,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
         envelope: RTLVerificationResult,
         resultArtifacts: [FlowArtifactBinding]
     ) throws -> FlowStageResult {
+        try validateProofClassification(envelope)
         let diagnostics = envelope.rtlDiagnostics.map(flowDiagnostic)
         let gate = FlowGateResult(
             gateID: stageID,
@@ -928,6 +935,19 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
             diagnostics: [diagnostic],
             gates: [FlowGateResult(gateID: stageID, status: .failed, diagnostics: [diagnostic])]
         )
+    }
+
+    private func validateProofClassification(_ result: RTLVerificationResult) throws {
+        if result.payload.proofEvidenceKind == .structuralComparison
+            || result.payload.proofEvidenceKind == .boundedTrace
+            || !result.payload.proofView.requiresSolver {
+            guard result.payload.proofArtifactIDs.isEmpty,
+                  result.payload.proofStatus != "proved" else {
+                throw RTLVerificationExecutionError.invalidArtifact(
+                    "Structural comparison and bounded traces cannot supply functional proof artifact IDs or a proved verdict."
+                )
+            }
+        }
     }
 
     private func flowDiagnostic(_ diagnostic: RTLDiagnostic) -> FlowDiagnostic {

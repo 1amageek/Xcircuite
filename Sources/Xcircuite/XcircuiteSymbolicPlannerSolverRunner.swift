@@ -103,9 +103,11 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
         process.currentDirectoryURL = workingDirectoryURL
 
         let startedAt = Self.currentTimestamp()
-        let processOutcome = await run(
+        let processOutcome = try await run(
             process: process,
             timeoutSeconds: request.timeoutSeconds,
+            maximumOutputByteCount: request.resolvedMaximumOutputByteCount,
+            cleanupTimeoutSeconds: request.resolvedCleanupTimeoutSeconds,
             runID: request.runID,
             projectRoot: projectRoot
         )
@@ -225,8 +227,8 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
         )
         let solverArtifacts = try await artifactStore.persistSymbolicPlannerSolverExecution(
             report: report,
-            standardOutput: processOutcome.standardOutput,
-            standardError: processOutcome.standardError,
+            standardOutputData: processOutcome.standardOutputData,
+            standardErrorData: processOutcome.standardErrorData,
             runID: request.runID,
             projectRoot: projectRoot
         )
@@ -281,129 +283,62 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
     private func run(
         process: Process,
         timeoutSeconds: Double,
+        maximumOutputByteCount: UInt64,
+        cleanupTimeoutSeconds: Double,
         runID: String,
         projectRoot: URL
-    ) async -> ProcessOutcome {
+    ) async throws -> ProcessOutcome {
         do {
-            let result = try await TimedProcessRunner(timeoutSeconds: timeoutSeconds).run(
-                process: process,
-                cancellationCheck: FlowExecutionCancellationProbe.make(
-                    runID: runID,
-                    projectRoot: projectRoot
-                )
-            )
-            return ProcessOutcome(
-                exitCode: result.exitCode,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: result.standardOutput,
-                standardError: result.standardError,
-                diagnostics: result.exitCode == 0 ? [] : [
-                    XcircuiteSymbolicPlannerSolverDiagnostic(
-                        severity: "error",
-                        code: "non-zero-exit",
-                        message: "Symbolic planner exited with code \(result.exitCode)."
-                    ),
-                ]
-            )
+            let result = try await FlowExecutionCancellationProbe.withControl(runID: runID, projectRoot: projectRoot,
+                processExecutablePath: process.executableURL?.path(percentEncoded: false)) { control in
+                try await TimedProcessRunner(timeoutSeconds: timeoutSeconds,
+                    maximumOutputByteCount: maximumOutputByteCount, cleanupTimeoutSeconds: cleanupTimeoutSeconds)
+                    .run(process: process, control: control)
+            }
+            return ProcessOutcome(exitCode: result.exitCode, didTimeout: false, didCancel: false,
+                standardOutputData: result.standardOutputData, standardErrorData: result.standardErrorData,
+                diagnostics: result.exitCode == 0 ? [] : [.init(severity: "error", code: "non-zero-exit",
+                    message: "Symbolic planner exited with code \(result.exitCode).")])
         } catch let error as TimedProcessError {
+            try await FlowExecutionCancellationProbe.closeCleanup(after: error, timeoutSeconds: cleanupTimeoutSeconds)
             return outcome(for: error)
+        } catch let cancellation as FlowRunCancellationError {
+            throw cancellation
+        } catch is CancellationError {
+            return ProcessOutcome(exitCode: nil, didTimeout: false, didCancel: true,
+                standardOutputData: Data(), standardErrorData: Data(),
+                diagnostics: [.init(severity: "error", code: "cancelled", message: "Process execution was cancelled before launch.")])
         } catch {
-            return ProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: "",
-                standardError: "",
-                diagnostics: [
-                    XcircuiteSymbolicPlannerSolverDiagnostic(
-                        severity: "error",
-                        code: "process-runner-error",
-                        message: error.localizedDescription
-                    ),
-                ]
-            )
+            return ProcessOutcome(exitCode: nil, didTimeout: false, didCancel: false,
+                standardOutputData: Data(), standardErrorData: Data(),
+                diagnostics: [.init(severity: "error", code: "process-runner-error", message: error.localizedDescription)])
         }
     }
 
     private func outcome(for error: TimedProcessError) -> ProcessOutcome {
+        let code: String
+        var didTimeout = false
+        var didCancel = false
+        var output = Data()
+        var errorOutput = Data()
         switch error {
-        case .invalidConfiguration(let message):
-            return ProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: "",
-                standardError: "",
-                diagnostics: [
-                    XcircuiteSymbolicPlannerSolverDiagnostic(
-                        severity: "error",
-                        code: "invalid-process-configuration",
-                        message: message
-                    ),
-                ]
-            )
-        case .launchFailed(_, let message):
-            return ProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: "",
-                standardError: "",
-                diagnostics: [
-                    XcircuiteSymbolicPlannerSolverDiagnostic(
-                        severity: "error",
-                        code: "launch-failed",
-                        message: message
-                    ),
-                ]
-            )
-        case .cancellationCheckFailed(_, let message, let standardOutput, let standardError):
-            return ProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: false,
-                standardOutput: standardOutput,
-                standardError: standardError,
-                diagnostics: [
-                    XcircuiteSymbolicPlannerSolverDiagnostic(
-                        severity: "error",
-                        code: "cancellation-check-failed",
-                        message: message
-                    ),
-                ]
-            )
-        case .cancelled(_, let standardOutput, let standardError):
-            return ProcessOutcome(
-                exitCode: nil,
-                didTimeout: false,
-                didCancel: true,
-                standardOutput: standardOutput,
-                standardError: standardError,
-                diagnostics: [
-                    XcircuiteSymbolicPlannerSolverDiagnostic(
-                        severity: "error",
-                        code: "cancelled",
-                        message: "Symbolic planner process was cancelled."
-                    ),
-                ]
-            )
-        case .timedOut(_, let timeoutSeconds, let standardOutput, let standardError):
-            return ProcessOutcome(
-                exitCode: nil,
-                didTimeout: true,
-                didCancel: false,
-                standardOutput: standardOutput,
-                standardError: standardError,
-                diagnostics: [
-                    XcircuiteSymbolicPlannerSolverDiagnostic(
-                        severity: "error",
-                        code: "timed-out",
-                        message: "Symbolic planner process timed out after \(timeoutSeconds) seconds."
-                    ),
-                ]
-            )
+        case .invalidConfiguration: code = "invalid-process-configuration"
+        case .launchFailed: code = "launch-failed"
+        case .executionFailed(let failure):
+            output = failure.standardOutputData
+            errorOutput = failure.standardErrorData
+            switch failure.cause {
+            case .cancelled: code = "cancelled"; didCancel = true
+            case .timedOut: code = "timed-out"; didTimeout = true
+            case .controlFailed: code = "cancellation-check-failed"
+            case .outputLimitExceeded: code = "output-limit-exceeded"
+            case .ioFailed: code = "process-io-failed"
+            case .cleanupIncomplete: code = "cleanup-incomplete"
+            }
         }
+        return ProcessOutcome(exitCode: nil, didTimeout: didTimeout, didCancel: didCancel,
+            standardOutputData: output, standardErrorData: errorOutput,
+            diagnostics: [.init(severity: "error", code: code, message: error.localizedDescription)])
     }
 
     private func status(for outcome: ProcessOutcome) -> String {
@@ -619,8 +554,10 @@ public struct XcircuiteSymbolicPlannerSolverRunner: XcircuiteSymbolicPlannerSolv
         var exitCode: Int32?
         var didTimeout: Bool
         var didCancel: Bool
-        var standardOutput: String
-        var standardError: String
+        var standardOutputData: Data
+        var standardErrorData: Data
+        var standardOutput: String { String(decoding: standardOutputData, as: UTF8.self) }
+        var standardError: String { String(decoding: standardErrorData, as: UTF8.self) }
         var diagnostics: [XcircuiteSymbolicPlannerSolverDiagnostic]
     }
 

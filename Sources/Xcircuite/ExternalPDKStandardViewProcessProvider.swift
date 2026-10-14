@@ -11,12 +11,14 @@ public struct ExternalPDKStandardViewProcessProvider: PDKExternalStandardViewRes
     public init(
         configuration: PDKExternalInspectionProcessConfiguration,
         stageID: String = PDKOperation.standardViewInspection.rawValue,
-        runner: any PDKExternalInspectionProcessRunning = TimedPDKExternalInspectionProcessRunner()
+        runner: any PDKExternalInspectionProcessRunning = TimedPDKExternalInspectionProcessRunner(),
+        cleanupOwner: (any XcircuitePendingProcessCleanupRetaining)? = nil
     ) {
         self.support = PDKExternalInspectionProcessProviderSupport(
             configuration: configuration,
             stageID: stageID,
-            runner: runner
+            runner: runner,
+            cleanupOwner: cleanupOwner
         )
     }
 

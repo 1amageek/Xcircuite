@@ -4,6 +4,7 @@ import Foundation
 import ReleaseCore
 import TapeoutEngine
 import ToolQualification
+import SignoffToolSupport
 
 public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
     public let stageID: String
@@ -32,6 +33,8 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
         stage: FlowStageDefinition,
         context: FlowExecutionContext
     ) async throws -> FlowStageResult {
+        let cleanupOwner = context.infrastructure as? any XcircuitePendingProcessCleanupRetaining
+        var cleanupReservation: UUID?
         do {
             try await context.checkCancellation()
             try support.validate(stage: stage, stageID: stageID, toolID: toolID)
@@ -89,6 +92,8 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
                     reportOutput: geometricXOR.reportOutput,
                     arguments: geometricXOR.arguments,
                     environment: geometricXOR.environment,
+                    maximumOutputByteCount: geometricXOR.maximumOutputByteCount ?? 67_108_864,
+                    cleanupTimeoutSeconds: geometricXOR.cleanupTimeoutSeconds ?? 2,
                     timeoutSeconds: geometricXOR.timeoutSeconds
                 )
                 request.inputBindings = uniqueArtifacts(
@@ -120,7 +125,17 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
                 )
                 engine = DefaultTapeoutPackaging(artifactPersister: workspaceStore)
             }
+            if geometricXOR != nil {
+                guard let cleanupOwner else {
+                    throw XcircuiteWorkspaceStoreError.writeFailed("Geometric XOR requires a process cleanup lifetime owner.")
+                }
+                cleanupReservation = try await cleanupOwner.reservePendingProcessCleanupSlot()
+            }
             let engineResult = try await engine.execute(request)
+            if let cleanupReservation, let cleanupOwner {
+                await cleanupOwner.releasePendingProcessCleanupSlot(cleanupReservation)
+            }
+            cleanupReservation = nil
             let result = TapeoutResult(
                 schemaVersion: engineResult.schemaVersion,
                 runID: engineResult.runID,
@@ -151,10 +166,60 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
                 approved: result.payload.completed
             )
         } catch let cancellationError as FlowRunCancellationError {
+            if let cleanupReservation, let cleanupOwner {
+                await cleanupOwner.releasePendingProcessCleanupSlot(cleanupReservation)
+            }
             throw cancellationError
+        } catch let error as GeometricXORProcessError {
+            var secondaryIssues = [String]()
+            if let issue = error.workspaceCleanupIssue { secondaryIssues.append(issue) }
+            if let workspace = error.retainedWorkspace {
+                secondaryIssues.append("Geometric XOR workspace retained at \(workspace.path).")
+            }
+            if case .executionFailed(let failure) = error.processError,
+               let handle = failure.cleanupHandle {
+                do { try await handle.close(timeoutSeconds: geometricXOR?.cleanupTimeoutSeconds ?? 2) }
+                catch {
+                    if let cleanupOwner, let cleanupReservation {
+                        do {
+                            try await cleanupOwner.retainPendingProcessCleanup(failure, reservation: cleanupReservation)
+                        } catch {
+                            secondaryIssues.append("Cleanup transfer failed: \(String(describing: error))")
+                        }
+                    }
+                    throw XcircuitePendingProcessCleanupError(failures: [failure], secondaryIssues: secondaryIssues)
+                }
+            }
+            if let cleanupReservation, let cleanupOwner {
+                await cleanupOwner.releasePendingProcessCleanupSlot(cleanupReservation)
+            }
+            if let workspace = error.retainedWorkspace {
+                do { try FileManager.default.removeItem(at: workspace) }
+                catch { secondaryIssues.append("Workspace cleanup failed: \(String(describing: error))") }
+            }
+            var result = support.failureResult(stageID: stage.stageID, code: "RELEASE_TAPEOUT_PROCESS_FAILED",
+                message: ([String(describing: error.processError)] + secondaryIssues).joined(separator: " "))
+            if case .executionFailed(let failure) = error.processError {
+                result.artifacts = try await persistRawFailure(failure, context: context)
+            }
+            return result
         } catch {
+            if let cleanupReservation, let cleanupOwner {
+                await cleanupOwner.releasePendingProcessCleanupSlot(cleanupReservation)
+            }
             return support.failureResult(stageID: stage.stageID, code: "RELEASE_TAPEOUT_EXECUTION_ERROR", message: error.localizedDescription)
         }
+    }
+
+    private func persistRawFailure(_ failure: TimedProcessFailure,
+        context: FlowExecutionContext) async throws -> [FlowArtifactBinding] {
+        let output = try await context.persistArtifact(failure.standardOutputData,
+            artifactID: "release-xor-process-stdout", stageID: stageID,
+            fileName: "process-stdout.bin", kind: .log, format: .unknown, mode: .replaceable)
+        let error = try await context.persistArtifact(failure.standardErrorData,
+            artifactID: "release-xor-process-stderr", stageID: stageID,
+            fileName: "process-stderr.bin", kind: .log, format: .unknown, mode: .replaceable)
+        return [output, error]
     }
 
     private func uniqueArtifacts(

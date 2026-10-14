@@ -20,7 +20,6 @@ import ToolQualification
 
 public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
     case logicElaboration(LogicElaboration)
-    case logicLowering(LogicLowering)
     case logicSimulation(LogicSimulation)
     case powerIntent(PowerIntent)
     case layoutCommand(LayoutCommand)
@@ -76,48 +75,9 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         }
     }
 
-    public struct LogicLowering: Sendable, Hashable, Codable {
-        public var stageID: String
-        public var requestInput: XcircuiteFlowInputReference?
-        public var designInput: XcircuiteFlowInputReference?
-        public var topDesignName: String?
-        public var tool: XcircuiteFlowToolSpec
-
-        public init(
-            stageID: String = "logic.lower",
-            requestInput: XcircuiteFlowInputReference,
-            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
-        ) {
-            self.stageID = stageID
-            self.requestInput = requestInput
-            self.designInput = nil
-            self.topDesignName = nil
-            self.tool = tool
-        }
-
-        public init(
-            stageID: String = "logic.lower",
-            designInput: XcircuiteFlowInputReference,
-            topDesignName: String,
-            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
-        ) {
-            self.stageID = stageID
-            self.requestInput = nil
-            self.designInput = designInput
-            self.topDesignName = topDesignName
-            self.tool = tool
-        }
-    }
-
     public struct LogicSimulation: Sendable, Hashable, Codable {
         public var stageID: String
-        public var requestInput: XcircuiteFlowInputReference?
-        public var designInput: XcircuiteFlowInputReference?
-        public var pdkInput: XcircuiteFlowInputReference?
-        public var inputLayoutInput: XcircuiteFlowInputReference?
-        public var topDesignName: String?
-        public var stimulusInput: XcircuiteFlowInputReference?
-        public var seed: UInt64?
+        public var requestInput: XcircuiteFlowInputReference
         public var tool: XcircuiteFlowToolSpec
 
         public init(
@@ -127,30 +87,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         ) {
             self.stageID = stageID
             self.requestInput = requestInput
-            self.designInput = nil
-            self.pdkInput = nil
-            self.topDesignName = nil
-            self.stimulusInput = nil
-            self.seed = nil
-            self.tool = tool
-        }
-
-        public init(
-            stageID: String = "logic.simulate",
-            designInput: XcircuiteFlowInputReference,
-            pdkInput: XcircuiteFlowInputReference,
-            topDesignName: String,
-            stimulusInput: XcircuiteFlowInputReference? = nil,
-            seed: UInt64? = nil,
-            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
-        ) {
-            self.stageID = stageID
-            self.requestInput = nil
-            self.designInput = designInput
-            self.pdkInput = pdkInput
-            self.topDesignName = topDesignName
-            self.stimulusInput = stimulusInput
-            self.seed = seed
             self.tool = tool
         }
     }
@@ -901,30 +837,52 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         public var netlistInput: XcircuiteFlowInputReference
         public var expectations: [SimulationMeasurementExpectation]
         public var tool: XcircuiteFlowToolSpec
+        public var simulationPolicy: CoreSpiceSimulationPolicy
+
+        private enum CodingKeys: String, CodingKey {
+            case stageID, netlistInput, expectations, tool, simulationPolicy
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            stageID = try container.decode(String.self, forKey: .stageID)
+            netlistInput = try container.decode(XcircuiteFlowInputReference.self, forKey: .netlistInput)
+            expectations = try container.decode([SimulationMeasurementExpectation].self, forKey: .expectations)
+            tool = try container.decode(XcircuiteFlowToolSpec.self, forKey: .tool)
+            if container.contains(.simulationPolicy) {
+                simulationPolicy = try container.decode(CoreSpiceSimulationPolicy.self, forKey: .simulationPolicy)
+            } else {
+                simulationPolicy = .legacyStandard
+            }
+        }
 
         public init(
             stageID: String,
             netlistInput: XcircuiteFlowInputReference,
             expectations: [SimulationMeasurementExpectation] = [],
-            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
+            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec(),
+            simulationPolicy: CoreSpiceSimulationPolicy = .init()
         ) {
             self.stageID = stageID
             self.netlistInput = netlistInput
             self.expectations = expectations
             self.tool = tool
+            self.simulationPolicy = simulationPolicy
         }
 
         public init(
             stageID: String,
             netlistPath: String,
             expectations: [SimulationMeasurementExpectation] = [],
-            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
+            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec(),
+            simulationPolicy: CoreSpiceSimulationPolicy = .init()
         ) {
             self.init(
                 stageID: stageID,
                 netlistInput: .path(netlistPath),
                 expectations: expectations,
-                tool: tool
+                tool: tool,
+                simulationPolicy: simulationPolicy
             )
         }
     }
@@ -987,7 +945,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
 
     private enum Kind: String, Codable {
         case logicElaboration
-        case logicLowering
         case logicSimulation
         case powerIntent
         case layoutCommand
@@ -1038,8 +995,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             self = .profileSTA(try container.decode(ProfileExecution.self, forKey: .value))
         case .logicElaboration:
             self = .logicElaboration(try container.decode(LogicElaboration.self, forKey: .value))
-        case .logicLowering:
-            self = .logicLowering(try container.decode(LogicLowering.self, forKey: .value))
         case .logicSimulation:
             self = .logicSimulation(try container.decode(LogicSimulation.self, forKey: .value))
         case .powerIntent:
@@ -1120,9 +1075,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             try container.encode(value, forKey: .value)
         case .logicElaboration(let value):
             try container.encode(Kind.logicElaboration, forKey: .kind)
-            try container.encode(value, forKey: .value)
-        case .logicLowering(let value):
-            try container.encode(Kind.logicLowering, forKey: .kind)
             try container.encode(value, forKey: .value)
         case .logicSimulation(let value):
             try container.encode(Kind.logicSimulation, forKey: .kind)
@@ -1229,7 +1181,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
     func makeExecutor(
         projectRoot: URL,
         toolchainProfile: XcircuiteFlowToolchainProfile? = nil,
-        workspaceSession: XcircuiteWorkspaceSession? = nil
+        workspaceSession: XcircuiteWorkspaceSession? = nil,
+        workspaceStore: XcircuiteWorkspaceStore? = nil
     ) throws -> any FlowStageExecutor {
         switch self {
         case .profileSimulation(let spec):
@@ -1242,26 +1195,11 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                 sourceInput: spec.sourceInput,
                 topDesignName: spec.topDesignName
             )
-        case .logicLowering(let spec):
-            if let requestInput = spec.requestInput {
-                return LogicLoweringFlowStageExecutor(
-                    stageID: spec.stageID,
-                    requestInput: requestInput
-                )
-            }
-            return LogicLoweringFlowStageExecutor(
-                stageID: spec.stageID,
-                designInput: try required(spec.designInput, stageID: spec.stageID, field: "designInput"),
-                topDesignName: try required(spec.topDesignName, stageID: spec.stageID, field: "topDesignName")
-            )
         case .logicSimulation(let spec):
-            if let requestInput = spec.requestInput {
-                return LogicSimulationFlowStageExecutor(
-                    stageID: spec.stageID,
-                    requestInput: requestInput
-                )
-            }
-            throw XcircuiteFlowRuntimeSpecError.invalidExecutorConfiguration(stageID: spec.stageID, reason: "Current logic simulation requires requestInput with explicit v3 events.")
+            return LogicSimulationFlowStageExecutor(
+                stageID: spec.stageID,
+                requestInput: spec.requestInput
+            )
         case .powerIntent(let spec):
             return PowerIntentFlowStageExecutor(
                 stageID: spec.stageID,
@@ -1324,7 +1262,8 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             return SimulationFlowStageExecutor(
                 stageID: spec.stageID,
                 netlistInput: spec.netlistInput,
-                expectations: spec.expectations
+                expectations: spec.expectations,
+                engine: CoreSpiceSimulationEngine(policy: spec.simulationPolicy)
             )
         case .postLayoutComparison(let spec):
             return PostLayoutComparisonFlowStageExecutor(
@@ -1435,12 +1374,13 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             )
         case .pdkStandardView(let spec):
             if let externalProcess = spec.externalProcess {
-                return PDKStandardViewInspectionFlowStageExecutor.external(
+                return try PDKStandardViewInspectionFlowStageExecutor.external(
                     configuration: externalProcess,
                     stageID: spec.stageID,
                     manifestInput: spec.manifestInput,
                     assetID: spec.assetID,
-                    format: spec.format
+                    format: spec.format,
+                    cleanupOwner: workspaceStore ?? XcircuiteWorkspaceStore(projectRoot: projectRoot)
                 )
             }
             return PDKStandardViewInspectionFlowStageExecutor.local(
@@ -1451,11 +1391,12 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             )
         case .pdkRuleDeck(let spec):
             if let externalProcess = spec.externalProcess {
-                return PDKRuleDeckInspectionFlowStageExecutor.external(
+                return try PDKRuleDeckInspectionFlowStageExecutor.external(
                     configuration: externalProcess,
                     stageID: spec.stageID,
                     manifestInput: spec.manifestInput,
-                    assetID: spec.assetID
+                    assetID: spec.assetID,
+                    cleanupOwner: workspaceStore ?? XcircuiteWorkspaceStore(projectRoot: projectRoot)
                 )
             }
             return PDKRuleDeckInspectionFlowStageExecutor.local(
@@ -1477,7 +1418,10 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         case .releaseAuthorization(let spec):
             return ReleaseAuthorizationFlowStageExecutor(
                 stageID: spec.stageID,
-                requestInput: spec.requestInput
+                requestInput: spec.requestInput,
+                workspaceSession: workspaceSession,
+                rootCommitInput: spec.rootCommitInput,
+                maximumObservationAgeSeconds: spec.maximumObservationAgeSeconds
             )
         case .releaseSignoff(let spec):
             return ReleaseSignoffFlowStageExecutor(
@@ -1627,8 +1571,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         case .profileSTA: TimingToolDescriptors.staticTimingAnalysis()
         case .logicElaboration:
             LogicToolDescriptors.elaboration()
-        case .logicLowering:
-            LogicToolDescriptors.lowering()
         case .logicSimulation:
             LogicToolDescriptors.simulation()
         case .powerIntent:
@@ -1741,8 +1683,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         switch self {
         case .profileSimulation(let spec), .profileSTA(let spec): spec.tool
         case .logicElaboration(let spec):
-            spec.tool
-        case .logicLowering(let spec):
             spec.tool
         case .logicSimulation(let spec):
             spec.tool

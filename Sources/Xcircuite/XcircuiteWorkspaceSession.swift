@@ -84,6 +84,47 @@ public actor XcircuiteWorkspaceSession {
         throw .mountUnavailable(mountID: mountID, failure: failure)
     }
 
+    func releaseHandle(databaseID: DesignDatabaseID) throws -> any DesignDatabaseHandle {
+        guard lifecycle == .open else { throw XcircuiteWorkspaceRuntimeError.sessionClosed }
+        let matches = handles.values.filter { $0.databaseID == databaseID }
+        guard matches.count == 1, let handle = matches.first else {
+            throw XcircuiteRuntimeError.invalidConfiguration("Release database has no unique authenticated mount.")
+        }
+        guard handle.authorizationGrants.contains(.read) else {
+            throw XcircuiteRuntimeError.invalidConfiguration("Release requires an authenticated read grant.")
+        }
+        return handle
+    }
+
+    func resolveReleaseGraph(rootRevision: DesignRevisionReference,
+        budget: XcircuiteDependencyResolutionBudget) async throws
+        -> XcircuiteWorkspaceDependencyResolver.Resolution {
+        _ = try releaseHandle(databaseID: rootRevision.databaseID)
+        let matches = mountsByID.values.filter { $0.expectedDatabaseID == rootRevision.databaseID }
+        guard matches.count == 1, let mount = matches.first else {
+            throw XcircuiteRuntimeError.invalidConfiguration("Release root has no unique exact mount.")
+        }
+        guard UInt64(mountsByID.count) <= budget.maximumMountCount else {
+            throw XcircuiteWorkspaceEditScopeError.resolutionBudgetExceeded(
+                resource: "mountCount", maximum: budget.maximumMountCount, actual: UInt64(mountsByID.count))
+        }
+        let resolver = XcircuiteWorkspaceDependencyResolver(mountsByID: mountsByID,
+            handles: handles, artifactBindings: artifactBindings, artifactAccessor: artifactAccessor,
+            retentionVerifier: retentionVerifier, interfaceVerifier: interfaceVerifier,
+            budget: budget, retainsSnapshots: true)
+        do {
+            let resolution = try await resolver.resolve(rootRevision: rootRevision, rootMountID: mount.mountID)
+            guard lifecycle == .open else {
+                await resolver.closeRetainedSnapshots()
+                throw XcircuiteWorkspaceRuntimeError.sessionClosed
+            }
+            return resolution
+        } catch {
+            await resolver.closeRetainedSnapshots()
+            throw error
+        }
+    }
+
     public func shutdown() async -> XcircuiteWorkspaceTermination {
         switch lifecycle {
         case .closed:

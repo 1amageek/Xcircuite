@@ -51,6 +51,13 @@ public struct ProcessQualificationEvidenceBuilderFlowStageExecutor: FlowStageExe
                 bindings: context.stageInputArtifacts,
                 infrastructure: context.infrastructure
             )
+            try await XcircuiteCandidateStageInputConsumer()
+                .recordConsumptionIfRequired(
+                    of: [buildRequestArtifact.reference] + Array(Set(Self.artifactReferences(in: buildRequest)))
+                        .sorted { $0.id.description < $1.id.description },
+                    stageID: stage.stageID,
+                    context: context
+                )
             let evidence = try await evidenceBuilder.build(
                 buildRequest,
                 reading: artifactReader,
@@ -67,7 +74,7 @@ public struct ProcessQualificationEvidenceBuilderFlowStageExecutor: FlowStageExe
                 stageID: stageID,
                 fileName: "tool-process-qualification-evidence.json",
                 role: .output,
-                kind: .release,
+                kind: .evidence,
                 producer: producer,
                 mode: .immutable
             )
@@ -103,5 +110,6 @@ public struct ProcessQualificationEvidenceBuilderFlowStageExecutor: FlowStageExe
             + request.evidenceArtifacts
             + request.inputArtifacts
             + request.outputArtifacts
+            + (request.scope.assessmentPolicyArtifact.map { [$0] } ?? [])
     }
 }

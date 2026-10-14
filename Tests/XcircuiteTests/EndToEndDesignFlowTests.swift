@@ -8,7 +8,6 @@ import LayoutTech
 import LogicEngineCore
 import LogicIR
 import LogicDesignSerialization
-import LogicLegacyLowering
 import LogicEngineRuntime
 import LogicKernelCore
 import PDKCore
@@ -61,19 +60,19 @@ struct EndToEndDesignFlowTests {
             root: root
         )
 
-        let logicDocument = LogicDesignDocument(
+        // The geometry smoke profile retains this input as an opaque exact identity.
+        // It is not an actual mapped receipt or a functional handoff to physical design.
+        let logicDocument = TimingDesign(
             topDesignName: "e2e_top",
             ports: [
-                LogicPort(name: "a", direction: .input),
-                LogicPort(name: "b", direction: .input),
-                LogicPort(name: "y", direction: .output),
+                .init(name: "a", direction: .input),
+                .init(name: "b", direction: .input),
+                .init(name: "y", direction: .output),
             ],
-            signals: [
-                LogicSignal(name: "a"),
-                LogicSignal(name: "b"),
-                LogicSignal(name: "y"),
+            instances: [
+                .init(name: "and0", cell: "AND2_X1", connections: ["A": "a", "B": "b", "Y": "y"]),
             ],
-            nodes: [LogicNode(id: "and0", kind: .and, inputs: ["a", "b"], outputs: ["y"])]
+            nets: [.init(name: "a"), .init(name: "b"), .init(name: "y")]
         )
         let logicDesignBinding = try writeJSON(
             logicDocument,
@@ -96,7 +95,7 @@ struct EndToEndDesignFlowTests {
         try await writeStandardLayoutTechnology(root: root)
         let lvsExtraction = try writeStandardLVSExtractionArtifacts(to: root)
         let pdkBinding = try writeJSON(
-            ["processID": "fixture-process", "version": "1"],
+            PDKManifest(processID: "fixture-process", version: "1"),
             name: "pdk.json",
             artifactID: "e2e-pdk",
             root: root,
@@ -214,15 +213,6 @@ struct EndToEndDesignFlowTests {
                 sourceInput: .artifact(sourceBinding),
                 topDesignName: "e2e_top"
             ),
-            LogicLoweringFlowStageExecutor(
-                designInput: .stageArtifact(.init(
-                    stageID: "logic.elaborate",
-                    artifactID: "logic-design",
-                    kind: .rtl,
-                    format: .json
-                )),
-                topDesignName: "e2e_top"
-            ),
             LogicSimulationFlowStageExecutor(requestInput: .artifact(simulationBinding)),
             LayoutCommandFlowStageExecutor(
                 stageID: "physical.layout",
@@ -250,12 +240,7 @@ struct EndToEndDesignFlowTests {
             PhysicalDesignFlowStageExecutor.local(
                 stageID: "physical.floorplan",
                 requestInput: .artifact(physicalRequestBinding),
-                designInput: .stageArtifact(.init(
-                    stageID: "logic.lower",
-                    artifactID: "logic-execution-design",
-                    kind: .netlist,
-                    format: .json
-                )),
+                designInput: .artifact(logicDesignBinding),
                 constraintsInput: .artifact(constraintsBinding),
                 pdkInput: .artifact(pdkBinding)
             ),
@@ -316,7 +301,6 @@ struct EndToEndDesignFlowTests {
         ]
         let stages = [
             FlowStageDefinition(stageID: "logic.elaborate", displayName: "Logic elaboration"),
-            FlowStageDefinition(stageID: "logic.lower", displayName: "Logic lowering"),
             FlowStageDefinition(stageID: "logic.simulate", displayName: "Logic simulation"),
             FlowStageDefinition(stageID: "physical.layout", displayName: "Physical layout materialization"),
             FlowStageDefinition(stageID: "physical.floorplan", displayName: "Physical floorplan"),
@@ -368,19 +352,7 @@ struct EndToEndDesignFlowTests {
         let elaboratedDesignArtifact = reviewBundle.artifacts.first(where: {
             $0.stageID == "logic.elaborate" && $0.binding.logicalID == "logic-design"
         })
-        let elaboratedDesign = try #require(elaboratedDesignArtifact)
-        let loweredDesignArtifact = reviewBundle.artifacts.first(where: {
-            $0.stageID == "logic.lower" && $0.binding.logicalID == "logic-execution-design"
-        })
-        let loweredDesign = try #require(loweredDesignArtifact)
-        let loweringResultArtifact = try #require(reviewBundle.artifacts.first(where: {
-            $0.stageID == "logic.lower" && $0.binding.logicalID == "logic-lowering-result"
-        }))
-        let loweringResult = try await workspaceStore.readJSON(
-            LogicLoweringResult.self,
-            from: loweringResultArtifact.binding
-        )
-        #expect(loweringResult.provenance.inputs.contains(elaboratedDesign.binding.reference))
+        _ = try #require(elaboratedDesignArtifact)
         let simulationResultArtifact = try #require(reviewBundle.artifacts.first(where: {
             $0.stageID == "logic.simulate" && $0.binding.logicalID == "logic-simulation-result"
         }))
@@ -409,7 +381,7 @@ struct EndToEndDesignFlowTests {
             PhysicalDesignRequest.self,
             from: physicalRequestArtifact.binding
         )
-        #expect(retainedPhysicalRequest.design.artifact == loweredDesign.binding.reference)
+        #expect(retainedPhysicalRequest.design.artifact == logicDesignBinding.reference)
         #expect(retainedPhysicalRequest.inputLayout == nil)
         #expect(retainedPhysicalRequest.initialSnapshot?.topCell == "e2e_top")
         #expect(reviewBundle.artifacts.first(where: {
@@ -538,13 +510,15 @@ struct EndToEndDesignFlowTests {
     }
 
     private func writeSTAInputs(to root: URL) async throws {
-        try await writeText(
-            """
-            {"schemaVersion":1,"topDesignName":"top","ports":[{"name":"in","direction":"input"},{"name":"out","direction":"output"}],"instances":[{"name":"U1","cell":"INV","connections":{"A":"in","Y":"out"}}],"nets":[]}
-            """,
-            name: "sta-design.json",
-            root: root
+        let design = TimingDesign(
+            topDesignName: "top",
+            ports: [.init(name: "in", direction: .input), .init(name: "out", direction: .output)],
+            instances: [.init(name: "U1", cell: "INV", connections: ["A": "in", "Y": "out"])],
+            nets: []
         )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(design).write(to: root.appending(path: "sta-design.json"), options: .atomic)
         try await writeText(
             """
             library (fixture) {

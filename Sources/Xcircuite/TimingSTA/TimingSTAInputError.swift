@@ -9,6 +9,9 @@ public enum TimingSTAInputError: Error, LocalizedError, Sendable, Equatable {
     case duplicateLibraryCorner(libraryIndex: Int, cornerID: String)
     case ambiguousCorner(String)
     case unmappedCorner(String)
+    case invalidMaximumInputBytes
+    case inputByteCeilingExceeded(byteCount: UInt64, maximum: UInt64)
+    case injectedEngineDoesNotSupportInputByteCeiling
 
     public var errorDescription: String? {
         switch self {
@@ -20,6 +23,11 @@ public enum TimingSTAInputError: Error, LocalizedError, Sendable, Equatable {
         case .duplicateLibraryCorner(let index, let id): "STA library \(index) declares corner '\(id)' more than once."
         case .ambiguousCorner(let id): "STA corner '\(id)' is mapped to multiple library inputs."
         case .unmappedCorner(let id): "STA selected corner '\(id)' has no mapped library input."
+        case .invalidMaximumInputBytes: "STA input byte ceiling must be positive."
+        case .inputByteCeilingExceeded(let byteCount, let maximum):
+            "STA exact input has \(byteCount) bytes, exceeding the requested ceiling \(maximum)."
+        case .injectedEngineDoesNotSupportInputByteCeiling:
+            "The injected STA engine does not provide the requested native input byte ceiling contract."
         }
     }
 }

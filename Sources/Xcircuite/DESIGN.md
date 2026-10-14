@@ -9,6 +9,7 @@ Child: [ElectricalStandardLayout](ElectricalStandardLayout/DESIGN.md).
 Child: [PhysicalStageImport](PhysicalStageImport/DESIGN.md).
 Child: [ProfileExecution](ProfileExecution/DESIGN.md).
 Other existing host composition remains under the parent package contract.
+Child: [ReleaseExactFacts](ReleaseExactFacts/DESIGN.md) owns authenticated release observations and held snapshot lifetime.
 
 ## Responsibilities and Boundaries
 
@@ -149,9 +150,10 @@ This admission is release-only and does not change ordinary analytical execution
 or impose native model semantics on external backends.
 
 Native simulation resolves SPICEAnalysisOptions once per parsed invocation. Its
-loweringConfiguration, deviceRegistry and validated operatingConditions compose
-one admission; initial binding, every DC sweep rebind and seeded Monte Carlo
-lower/bind use that same resolved policy and conditions. Level54 preparation
+resolved geometry, noise and temperature intent, explicit MOS/diode profiles and
+native numerical limits compose one admission; initial binding, every DC sweep
+rebind and seeded Monte Carlo lower/bind use that same resolved policy and
+conditions. Level54 preparation
 budgets are explicit deck intent, never model parameters or host defaults. Parsed
 noise intent is carried by those factories before topology preparation. Missing
 BSIM4 policy and lower numerical failures propagate as typed errors; failed
@@ -308,7 +310,7 @@ child [ProfileExecution](ProfileExecution/DESIGN.md) owns stage composition,
 prepared-input lineage, persistence and exact replay. PDK owns selected-source
 admission/matching; domains own actual semantics/configuration/execution. Numerical
 capability, qualification, approval and release retain their current authorities.
-The dedicated [ProfileExecutionTests](../../Tests/ProfileExecutionTests/DESIGN.md) owns Host behavioral evidence. Successful-stage resume validates fresh preparation before the FlowKernel resumer can reuse a stage.
+The dedicated [ProfileExecutionTests](../../Tests/ProfileExecutionTests/DESIGN.md) owns Host behavioral evidence. Atomic resume admission precedes fresh preparation and successful-stage reuse.
 
 ### S4 Common Native Simulation Owner
 
@@ -342,3 +344,184 @@ counterexample is retained in the task verification artifacts; runtime RED was n
 executed while numerical dependencies were mutable. Public-path GREEN is required.
 
 Child: [ActualCellStages](ActualCellStages/DESIGN.md) owns current Runtime composition.
+
+### Exact resume admission
+
+Candidate publication can create a ledger before its first verification plan.
+The separate `admitRunInitialStart(_:expectedRevision:)` operation admits only a
+`created` ledger without a plan or retained run-plan artifact. Inside the existing
+workspace lock and recovered transaction, the host delegates lifecycle/projection
+validation to `FlowRunLedgerCoordinator.validateInitialStartAdmission`, attests
+the current candidate/action/decision bytes, and commits the first bound plan
+atomically. Existing candidate artifacts and action history remain unchanged.
+No preparer or executor starts before this winner-only commit. Failed/blocked
+resume continues through the distinct resume admission contract below.
+
+The workspace storage owner admits a failed or blocked run under its existing
+cross-process workspace lock. After transaction recovery it validates the current
+ledger and manifest, delegates the lifecycle comparison to
+`FlowRunLedgerCoordinator.validateResumeAdmission`, verifies retained decision
+projections and artifact bytes, and decodes the exact canonical plan binding.
+The decoded plan must equal both current and proposed projections. The running
+proposal is committed with its manifest and decision projections in one existing
+workspace transaction. A competing revision, changed status or changed plan fails
+before preparation, executor invocation or replaceable output writes. The kernel
+owns allowed transitions and proposal construction; the host owns atomicity and
+byte attestation. No load/save default substitutes for this admission.
+
+Candidate attestation preserves `FlowStageApprovalValidating`: the wrapper forwards
+the original approval, reviewed result and context to the wrapped validator. A
+stage without that protocol keeps the generic approval gate.
+
+### Rejected review decision revision
+
+The kernel owns whether a rejected decision may be revised and the legal rejected
+stage projection through `FlowRejectedApprovalRevision`. The host's
+`reviseRejectedApprovalArtifact` operation holds the existing workspace lock,
+recovers pending transactions, and verifies the active rejected approval, its
+immutable original reviewed-result bytes, proposed approval/action bytes, exact
+ledger revision and unchanged plan. It commits one active replacement with the
+new action and immutable old/new history artifacts in one workspace transaction.
+Approved decisions cannot be reversed through this operation. A competing
+revision, changed review content or altered candidate refuses the revision.
+History paths are content-addressed under `approvals/history`; prior rejection
+evidence remains readable after approval and same-run resume.
+
+### Exact release facts and lifetime
+
+The host implements the narrow `ReleaseExactFactsReading` port from a run-owned
+exact root revision and an authenticated workspace session. Read-only dependency
+resolution uses the existing resolver and real snapshots, not an edit request or
+the requested bundle's digest. The observation includes the actual canonical graph,
+root, role/revision inventory, retained evidence and observation window. All exact
+database snapshots remain held through the real authorizer's initial and final
+facts reads. Historical retention outcomes are obtained using retained original
+requests; current claims are independently read through authenticated database
+handles. Foreign scope, missing facts, released claims and generation drift cannot
+be replaced by old receipts.
+
+ReleaseEngine owns graph digest reconstruction, desired-to-actual comparison,
+independent clock and observation-age policy. Snapshot leases prevent collection;
+they do not pin retention claims or create a cross-database transaction. The host
+closes every snapshot and its owned session successfully before persisting an
+authorized result. Cleanup failure retains the primary and cleanup causes and
+blocks publication. Exact reviewed stage-result bytes remain distinct from the
+signoff bundle bytes and are passed unchanged to release bundle construction.
+
+### Bounded process control
+
+Durable cancellation I/O belongs to the host. A scoped monitor uses an independent
+store and bounded local regular-file reads, nonblocking lock acquisition with a
+deadline, and explicit ledger/control byte ceilings. It verifies canonical
+ledger/manifest/control projections and digests; pending recovery, contention,
+oversized or malformed input becomes an explicit control failure. Operational
+defaults are named host policies; callers can supply larger positive finite budgets
+without changing domain semantics. The monitor cancels and joins before its scope
+ends. The process runner consumes only synchronous `TimedProcessControl` state.
+Every process call supplies output and cleanup budgets. Raw output and primary
+failure remain retained independently from pending cleanup ownership; a cleanup
+handle is completed or explicitly transferred before any diagnostic conversion.
+Geometric XOR reserves its cleanup capacity before invoking the release engine.
+On process failure it closes the process owner before removing the lower-owned
+workspace. A pending close transfers the raw failure and records the retained
+workspace path; completed cleanup retains the original stdout/stderr bytes as
+flow artifacts. This caller boundary does not qualify the tool or publish a
+tapeout.
+
+### Current domain intake
+
+The executable `logic.lower` stage and its legacy metadata-only request/product
+are retired. Source-owned callers use the existing Runtime source simulation
+request or actual-cell synthesis request with exact source, actual Liberty and
+explicit saved limits. Canonical draft RTL snapshots are not converted into
+invented source, library or checked receipts. `LogicElaboration` and PowerIntent
+continue to own canonical IR workflows. Historical run/artifact inspection is
+read-only; obsolete simulation/structural evidence schemas cannot become current
+functional or release evidence. The operation catalog and readiness projection
+name the artifacts actually emitted by current stages, including
+`logic-simulation-result` and its retained, index-bound artifacts.
+`LogicSimulation` configuration contains the required `requestInput`, `stageID`
+and tool selection. The prior design/stimulus/PDK initializer that could not invoke
+the current source Runtime is removed. Schema-8 current request configurations
+remain valid; obsolete configurations missing `requestInput` fail decoding rather
+than constructing a callable unsupported branch.
+
+Removing legacy engine dependencies requires migrating all active source-owned
+fixtures first. Co-located current simulation, checked mapping/STA/replay, DB/CAS,
+retention and approval/resume tests remain present. Schema-8 and schema-1 ordinary
+SPICE compatibility below preserves valid numerical input values and is unrelated
+to retiring obsolete logical execution. Package dependency removal belongs to the
+package manifest owner after production and test imports are absent.
+The Sky130-named control-plane fixture retains its original empty `top` source,
+uses an explicitly identified sample INV Liberty, and supplies saved limits.
+Its injected unit executors prove DB/CAS/retention/lineage behavior only. They do
+not issue a current native receipt or process qualification. Separate actual-cell
+Runtime tests own native mapping, checked replay and STA proof.
+The independent EndToEnd geometry smoke fixture supplies its declared AND2
+logical/timing netlist through public `TimingCore.TimingDesign` encoding with the
+same ports, instance and connections. That profile's physical request consumes
+the exact netlist identity and caller-owned initial geometry; it does not decode
+the artifact as a canonical LogicIR schema or claim mapped functional handoff.
+Its separate typed INV timing fixture keeps the original Liberty law and SDC.
+The host RTL descriptor removes the retired mapped-metadata structural view.
+Current RTL-to-RTL structural comparison and independent checked Logic Runtime
+proof paths retain their respective lower-owned meanings and capabilities.
+
+Actual-cell release and database intake delegates checked receipt, startup, proof
+and STA verification to LogicEngineRuntime. Decoded flags never construct proof.
+Runtime simulation v3 has source events and observations but no assertion/spec
+acceptance contract; release intake retains it and blocks that axis explicitly.
+Qualification assessment pins independent policy, metric definitions, criteria
+and reference sources before results are evaluated. Assessment-only sources are
+retained without claiming that domain execution consumed them. Health identity
+completeness and metric qualification remain separate contracts.
+For RTL primary and oracle gates, the operation's tool registry supplies the
+explicit expected `ToolTrustProfile.assessmentPolicyArtifact`. The executor
+adds that pin to the lower RTL policy's public requirement and delegates the
+decision to `ToolTrustEvaluator`. It does not derive an expected policy from a
+qualification record, health result or execution output. An absent expected
+pin remains absent and metric evidence is refused.
+RTL audit inventories and oracle resume membership use the typed bindings'
+logical IDs. Content references retain their digest-derived artifact identities;
+those identities are never interpreted as logical filename prefixes. Resume
+still requires the verified stored request, result, assessment and audit to
+agree before reusing the existing correlated result.
+
+The default DFT executor gives its filesystem artifact store the actual
+workspace artifact root ID, matching the flow-backed input readers. Retained
+scan implementation references can therefore be replayed by the subsequent
+ATPG operation without changing their content identity or availability. The
+standalone DFT store's default root is not used for host composition; the
+lower store still verifies exact root, path, digest and byte count.
+
+Ordinary and profile SPICE callers preserve explicit diode input policy,
+preparation ceilings, selected analysis capabilities and source-resolved temperature
+through lowering and native preparation. Cancellation reaches the same native
+token. All existing declared analyses retain their numerical owner and failure
+contract. Physical request/snapshot schema and source-bound unknown measurements,
+and RTL structural evidence kind without functional proof IDs, remain lower-owned.
+Persisted ordinary simulation entries encode their explicit simulation policy.
+Schema-8 entries created before that field existed migrate only an absent key to
+the named `legacyStandard` policy with the previously selected standard input
+and temperature defaults. A present null or malformed policy is rejected.
+Re-encoding writes every policy field, so subsequent replay carries the chosen
+policy explicitly. This compatibility rule does not override an explicit caller
+selection or claim numerical/process qualification.
+The former ordinary caller used the CoreSpice `f2bd586` untyped diode descriptor,
+which admitted depletion (`cjo`), diffusion (`tt`) and breakdown (`bv`). Both the
+ordinary constructor default and `legacyStandard` therefore explicitly select
+the current public `genericDiodeV1` profile that admits those features under
+finite preparation ceilings. An explicit `coreDiodeV1` choice keeps its narrower
+lower-owned admission contract. Ambient and nominal defaults remain 27 Celsius;
+source temperature declarations retain their existing precedence.
+
+### Host behavioral evidence
+
+Focused tests exercise atomic resume contention and canonical-byte refusal,
+wrapped approval validation, authenticated graph/current-claim lookup with held
+snapshot cleanup, bounded cancellation and raw process failures, and current
+domain intake. The existing actual physical candidate fixture supplies same-base
+failure, repair and rejection/approval lineage. A newly isolated built CLI run
+executes the same canonical ledger through failure, repair, rejection, approval
+and same-run resume. Package fixtures prove decision behavior only; they do not
+grant process qualification or authorize publication.

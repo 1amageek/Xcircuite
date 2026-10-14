@@ -38,7 +38,7 @@ public struct XcircuiteCanonicalMutationVerificationContract:
                     attestationLogicalID: "logic.synthesize-candidate-attestation"
                 ),
             ]
-        case "logic.gate":
+        case "logic.gate", "logic.actual-cell-artifacts":
             return [Self(
                 stageID: "logic.equivalence",
                 evidenceType: "logic-equivalence-evidence",

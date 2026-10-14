@@ -1,5 +1,7 @@
 import CoreSpice
 import CoreSpiceIO
+import CoreSpiceDiodeContracts
+import CoreSpiceEvaluationContracts
 import Foundation
 import PDKCore
 import PDKProfileAdmission
@@ -29,6 +31,11 @@ struct ProfileExecutionFailureClassifier {
         case let error as TransientExecutionError: return [transient(error)]
         case let error as SPICENodeVoltageResolutionError: return nodeVoltage(error)
         case let error as MOSResolutionFailure: return mosResolution(error)
+        case let error as DiodeResolutionFailure: return diodeResolution(error)
+        case let error as DiodePreparationFailure: return diodePreparation(error)
+        case let error as DiodeSchemaFailure: return diodeSchema(error)
+        case let error as TemperatureFailure: return [temperature(error)]
+        case let error as OperatingConditionsError: return [operatingConditions(error)]
         case let error as MOSPreparationFailure: return [mosPreparation(error)]
         case let error as MOSBindingFailure: return [mosBinding(error)]
         case let error as SPICESimulationResources.ResourceError:
@@ -41,6 +48,8 @@ struct ProfileExecutionFailureClassifier {
             }
         case let error as SPICENativePreparationError:
             switch error {
+            case .evaluationEnvironment(let cause): return nested("SPICE_NATIVE_EVALUATION_ENVIRONMENT_FAILED", cause)
+            case .diodePreparation(let cause): return [Cause("SPICE_NATIVE_DIODE_PREPARATION_FAILED")] + diodePreparation(cause)
             case .invalidLimits: return [Cause("SPICE_NATIVE_INVALID_LIMITS")]
             case .mosPreparation(let cause): return nested("SPICE_NATIVE_MOS_PREPARATION_FAILED", cause)
             case .mosBinding(let cause): return nested("SPICE_NATIVE_MOS_BINDING_FAILED", cause)
@@ -137,6 +146,12 @@ struct ProfileExecutionFailureClassifier {
 
     private func spice(_ error: SPICESimulationPreparationError) -> [Cause] {
         switch error {
+        case .diodeResolution(let cause, let resourceCause, _):
+            [Cause("SPICE_DIODE_RESOLUTION_FAILED")] + diodeResolution(cause)
+                + (resourceCause.map { nested("SPICE_RESOLUTION_RESOURCE_FAILED", $0) } ?? [])
+        case .condition(let cause, let resourceCause):
+            [Cause("SPICE_CONDITION_EVALUATION_FAILED")] + mosResolution(cause.cause)
+                + (resourceCause.map { nested("SPICE_RESOLUTION_RESOURCE_FAILED", $0) } ?? [])
         case .resolution(let cause, let resourceCause):
             [Cause("SPICE_RESOLUTION_FAILED")] + mosResolution(cause)
                 + (resourceCause.map { nested("SPICE_RESOLUTION_RESOURCE_FAILED", $0) } ?? [])

@@ -3,6 +3,8 @@ import CircuiteFoundation
 import CircuiteFoundationFileSystem
 import CircuiteFoundationFoundation
 import DesignFlowKernel
+import SignoffToolSupport
+import Synchronization
 
 /// Concrete persistence boundary for the project-local `.xcircuite` directory.
 ///
@@ -16,8 +18,12 @@ public actor XcircuiteWorkspaceStore {
     let pathBoundary = ProjectPathBoundary()
     let fileManager = FileManager.default
     let transactionFault: XcircuiteWorkspaceTransactionFault?
+    nonisolated let pendingProcessCleanupState: Mutex<XcircuitePendingProcessCleanupState>
 
-    public init(projectRoot: URL) throws {
+    public init(projectRoot: URL, maximumPendingProcessCleanupCount: Int = 32) throws {
+        guard maximumPendingProcessCleanupCount > 0 else {
+            throw XcircuiteWorkspaceStoreError.writeFailed("Process cleanup capacity must be positive.")
+        }
         guard projectRoot.isFileURL, projectRoot.path(percentEncoded: false).hasPrefix("/") else {
             throw XcircuiteWorkspaceStoreError.projectRootIsNotAbsolute
         }
@@ -32,6 +38,7 @@ public actor XcircuiteWorkspaceStore {
         self.workspaceRoot = normalizedRoot.appending(path: ".xcircuite", directoryHint: .isDirectory)
         self.artifactRootID = Self.workspaceArtifactRootID
         self.transactionFault = nil
+        self.pendingProcessCleanupState = Mutex(.init(maximumCount: maximumPendingProcessCleanupCount))
     }
 
     init(
@@ -52,6 +59,7 @@ public actor XcircuiteWorkspaceStore {
         self.workspaceRoot = normalizedRoot.appending(path: ".xcircuite", directoryHint: .isDirectory)
         self.artifactRootID = Self.workspaceArtifactRootID
         self.transactionFault = transactionFault
+        self.pendingProcessCleanupState = Mutex(.init(maximumCount: 32))
     }
 
     public func ensureWorkspace() throws {

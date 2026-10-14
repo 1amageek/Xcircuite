@@ -33,6 +33,7 @@ public struct SimulationMeasurementValue: Sendable, Codable, Hashable {
 
 /// The source and exact artifact inputs supplied to a simulation execution.
 public struct SimulationExecutionRequest: Sendable {
+    public let cancellation: CancellationToken
     public let netlistSource: String
     public let fileName: String?
     public let inputs: [ArtifactReference]
@@ -40,8 +41,10 @@ public struct SimulationExecutionRequest: Sendable {
     public init(
         netlistSource: String,
         fileName: String?,
-        inputs: [ArtifactReference]
+        inputs: [ArtifactReference],
+        cancellation: CancellationToken = .init()
     ) {
+        self.cancellation = cancellation
         self.netlistSource = netlistSource
         self.fileName = fileName
         self.inputs = inputs

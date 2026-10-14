@@ -4,9 +4,6 @@ import Foundation
 import LogicEngineCore
 import LogicEngineRuntime
 import LogicKernelCore
-import LogicIR
-import LogicDesignSerialization
-import LogicLegacyLowering
 import LogicEvidence
 import STAEngine
 import Testing
@@ -97,53 +94,6 @@ struct LogicEngineFlowStageExecutorTests {
         #expect(result.diagnostics.contains { $0.code == "LOGIC_EVIDENCE_VALIDATION_ARTIFACT_INVALID" })
     }
 
-    @Test("lowering stage converts a canonical RTL snapshot into an execution artifact", .timeLimit(.minutes(1)))
-    func loweringStageExecutor() async throws {
-        let root = try makeRoot(name: "logic-lowering-stage")
-        defer { removeRoot(root) }
-        let snapshot = try LogicDesignSnapshotCodec.finalized(LogicDesignSnapshot(
-            rtl: RTLDesign(
-                topModuleName: "flow_top",
-                modules: [RTLModule(
-                    id: "module-top",
-                    name: "flow_top",
-                    ports: [
-                        RTLPort(id: "a", name: "a", direction: .input),
-                        RTLPort(id: "y", name: "y", direction: .output),
-                    ],
-                    assignments: [RTLAssignment(
-                        id: "assignment-y",
-                        target: .identifier("y"),
-                        value: .identifier("a")
-                    )]
-                )]
-            )
-        ))
-        let snapshotReference = try writeJSON(snapshot, name: "rtl-snapshot.json", root: root, kind: .rtl)
-        let snapshotDigest = try #require(snapshot.designDigest)
-        let request = LogicLoweringRequest(
-            runID: "logic-lowering-stage",
-            inputBindings: [try snapshotReference.logicArtifactBinding()],
-            design: LogicDesignReference(
-                artifact: snapshotReference.reference,
-                topDesignName: "flow_top",
-                designDigest: snapshotDigest
-            )
-        )
-        let requestPath = try writeRequest(request, name: "lowering-request.json", root: root)
-        let context = try await makeContext(root: root, runID: request.runID)
-        let result = try await LogicLoweringFlowStageExecutor(
-            requestInput: .path(requestPath)
-        ).execute(
-            stage: FlowStageDefinition(stageID: "logic.lower", displayName: "Logic lowering"),
-            context: context
-        )
-
-        #expect(result.status == .succeeded, "Diagnostics: \(result.diagnostics)")
-        #expect(result.artifacts.contains { $0.artifactID == "logic-execution-design" })
-        #expect(result.artifacts.contains { $0.artifactID == "logic-lowering-result" })
-    }
-
     @Test("source simulation persists exact observations and signed extension", .timeLimit(.minutes(1)), arguments: [false, true])
     func sourceSimulationStageExecutor(signed: Bool) async throws {
         let root = try makeRoot(name: "logic-source-simulation-stage")
@@ -223,14 +173,6 @@ struct LogicEngineFlowStageExecutorTests {
                 context: context
             )
         }
-    }
-
-    private func writeRequest<T: Encodable>(_ request: T, name: String, root: URL) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(request)
-        try data.write(to: root.appending(path: name), options: .atomic)
-        return name
     }
 
     @Test("current flow factory executes source actual-cell synthesis, STA, replay and event simulation", .timeLimit(.minutes(1)), arguments: ["and", "inv", "alias", "zero", "one", "false", "multicycle", "max", "min"])
@@ -339,6 +281,28 @@ struct LogicEngineFlowStageExecutorTests {
         for binding in result.artifacts {
             _ = try await retainTestArtifact(binding, runID: runID, store: store, projectRoot: root)
         }
+        let intake = DefaultReleaseSignoffEvidenceAssembler(logicSynthesisLoader:
+            NativeLogicSynthesisEngine(artifactStore: FileSystemLogicArtifactStore(rootDirectory: root)))
+        let intakeSource = ReleaseSignoffEvidenceSource(axis: .logicSynthesisEquivalence, producer: .logicSynthesisEquivalence,
+            requestArtifact: synthesisRequest, resultArtifact: resultBinding, executionInputs: prerequisites,
+            rawEvidence: result.artifacts.filter { $0.reference != resultBinding.reference },
+            qualificationArtifact: synthesisRequest)
+        let intakeData = try await store.loadArtifactContent(for: resultBinding)
+        let intakeRequestData = try await store.loadArtifactContent(for: synthesisRequest)
+        // Local intake proves checked replay only; it does not construct qualified release authority.
+        let admitted = try await intake.evaluateActualCellSynthesis(intakeSource, data: intakeData,
+            requestData: intakeRequestData, runID: runID,
+            designDigest: synthesized.payload.netlist.reference.digest.hexadecimalValue, reading: store)
+        #expect(admitted.evaluation.disposition == .passed)
+        #expect(admitted.provenance == synthesized.provenance)
+        #expect(admitted.checkedDesignOutput == synthesized.payload.netlist.reference)
+        var missingClosure = intakeSource
+        missingClosure.rawEvidence.removeAll { $0.reference == synthesized.payload.proof.reference }
+        await #expect(throws: ReleaseSignoffEvidenceAssemblyError.self) {
+            _ = try await intake.evaluateActualCellSynthesis(missingClosure, data: intakeData,
+                requestData: intakeRequestData, runID: runID,
+                designDigest: synthesized.payload.netlist.reference.digest.hexadecimalValue, reading: store)
+        }
         let replay = LogicEquivalenceRequest(runID: runID, receipt: synthesized.receipt, limits: limits)
         let replayBinding = try writeJSON(replay, name: "replay.json", root: root, kind: .request)
         let replayExecutor = try XcircuiteFlowStageExecutorSpec.logicEquivalence(.init(requestPath: "replay.json")).makeExecutor(projectRoot: root)
@@ -380,9 +344,27 @@ struct LogicEngineFlowStageExecutorTests {
         let simExecutor = try XcircuiteFlowStageExecutorSpec.logicSimulation(.init(requestInput: .path("simulate.json"))).makeExecutor(projectRoot: root)
         let simulated = try await simExecutor.execute(stage: .init(stageID: "logic.simulate", displayName: "Simulation"), context: context)
         #expect(simulated.status == .succeeded, "\(simulated.diagnostics)")
+        let simulationResult = try #require(simulated.artifacts.first { $0.logicalID == "logic-simulation-result" })
+        let simulationRequest = try StageArtifactReferenceBuilder().reference(for: root.appending(path: "simulate.json"),
+            projectRoot: root, artifactID: "simulation-request", role: .input, kind: .request, format: .json)
+        let simulationSource = ReleaseSignoffEvidenceSource(axis: .simulation, producer: .logicSimulation,
+            requestArtifact: simulationRequest, resultArtifact: simulationResult,
+            executionInputs: prerequisites,
+            rawEvidence: intakeSource.rawEvidence + simulated.artifacts.filter { $0.reference != simulationResult.reference },
+            qualificationArtifact: simulationRequest)
+        let simulationIntake = try await intake.evaluateCurrentSimulation(simulationSource,
+            data: store.loadArtifactContent(for: simulationResult), requestData: store.loadArtifactContent(for: simulationRequest),
+            runID: runID, reading: store)
+        #expect(simulationIntake.evaluation.disposition == .blocked)
+        #expect(simulationIntake.evaluation.reason?.contains("acceptance contract") == true)
         try Data("corrupt".utf8).write(to: synthesized.payload.proof.localFileURL(relativeTo: root, outputRoot: nil))
         let rejected = try await replayExecutor.execute(stage: .init(stageID: "logic.equivalence", displayName: "Corrupt replay"), context: context)
         #expect(rejected.status == .failed)
+        await #expect(throws: (any Error).self) {
+            _ = try await intake.evaluateActualCellSynthesis(intakeSource, data: intakeData,
+                requestData: intakeRequestData, runID: runID,
+                designDigest: synthesized.payload.netlist.reference.digest.hexadecimalValue, reading: store)
+        }
         try Data("{\"schemaVersion\":3,\"runID\":\"actual-cell-flow\",\"inputs\":[]}".utf8).write(to: root.appending(path: "legacy.json"))
         let legacy = try XcircuiteFlowStageExecutorSpec.logicSynthesis(.init(requestPath: "legacy.json")).makeExecutor(projectRoot: root)
         let refused = try await legacy.execute(stage: .init(stageID: "logic.synthesize", displayName: "Legacy request"), context: context)

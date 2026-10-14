@@ -2,6 +2,14 @@
 
 ## Purpose and Scope
 
+The current executable surface consists of source simulation, actual-cell
+synthesis and checked mapped equivalence. The former metadata-only
+`logic.lower` adapter is retired rather than wrapped in an unsupported executable
+stub. Callers supply original source bundles, actual selected Liberty where
+mapping is requested, and explicit Runtime limits; draft canonical snapshots do
+not manufacture these facts. Historical metadata remains available to the
+workspace's read-only artifact inspection, without execution or release promotion.
+
 Compose source synthesis, four-state simulation and checked receipt replay with flow execution. Parent: [Xcircuite module](../DESIGN.md). No children.
 
 ## Responsibilities and Boundaries
@@ -13,7 +21,7 @@ Resolve exact flow inputs, record candidate consumption, invoke LogicEngineRunti
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Module](../DESIGN.md) | parent | Flow artifact and cancellation contracts | Host composition | Preserve candidate lineage |
-| [Runtime](../../../../LogicEngine/Sources/LogicEngineRuntime/DESIGN.md) | depends on | Request v4/v3, exact receipt loader | Functional computation and checked replay | Decoded result flags grant no proof authority |
+| [Runtime](../../../../LogicEngine/Sources/LogicEngineRuntime/DESIGN.md) | depends on | Request v5/v3, exact receipt loader | Functional computation and checked replay | Decoded result flags grant no proof authority |
 
 ## Architecture
 
@@ -45,12 +53,24 @@ constant drivers, default
 factory selection and corrupt-proof rejection. Candidate input consumption must
 contain each exact reference once, including a library shared by mapping and STA. The LogicEngine Runtime API and process CLI regressions own lower semantic proof. Changes to request schemas or receipt closure require stage and release-intake revalidation.
 
-The retained release assembler has no qualified actual-cell release intake yet. Legacy structural sources explicitly produce blocked scope. This is an unimplemented release-integration branch, marked in code; ordinary checked synthesis/equivalence flow success is complete without release authorization.
+Release intake receives a root-bound Runtime receipt loader and caller-owned resource limits. It compares the independently reloaded request and receipt with the result envelope, verifies the full retained source/library/netlist/proof/STA closure, and binds the release design to the exact mapped netlist. ToolQualification and release authorization remain independent gates. Legacy structural sources explicitly produce blocked scope.
 
-The retired adapter public types are no longer exported. Existing clients must use
-Runtime request v4/v3 and the current stage types. Legacy product APIs used by
-lowering, raw evidence and release intake remain under their separate owners;
-they cannot establish actual-cell proof. Removal does not upgrade old artifacts.
+Simulation intake consumes the current v3 request and retained observations. Execution completion alone does not establish a specification verdict: the current request has no assertion or independent acceptance contract. This scope remains explicitly blocked for release. No inferred assertion count or synthesized acceptance criterion is used.
+
+Database registration injects the existing NativeLogicActualCellDatabaseLoader with the same root-bound checked Runtime and caller-owned limits. Metadata-only registration may omit the loader, in which case actual-cell import fails explicitly. The host neither constructs checked proof values nor reimplements lower proof or STA semantics.
+
+The `logic.actual-cell-artifacts` facet uses the existing canonical
+`logic.equivalence` verification contract: the current executor retains
+`logic-equivalence-result` only after receipt replay and checked proof admission,
+and the candidate wrapper binds its exact result and consumed inputs in
+`logic.equivalence-candidate-attestation`. Database admission still invokes the
+actual-cell loader independently. The ordinary human review and approval
+requirements remain mandatory; structural metadata is not an alternative.
+
+The retired adapter and metadata engine public types are no longer exported.
+Existing clients use Runtime request v5/v3 and the current stage types. Historical
+passive evidence DTOs remain under their separate owners and cannot establish
+actual-cell proof. Removal does not upgrade old artifacts.
 
 Candidate replay records one complete, ordered input closure after checked load
 and before publishing its observation. Its declaration includes request, receipt,
@@ -59,14 +79,21 @@ retain signed source simulation, exact candidate attestation, corrupt proof and
 old-schema refusal. The multi-engine review/resume fixture uses source simulation
 with explicit events rather than a retired execution graph evaluator.
 
-Current Runtime algorithm-v4 receipts are required. Native STA static endpoint evidence is retained through candidate replay; decoded nil slack is not a stage acceptance shortcut.
+Current Runtime algorithm-v5/schema-v2 receipts are required. Native STA static endpoint evidence is retained through candidate replay; decoded nil slack is not a stage acceptance shortcut.
 
 The source-to-replay flow also exercises false path, multicycle and max/min delay
 under the admitted Native STA profile. Excluded timing checks remain raw evidence;
 Runtime always repeats independent functional proof and exact STA on candidate replay.
 
-Cleanup verification uses the selected XcircuiteTests product. The migrated
-multi-engine fixture succeeds through source simulation and layout; its unchanged
-physical floorplan PDK fixture fails admission before review/resume. Full
-multi-engine resume is therefore not claimed by this cleanup. A full all-test-product
-build also has a previously recorded unrelated SPICE characterization API failure.
+The cleanup checkpoint used the selected XcircuiteTests product. At that historical
+checkpoint, the migrated EndToEnd fixture reached source simulation and layout,
+then its unchanged physical floorplan PDK fixture failed before review/resume;
+that fixture is not the current integrated physical acceptance proof. The old
+all-test-product SPICE API failure is also a historical observation.
+
+Current selected products compile and execute the actual-cell source/replay tests
+and the separately owned [physical candidate lifecycle and built CLI proof](../../../Tests/PhysicalInverterPhysicalCandidateFlowTests/DESIGN.md).
+The latter verifies native PEX/SPEF-to-STA, DRC, LVS, physical review, exact
+same-candidate availability repair, rejected decision revision and successful
+same-run resume. These are distinct consuming premises. They do not claim a
+single actual-cell-to-tapeout flow, genuine process qualification or publication.

@@ -40,15 +40,14 @@ public enum XcircuiteEnginePackageCatalog {
         ),
         XcircuiteEnginePackageDescriptor(
           packageID: "LogicEngine",
-          products: ["LogicLowering", "LogicSimulation", "LogicSynthesis", "LogicEvidence"],
-          stageIDs: ["logic.lower", "logic.simulate", "logic.synthesize", "logic.equivalence"],
+          products: ["LogicEngineRuntime", "LogicLowering", "LogicProof", "LogicEvidence"],
+          stageIDs: ["logic.simulate", "logic.synthesize", "logic.equivalence"],
           inputArtifactRoles: try roles([
-            "rtl-snapshot", "logic-design", "timing-library", "timing-constraints",
+            "rtl-source", "timing-library", "logic-runtime-request",
             "logic-equivalence-request",
           ]),
           outputArtifactRoles: try roles([
-            "execution-design",
-            "logic-trace",
+            "logic-simulation-result",
             "mapped-design",
             "logic-report",
             "logic-equivalence-evidence",

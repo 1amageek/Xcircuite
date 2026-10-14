@@ -1242,6 +1242,12 @@ struct XcircuiteFlowCLIDatabaseCandidateExecutionTests {
         }
         #expect(activeReceipt.state == .active)
         #expect(activeReceipt.generation == 1)
+        let activeClaim = try #require(try await handle.currentRetentionClaim(claimID: claimID))
+        #expect(activeClaim.state == .active)
+        #expect(activeClaim.revision == revision)
+        #expect(activeClaim.generation == activeReceipt.generation)
+        #expect(activeClaim.reason == reason)
+        #expect(activeClaim.evidenceDigest == evidenceDigest)
         #expect(retainOutput.execution.reconciliationCheckCount == 1)
         #expect(await retainSession.shutdown() == .alreadyClosed)
 
@@ -1298,6 +1304,12 @@ struct XcircuiteFlowCLIDatabaseCandidateExecutionTests {
         }
         #expect(releasedReceipt.state == .released)
         #expect(releasedReceipt.generation == 2)
+        let releasedClaim = try #require(try await handle.currentRetentionClaim(claimID: claimID))
+        #expect(releasedClaim.state == .released)
+        #expect(releasedClaim.revision == activeClaim.revision)
+        #expect(releasedClaim.generation == releasedReceipt.generation)
+        #expect(releasedClaim.reason == activeClaim.reason)
+        #expect(releasedClaim.evidenceDigest == activeClaim.evidenceDigest)
         #expect(releaseOutput.execution.reconciliationCheckCount == 1)
         #expect(await releaseSession.shutdown() == .alreadyClosed)
 
@@ -2578,6 +2590,7 @@ private actor DatabaseCandidateCLIHandle:
     private var retentionSubmissions: UInt32 = 0
     private var retentionStatusChecks: UInt32 = 0
     private var latestRetentionStatus: DesignRevisionRetentionStatus = .notRecorded
+    private var retentionClaims: [DesignRevisionRetentionID: DesignRevisionRetentionClaim] = [:]
     private var referenceUpdates: UInt32 = 0
     private var referenceStatusChecks: UInt32 = 0
     private var latestReferenceStatus: DesignReferenceUpdateStatus = .notRecorded
@@ -2939,6 +2952,15 @@ private actor DatabaseCandidateCLIHandle:
             generation: 1,
             state: .active
         )
+        retentionClaims[request.claimID] = DesignRevisionRetentionClaim(
+            claimID: request.claimID,
+            revision: request.revision,
+            ownerSubjectScopeID: authorizationSubjectScopeID,
+            reason: request.reason,
+            evidenceDigest: request.evidenceDigest,
+            generation: receipt.generation,
+            state: receipt.state
+        )
         latestRetentionStatus = .applied(receipt)
         switch retentionBehavior {
         case .applied:
@@ -2975,6 +2997,17 @@ private actor DatabaseCandidateCLIHandle:
             generation: request.expectedGeneration + 1,
             state: .released
         )
+        if let current = retentionClaims[request.claimID] {
+            retentionClaims[request.claimID] = DesignRevisionRetentionClaim(
+                claimID: current.claimID,
+                revision: request.expectedRevision,
+                ownerSubjectScopeID: current.ownerSubjectScopeID,
+                reason: current.reason,
+                evidenceDigest: current.evidenceDigest,
+                generation: receipt.generation,
+                state: receipt.state
+            )
+        }
         latestRetentionStatus = .applied(receipt)
         switch retentionBehavior {
         case .applied:
@@ -2985,6 +3018,19 @@ private actor DatabaseCandidateCLIHandle:
                 requestDigest: request.requestDigest
             ))
         }
+    }
+
+    func currentRetentionClaim(
+        claimID: DesignRevisionRetentionID
+    ) async throws(DesignDatabaseError) -> DesignRevisionRetentionClaim? {
+        guard authorizationGrants.contains(.read) else {
+            throw .unauthorized(grant: .read, subjectScopeID: authorizationSubjectScopeID)
+        }
+        guard let claim = retentionClaims[claimID],
+              claim.ownerSubjectScopeID == authorizationSubjectScopeID else {
+            return nil
+        }
+        return claim
     }
 
     func retentionStatus(

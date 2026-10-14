@@ -304,7 +304,7 @@ struct XcircuitePlatformCapabilityRetainedEvidenceTests {
 private struct SuccessfulTestProcessRunner: TimedProcessRunning {
     func run(
         process: Process,
-        cancellationCheck: (@Sendable () async throws -> Bool)?
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult {
         return TimedProcessResult(
             exitCode: 0,
@@ -319,7 +319,7 @@ private struct MutatingTestProcessRunner: TimedProcessRunning {
 
     func run(
         process: Process,
-        cancellationCheck: (@Sendable () async throws -> Bool)?
+        control: TimedProcessControl?
     ) async throws -> TimedProcessResult {
         try Data("xcodebuild-after".utf8).write(to: executableURL, options: .atomic)
         return TimedProcessResult(
