@@ -111,6 +111,17 @@ native repair/review/release check. An engine schema/semantic change affects its
 request binder, artifact projections, fixtures and downstream consumers. Package
 tests cannot establish the unexecuted production profile.
 
+`ElectricalNativeHostConsumptionTests.nativePowerIntegrityThroughAPIAndBuiltCLI`
+executes the existing power-integrity factory through the public runtime and the
+built `xcircuite-flow run` command in separate workspaces. Its four retained lower
+fixtures preserve exact input bytes, content identities and numerical settings;
+only run identity and local availability root are bound to the Host. Independent
+sheet-resistance/current-density laws distinguish the two route widths. Unknown
+corner and numerical overflow remain blocked/failed, and each path reloads the
+attested ledger, retained request, run result and axis artifacts. The fixture and
+output roots and built executable are explicit test environment inputs. This is
+synthetic characterization consumption, not process qualification or release.
+
 ### Test compilation ownership
 
 [PDKIdentityHandoffTests](Tests/PDKIdentityHandoffTests/DESIGN.md) independently
