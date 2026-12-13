@@ -17,6 +17,11 @@ Own runtime-spec composition, artifact resolution and domain stage adapters.
 Domain engines own algorithms, semantic input admission and raw observations.
 DesignFlowKernel owns flow lifecycle, approval and resume.
 
+SimulationGoldenCorpusRunner translates typed model resolution errors into
+the [corpus diagnostics](../../SPEC.md#golden-corpus-diagnostics) used by
+assessment. The translation is local to the failing case and retains the
+original diagnostics. The simulator owns parameter resolution.
+
 The host comparison service owns [elapsed-time duty measurement](../../SPEC.md).
 It uses the original pre- and post-layout grids independently of grid alignment
 for voltage deltas. The saved optional duty fraction feeds the PEX planning

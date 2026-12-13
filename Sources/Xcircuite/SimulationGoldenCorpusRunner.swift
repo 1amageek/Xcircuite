@@ -1,6 +1,7 @@
 import Foundation
 import CircuiteFoundation
 import CircuiteFoundationCrypto
+import CoreSpiceIO
 import DesignFlowKernel
 
 public struct SimulationGoldenCorpusRunner: Sendable {
@@ -383,6 +384,9 @@ public struct SimulationGoldenCorpusRunner: Sendable {
             String(describing: error),
             String(reflecting: error),
         ]).filter { !$0.isEmpty }
+        if let failure = error as? MOSResolutionFailure, case .undefinedParameter(let symbol) = failure {
+            values.append("Undefined parameter (symbol \(symbol.rawValue)).")
+        }
         if infrastructureFailure {
             values.append("Simulation golden corpus infrastructure error prevented expected-failure acceptance.")
         }

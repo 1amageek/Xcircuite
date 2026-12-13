@@ -3,6 +3,14 @@
 [Package design](DESIGN.md) defines composition. The [host module](Sources/Xcircuite/DESIGN.md)
 owns comparison of already generated waveform artifacts.
 
+## Golden corpus diagnostics
+
+The corpus runner must describe a typed undefined parameter failure with
+the text `Undefined parameter` and its symbol ID alongside the original
+error details. SimulationGoldenCorpusTests must distinguish this failure
+from an undefined subcircuit and reject infrastructure failures even in
+negative cases. Expected failure matching remains case-sensitive.
+
 ## Post-layout duty cycle
 
 For each waveform on its own nondecreasing sweep, measure the fraction of
