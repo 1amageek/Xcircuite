@@ -353,35 +353,67 @@ struct PEXFlowStageExecutorTests {
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(manifest).write(to: manifestURL, options: .atomic)
 
-        let gate = StageArtifactManifestCoverageGateBuilder().pexGate(
-            manifestURL: manifestURL,
-            artifacts: [
-                try fixtureArtifactBinding(
-                    artifactID: "ir-tt",
-                    path: ".xcircuite/runs/run-pex/stages/009-pex/raw/ir/tt.json",
-                    kind: .parasitics,
-                    format: .json,
-                    sha256: String(repeating: "b", count: 64),
-                    byteCount: 1,
-                    role: .output
-                ),
-                try fixtureArtifactBinding(
-                    artifactID: "raw-tt",
-                    path: ".xcircuite/runs/run-pex/stages/009-pex/raw/raw/tt.spef",
-                    kind: .parasitics,
-                    format: .spef,
-                    sha256: String(repeating: "d", count: 64),
-                    byteCount: 64,
-                    role: .output
-                ),
-            ],
-            projectRoot: root
-        )
+        func binding(
+            _ record: PEXArtifactRecord,
+            id: String? = nil,
+            byteCount: UInt64? = nil,
+            sha256: String? = nil,
+            role: ArtifactRole = .output,
+            producer: ProducerIdentity? = nil
+        ) throws -> FlowArtifactBinding {
+            let reference = try #require(record.reference)
+            let indexed = try fixtureArtifactBinding(
+                artifactID: id ?? record.id.rawValue,
+                path: ".xcircuite/runs/run-pex/stages/009-pex/raw/" + record.relativePath.stringValue,
+                kind: record.descriptor.kind,
+                format: record.descriptor.format,
+                sha256: sha256 ?? reference.digest.hexadecimalValue,
+                byteCount: byteCount ?? reference.byteCount,
+                role: role
+            )
+            return try FlowArtifactBinding(
+                logicalID: indexed.logicalID,
+                reference: indexed.reference,
+                availability: indexed.availability,
+                producer: producer ?? record.producer
+            )
+        }
 
+        func evaluate(_ artifacts: [FlowArtifactBinding]) -> FlowGateResult {
+            StageArtifactManifestCoverageGateBuilder().pexGate(
+                manifestURL: manifestURL,
+                artifacts: artifacts,
+                projectRoot: root
+            )
+        }
+
+        let shortIR = try binding(irRecord, byteCount: 1)
+        let wrongDigest = try binding(rawRecord, sha256: String(repeating: "d", count: 64))
+        let gate = evaluate([shortIR, wrongDigest])
         #expect(gate.gateID == "pex-flow-artifacts")
         #expect(gate.status == .failed)
-        #expect(gate.diagnostics.contains { $0.code == "ARTIFACT_MANIFEST_BYTE_COUNT_MISMATCH" })
-        #expect(gate.diagnostics.contains { $0.code == "ARTIFACT_MANIFEST_SHA256_MISMATCH" })
+        #expect(gate.diagnostics.map(\.code) == [
+            "ARTIFACT_MANIFEST_BYTE_COUNT_MISMATCH",
+            "ARTIFACT_MANIFEST_SHA256_MISMATCH",
+        ])
+
+        let ir = try binding(irRecord)
+        let raw = try binding(rawRecord)
+        let alias = try binding(irRecord, id: "ir-alias")
+        #expect(evaluate([ir, raw]).status == .passed)
+        #expect(evaluate([alias, ir, raw]).status == .passed)
+        let duplicate = evaluate([ir, ir, raw])
+        #expect(duplicate.status == .failed)
+        #expect(duplicate.diagnostics.map(\.code) == ["ARTIFACT_MANIFEST_DUPLICATE_FLOW_ARTIFACT_PATH"])
+
+        let wrongRole = try binding(irRecord, role: .input)
+        let producer = try ProducerIdentity(kind: .engine, identifier: "other-engine", version: "1")
+        let wrongProducer = try binding(irRecord, producer: producer)
+        for unexpected in [alias, wrongRole, wrongProducer] {
+            let rejected = evaluate([unexpected, raw])
+            #expect(rejected.status == .failed)
+            #expect(rejected.diagnostics.map(\.code) == ["ARTIFACT_MANIFEST_OUTPUT_NOT_INDEXED"])
+        }
     }
 
     @Test func pexExecutorRetriesTransientFailureAndPersistsAttempts() async throws {

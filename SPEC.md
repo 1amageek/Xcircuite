@@ -124,3 +124,15 @@ Verify refreshed audits against the new manifest binding. Reading the
 superseded digest must fail. Calibration traces must contain the complete
 references of the threshold profile, cost calibration and Pareto candidates.
 Check ambiguous, missing, mismatched and tampered feedback before publishing.
+
+## Manifest coverage diagnostics
+
+For available PEX records, select by project path and logical ID. Diagnose
+byte count and SHA-256 independently, in that order, for each indexed
+binding in all three engines. Require the full reference and
+producer for acceptance even when both content checks pass. Missing IDs,
+descriptor changes and producer changes must fail as unindexed. Preserve
+the shared duplicate path check and allow distinct aliases of one binding.
+DRC and LVS retain their path-based lookup and independent producer checks.
+Verify these cases in the PEX and signoff executor suites. This is a local
+comparison of immutable records with no change to publication or storage.

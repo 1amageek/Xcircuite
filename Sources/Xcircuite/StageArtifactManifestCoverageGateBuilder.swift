@@ -223,49 +223,56 @@ struct StageArtifactManifestCoverageGateBuilder: Sendable {
                 message: "FlowStageResult.artifacts contains duplicate artifact paths. path=\(path) artifactIDs=\(artifactIDs)"
             )
         }
-        let outputDiagnostics = outputs.compactMap { output -> FlowDiagnostic? in
+        var outputDiagnostics: [FlowDiagnostic] = []
+        for output in outputs {
             guard let expectedPath = projectRelativePath(
                 for: output,
                 manifestURL: manifestURL,
                 projectRoot: projectRoot
             ) else {
-                return FlowDiagnostic(
+                outputDiagnostics.append(FlowDiagnostic(
                     severity: .error,
                     code: "ARTIFACT_MANIFEST_INVALID_PATH",
                     message: "Artifact manifest output path escapes the project. id=\(output.id) path=\(output.path)"
-                )
+                ))
+                continue
             }
             let pathMatches = artifactsByPath[expectedPath] ?? []
-            let matchingArtifact = pathMatches.first { artifact in
-                guard let reference = output.reference else { return true }
-                return artifact.logicalID == output.id && artifact.reference == reference
-                    && artifact.producer == output.producer
-            }
-            guard let artifact = matchingArtifact else {
-                return FlowDiagnostic(
+            func unindexed() -> FlowDiagnostic {
+                FlowDiagnostic(
                     severity: .error,
                     code: "ARTIFACT_MANIFEST_OUTPUT_NOT_INDEXED",
                     message: "Artifact manifest output is not indexed in FlowStageResult.artifacts. id=\(output.id) kind=\(output.kind) path=\(expectedPath)"
                 )
             }
+            guard let artifact = pathMatches.first(where: {
+                output.reference == nil || $0.logicalID == output.id
+            }) else {
+                outputDiagnostics.append(unindexed())
+                continue
+            }
+            let priorCount = outputDiagnostics.count
             if let byteCount = output.byteCount,
                byteCount < 0 || artifact.byteCount != UInt64(byteCount) {
-                return FlowDiagnostic(
+                outputDiagnostics.append(FlowDiagnostic(
                     severity: .error,
                     code: "ARTIFACT_MANIFEST_BYTE_COUNT_MISMATCH",
                     message: "Artifact byte count differs from the engine manifest. id=\(output.id) path=\(expectedPath) manifestByteCount=\(byteCount) flowByteCount=\(artifact.byteCount)"
-                )
+                ))
             }
             if let sha256 = output.sha256,
                artifact.digest.algorithm != .sha256
                 || artifact.digest.hexadecimalValue != sha256 {
-                return FlowDiagnostic(
+                outputDiagnostics.append(FlowDiagnostic(
                     severity: .error,
                     code: "ARTIFACT_MANIFEST_SHA256_MISMATCH",
                     message: "Artifact SHA-256 differs from the engine manifest. id=\(output.id) path=\(expectedPath) manifestSHA256=\(sha256) flowSHA256=\(artifact.digest.hexadecimalValue)"
-                )
+                ))
             }
-            return nil
+            if outputDiagnostics.count == priorCount, let reference = output.reference,
+               artifact.reference != reference || artifact.producer != output.producer {
+                outputDiagnostics.append(unindexed())
+            }
         }
         let diagnostics = duplicateDiagnostics + outputDiagnostics
         return FlowGateResult(
