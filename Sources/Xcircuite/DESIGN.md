@@ -17,6 +17,11 @@ Own runtime-spec composition, artifact resolution and domain stage adapters.
 Domain engines own algorithms, semantic input admission and raw observations.
 DesignFlowKernel owns flow lifecycle, approval and resume.
 
+The host comparison service owns [elapsed-time duty measurement](../../SPEC.md).
+It uses the original pre- and post-layout grids independently of grid alignment
+for voltage deltas. The saved optional duty fraction feeds the PEX planning
+objective. A missing fraction remains absent from objective evidence.
+
 ## Related Designs
 
 | Design | Relationship | Contract Used | Summary | Cautions |

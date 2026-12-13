@@ -265,47 +265,54 @@ public struct PostLayoutComparisonService: Sendable {
                 dutyCycle: nil
             )
         }
-        let threshold = (minValue + maxValue) / 2.0
-        var transitionTimes: [Double] = []
-        var risingTimes: [Double] = []
-        var aboveCount = values.first.map { $0 >= threshold } == true ? 1 : 0
+        let sum = minValue + maxValue
+        let threshold = sum.isFinite ? sum / 2 : minValue / 2 + maxValue / 2
+        let duration = sweep[sweep.count - 1] - sweep[0]
+        var highDuration = 0.0
+        var transitionCount = 0
+        var risingCount = 0
+        var firstRise = 0.0
+        var lastRise = 0.0
         for index in 1..<values.count {
-            if values[index] >= threshold {
-                aboveCount += 1
-            }
             let previous = values[index - 1]
             let current = values[index]
-            let crossedUp = previous < threshold && current >= threshold
-            let crossedDown = previous >= threshold && current < threshold
-            guard crossedUp || crossedDown else {
+            let interval = sweep[index] - sweep[index - 1]
+            let wasHigh = previous >= threshold
+            let isHigh = current >= threshold
+            if wasHigh == isHigh {
+                if isHigh { highDuration += interval }
                 continue
             }
+            // Integrate on the native grid, including partial intervals at each edge.
             let denominator = current - previous
-            let fraction = denominator == 0 ? 0 : (threshold - previous) / denominator
-            let time = sweep[index - 1] + fraction * (sweep[index] - sweep[index - 1])
-            transitionTimes.append(time)
-            if crossedUp {
-                risingTimes.append(time)
+            let fraction = denominator.isFinite
+                ? (threshold - previous) / denominator
+                : (threshold / 2 - previous / 2) / (current / 2 - previous / 2)
+            highDuration = highDuration.addingProduct(interval, isHigh ? 1 - fraction : fraction)
+            transitionCount += 1
+            if isHigh {
+                let time = sweep[index - 1] + fraction * interval
+                if risingCount == 0 { firstRise = time }
+                lastRise = time
+                risingCount += 1
             }
         }
         let averagePeriod: Double?
         let frequency: Double?
-        if risingTimes.count >= 2,
-           let first = risingTimes.first,
-           let last = risingTimes.last,
-           last > first {
-            averagePeriod = (last - first) / Double(risingTimes.count - 1)
+        if risingCount >= 2, lastRise > firstRise {
+            averagePeriod = (lastRise - firstRise) / Double(risingCount - 1)
             frequency = averagePeriod.map { 1.0 / $0 }
         } else {
             averagePeriod = nil
             frequency = nil
         }
-        let dutyCycle = values.isEmpty ? nil : Double(aboveCount) / Double(values.count)
+        let dutyCycle = duration.isFinite && duration > 0 && highDuration.isFinite
+            ? min(1, highDuration / duration) : nil
         return PostLayoutOscillationMetric(
             amplitude: maxValue - minValue,
             frequency: frequency,
             averagePeriod: averagePeriod,
-            transitionCount: transitionTimes.count,
+            transitionCount: transitionCount,
             dutyCycle: dutyCycle
         )
     }
