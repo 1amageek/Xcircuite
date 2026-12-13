@@ -65,7 +65,7 @@ extension XcircuiteCandidatePlanGenerator {
             problem.candidateActions,
             actionDomainSnapshot: actionDomainContext.snapshot
         )
-        let feedbackSummary = try loadRejectedPlanFeedback(
+        let feedbackSummary = try await loadRejectedPlanFeedback(
             request: effectiveRequest,
             manifest: manifest,
             projectRoot: projectRoot

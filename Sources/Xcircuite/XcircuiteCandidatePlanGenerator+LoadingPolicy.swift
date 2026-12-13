@@ -44,18 +44,64 @@ extension XcircuiteCandidatePlanGenerator {
         request: XcircuiteCandidatePlanGenerationRequest,
         manifest: FlowRunManifest,
         projectRoot: URL
-    ) throws -> XcircuiteRejectedPlanFeedbackSummary {
-        let path = try optionalPath(
-            explicitPath: request.rejectedPlansPath,
-            artifactID: request.rejectedPlansArtifactID ?? XcircuitePlanningArtifactStore.rejectedPlansArtifactID,
-            manifest: manifest,
-            runID: request.runID,
-            projectRoot: projectRoot
-        )
-        guard let path else {
+    ) async throws -> XcircuiteRejectedPlanFeedbackSummary {
+        let selector = request.rejectedPlansArtifactID
+        let explicitPath = request.rejectedPlansPath
+        let path: String
+        let text: String
+        var match: FlowArtifactBinding?
+        for binding in manifest.artifacts {
+            if let explicitPath, binding.path != explicitPath { continue }
+            if let selector {
+                guard binding.logicalID == selector || binding.reference.id.description == selector else {
+                    continue
+                }
+            } else if explicitPath == nil, binding.logicalID != XcircuitePlanningArtifactStore.rejectedPlansArtifactID {
+                continue
+            }
+            guard match == nil else {
+                throw XcircuiteCandidatePlanGenerationError.invalidArtifactReference(
+                    path: binding.path,
+                    reason: "Ambiguous rejection history. Select an exact content ID or path."
+                )
+            }
+            match = binding
+        }
+        if let binding = match {
+            path = binding.path
+            guard binding.format == .text else {
+                throw XcircuiteCandidatePlanGenerationError.invalidArtifactReference(
+                    path: path, reason: "Rejection history must be a text artifact."
+                )
+            }
+            let bytes: Data
+            do {
+                bytes = try await workspaceStore.loadArtifactContent(for: binding)
+            } catch XcircuiteWorkspaceStoreError.artifactIntegrityFailed(_, let issues) {
+                let integrity = ArtifactIntegrity(issues: issues)
+                throw XcircuiteCandidatePlanGenerationError.artifactIntegrityFailed(
+                    path: path, status: integrity.flowVerificationStatus,
+                    message: integrity.diagnosticMessage
+                )
+            }
+            guard let verified = String(data: bytes, encoding: .utf8) else {
+                throw XcircuiteCandidatePlanGenerationError.invalidArtifactReference(
+                    path: path, reason: "Rejection history must be UTF-8."
+                )
+            }
+            text = verified
+        } else if let selector {
+            throw XcircuiteCandidatePlanGenerationError.artifactNotFound(
+                runID: request.runID, artifactID: selector
+            )
+        } else if let explicitPath {
+            let url = try projectURL(for: explicitPath, projectRoot: projectRoot)
+            path = explicitPath
+            text = try String(contentsOf: url, encoding: .utf8)
+        } else {
             return emptyRejectedPlanFeedback(runID: request.runID)
         }
-        let records = try readRejectedPlanRecords(path: path, projectRoot: projectRoot)
+        let records = try readRejectedPlanRecords(text: text, path: path)
         if let mismatched = records.first(where: { $0.runID != request.runID }) {
             throw XcircuiteCandidatePlanGenerationError.runMismatch(
                 expected: request.runID,
@@ -336,12 +382,10 @@ extension XcircuiteCandidatePlanGenerator {
         )?.path
     }
 
-    func readRejectedPlanRecords(
-        path: String,
-        projectRoot: URL
+    private func readRejectedPlanRecords(
+        text: String,
+        path: String
     ) throws -> [XcircuiteRejectedPlanRecord] {
-        let url = try projectURL(for: path, projectRoot: projectRoot)
-        let text = try String(contentsOf: url, encoding: .utf8)
         var records: [XcircuiteRejectedPlanRecord] = []
         for (index, line) in text.split(separator: "\n").enumerated() {
             do {

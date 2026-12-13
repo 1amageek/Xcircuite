@@ -106,3 +106,21 @@ The runtime spec rejects simultaneous LVS layout netlist and mask inputs, and
 simultaneous PEX source path and reference inputs. Report the exact stage and
 fields before any execution. The CLI must block DRC without required corpus
 evidence, select no tool and retain the rejection in the toolchain manifest.
+
+## Rejected feedback selection
+
+Candidate generation and symbolic planner families must resolve a requested
+rejection history from the same run by logical ID or exact content ID.
+A supplied path narrows the selection. Explicit identifiers with no match,
+ambiguous matches, non-text bindings, content changes and foreign runs must
+fail before publishing a draft. Only absence of the implicit default permits
+empty feedback. Preserve explicit project-relative file input without an ID.
+Verify CLI dispatch by content ID and by logical ID, invalid selections and
+tampered bytes. Require the resulting trace to retain the selected path and
+feedback counts. This changes selection and reading, without modifying
+publication transitions, authorization or ledger state.
+
+Verify refreshed audits against the new manifest binding. Reading the
+superseded digest must fail. Calibration traces must contain the complete
+references of the threshold profile, cost calibration and Pareto candidates.
+Check ambiguous, missing, mismatched and tampered feedback before publishing.

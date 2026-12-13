@@ -317,9 +317,20 @@ struct XcircuiteCandidatePlanGeneratorTests {
             )
         }
 
+        let manifest = try await store.loadRunManifest(runID: "run-1")
+        let current = try #require(manifest.artifacts.first {
+            $0.logicalID == XcircuitePlanningArtifactStore.problemTranslationAuditArtifactID
+        })
+        #expect(current.reference != staleAudit.auditArtifact.reference)
+        do {
+            _ = try await store.loadArtifactContent(for: staleAudit.auditArtifact)
+            Issue.record("A replaced audit must not verify against the old digest.")
+        } catch XcircuiteWorkspaceStoreError.artifactIntegrityFailed(_, let issues) {
+            #expect(issues.contains { $0.code == .byteCountMismatch || $0.code == .digestMismatch })
+        }
         let refreshedAudit = try await store.readJSON(
             XcircuiteProblemTranslationAudit.self,
-            from: staleAudit.auditArtifact
+            from: current
         )
         #expect(refreshedAudit.blocking == true)
         #expect(refreshedAudit.status == "failed")
@@ -833,7 +844,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
             runID: "run-global-feedback",
             projectRoot: root
         )
-        try await artifactStore.persistMetricThresholdProfile(
+        let metricThresholdProfileBinding = try await artifactStore.persistMetricThresholdProfile(
             XcircuiteMetricThresholdProfile(
                 runID: "run-global-feedback",
                 problemID: problem.problemID,
@@ -855,7 +866,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
             runID: "run-global-feedback",
             projectRoot: root
         )
-        try await artifactStore.persistCostCalibrationReport(
+        let costCalibrationBinding = try await artifactStore.persistCostCalibrationReport(
             XcircuiteCostCalibrationReport(
                 runID: "run-global-feedback",
                 problemID: problem.problemID,
@@ -886,7 +897,7 @@ struct XcircuiteCandidatePlanGeneratorTests {
             runID: "run-global-feedback",
             projectRoot: root
         )
-        try await artifactStore.persistParetoCandidates(
+        let paretoCandidatesBinding = try await artifactStore.persistParetoCandidates(
             XcircuiteParetoCandidateSet(
                 runID: "run-global-feedback",
                 problemID: problem.problemID,
@@ -939,9 +950,9 @@ struct XcircuiteCandidatePlanGeneratorTests {
         #expect(policyTrace.selectedStrategy == "calibrated-first-ready-action-per-objective")
         #expect(policyTrace.usesCalibrationArtifacts)
         #expect(policyTrace.reasonCodes.contains("calibrated-symbolic-strategy-selected"))
-        #expect(policyTrace.metricThresholdProfileArtifact?.artifactID == XcircuitePlanningArtifactStore.metricThresholdProfileArtifactID)
-        #expect(policyTrace.costCalibrationArtifact?.artifactID == XcircuitePlanningArtifactStore.costCalibrationArtifactID)
-        #expect(policyTrace.paretoCandidatesArtifact?.artifactID == XcircuitePlanningArtifactStore.paretoCandidatesArtifactID)
+        #expect(policyTrace.metricThresholdProfileArtifact == metricThresholdProfileBinding.reference)
+        #expect(policyTrace.costCalibrationArtifact == costCalibrationBinding.reference)
+        #expect(policyTrace.paretoCandidatesArtifact == paretoCandidatesBinding.reference)
         let calibrationTrace = try #require(trace.calibrationTrace)
         #expect(calibrationTrace.strategy == "calibrated-first-ready-action-per-objective")
         #expect(calibrationTrace.appliedActionCount == 1)

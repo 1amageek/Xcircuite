@@ -569,3 +569,15 @@ the registry supplies executable actions, and the validator checks the
 projection. A diagnostic operation's declared maturity supplies no permission
 to run it. Verify these boundaries through the PEX translator, CLI, validator,
 parameter generator, plan synthesizer and selected action resolver.
+
+### Rejection history selectors
+
+[Feedback selection](../../SPEC.md#rejected-feedback-selection) is owned by
+candidate generation. A review suggestion may name a logical binding or its
+digest-derived identity. Match both against a single run manifest. Resolve
+at most one binding in a single pass and reject ambiguity across snapshots.
+Read and verify the selected bytes once using the workspace reader and its
+existing page, total-byte, work and duration limits. Parse those same bytes,
+check record run IDs and feed the summary into scoring. A path supplied alone
+continues to support an external project file. The runtime does not infer
+the newest snapshot from lexical path order.
