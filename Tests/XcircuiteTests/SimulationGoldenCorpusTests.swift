@@ -306,11 +306,11 @@ struct SimulationGoldenCorpusTests {
             SimulationGoldenCorpusReport.self,
             from: Data(contentsOf: outputURL)
         )
-        let expectedArtifactPathPrefix = packageRoot
+        let artifactRoot = packageRoot
             .appending(path: ".xcircuite")
             .appending(path: "assessments")
             .appending(path: "simulation-golden")
-            .path(percentEncoded: false) + "/"
+            .appending(path: stdoutReport.suiteID)
 
         #expect(stdoutReport == persistedReport)
         #expect(stdoutReport.status == "passed")
@@ -320,13 +320,15 @@ struct SimulationGoldenCorpusTests {
         #expect(stdoutReport.coverageTags.contains("simulation.failure.expected"))
         #expect(stdoutReport.coverageTags.contains("simulation.waveform.semantic-node"))
         #expect(stdoutReport.cases.allSatisfy { $0.status == "passed" })
-        #expect(stdoutReport.cases.filter { $0.expectedGateStatus == "passed" }.allSatisfy {
-            $0.comparison?.gateStatus == "passed"
-                && $0.candidateWaveformArtifact?.digest.hexadecimalValue.count == 64
-                && $0.candidateWaveformArtifact?.path.hasPrefix(
-                    expectedArtifactPathPrefix
-                ) == true
-        })
+        for result in stdoutReport.cases where result.expectedGateStatus == "passed" {
+            #expect(result.comparison?.gateStatus == "passed")
+            let waveform = try #require(result.candidateWaveformArtifact)
+            let relativePath = try waveform.requireLocalRelativePath()
+            #expect(relativePath.stringValue == "\(result.caseID)/candidate-waveform.csv")
+            let locator = try waveform.localLocator()
+            let verification = LocalArtifactVerifier().verify(waveform.reference, at: locator, relativeTo: artifactRoot)
+            #expect(verification.isVerified)
+        }
         #expect(stdoutReport.cases.filter { $0.expectedGateStatus == "failed" }.allSatisfy {
             $0.observedGateStatus == "failed" && !$0.diagnostics.isEmpty
         })
@@ -342,7 +344,10 @@ struct SimulationGoldenCorpusTests {
             $0.operationID == "simulation.assess-golden-corpus"
         })
 
-        #expect(operation.maturity == "implemented")
+        #expect(operation.readinessState == .declared)
+        #expect(operation.maturity == .planned)
+        #expect(operation.registrationKind == nil)
+        #expect(!operation.candidateMutationExecutable)
         #expect(operation.inputRefs.contains("simulation-golden-corpus-suite-ref"))
         #expect(operation.producedArtifacts.contains("simulation-golden-corpus-report"))
         #expect(operation.verificationGates.contains("simulation-metric-gate"))

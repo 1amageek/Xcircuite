@@ -224,7 +224,10 @@ struct SimulationGoldenComparisonTests {
             $0.operationID == "simulation.compare-golden"
         })
 
-        #expect(operation.maturity == "implemented")
+        #expect(operation.readinessState == .declared)
+        #expect(operation.maturity == .planned)
+        #expect(operation.registrationKind == nil)
+        #expect(!operation.candidateMutationExecutable)
         #expect(operation.producedArtifacts == ["simulation-golden-comparison"])
         #expect(operation.verificationGates.contains("simulation-metric-gate"))
     }
