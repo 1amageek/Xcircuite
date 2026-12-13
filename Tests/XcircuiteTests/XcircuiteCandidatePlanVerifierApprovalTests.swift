@@ -236,15 +236,24 @@ extension XcircuiteCandidatePlanVerifierTests {
         let runID = "run-approval-alternate-binding"
         let approvalID = "policy-repair-approval"
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        let artifactStore = XcircuitePlanningArtifactStore(workspaceStore: store)
+        let registry = try XcircuiteOperationRegistryTests.layoutMutationRegistry()
+        let artifactStore = XcircuitePlanningArtifactStore(
+            workspaceStore: store,
+            snapshotBuilder: XcircuiteActionDomainSnapshotBuilder(operationRegistry: registry)
+        )
         try await store.ensureWorkspace()
         try await prepareTestRun(runID: runID, store: store)
+        _ = try await artifactStore.persistActionDomainSnapshot(runID: runID, projectRoot: root)
         var plan = makeSingleStepPlan(
             runID: runID,
             domainID: "layout-edit",
             operationID: "layout.add-rect",
-            maturity: "implemented"
+            maturity: .availableUnqualified
         )
+        plan.steps[0].requiredInputRefs = ["document-ref", "cell-ref", "layer-ref"]
+        plan.steps[0].parameterHints = [
+            "satisfiedPreconditions": .textList(["cell-exists", "unique-shape-id", "positive-rect-size"]),
+        ]
         plan.riskClassifications = [
             XcircuitePlanningRiskClassification(
                 riskID: "policy-mutation-risk",

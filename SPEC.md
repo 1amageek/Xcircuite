@@ -156,3 +156,15 @@ explicit snapshot selection and refuse ambiguous feedback selectors.
 
 The bounded [history model](docs/formal/RejectionHistory.tla) checks the
 ordering rule. File attestation and transaction behavior require host tests.
+
+## Candidate preflight diagnostics
+
+An integrity gate requires the project root of its workspace. Block absent
+or different roots before reading. On the matching root, preserve the
+workspace verifier's typed integrity findings including expected and actual
+digests or byte counts. Verify each failure and successful reads in the
+candidate verifier suite. Rejection classifications identify exact artifact
+content IDs as defined by CircuiteFoundation. Logical labels alone do not
+distinguish snapshots. Check symbolic bindings using both an unregistered
+operation and a registered mutation at its projected maturity. This changes
+only preflight checks and diagnostic reporting, without new state or I/O.

@@ -203,17 +203,28 @@ extension XcircuiteCandidatePlanVerifier {
             )
         }
 
+        guard let projectRoot, projectRoot.standardizedFileURL == workspaceStore.projectRoot else {
+            return XcircuitePlanVerificationGateResult(
+                gateID: gateID,
+                required: required,
+                status: "blocked",
+                sourceStepIDs: sourceStepIDs,
+                diagnostics: [
+                    XcircuitePlanVerificationDiagnostic(
+                        severity: "error",
+                        code: projectRoot == nil
+                            ? "artifact-integrity-project-root-required"
+                            : "artifact-integrity-project-root-mismatch",
+                        message: "Artifact verification requires the bound workspace project root.",
+                        gateID: gateID
+                    ),
+                ]
+            )
+        }
+
         var diagnostics: [XcircuitePlanVerificationDiagnostic] = []
         for artifact in artifactBindings {
-            let integrity: ArtifactIntegrity
-            do {
-                _ = try await workspaceStore.verifiedData(for: artifact)
-                integrity = ArtifactIntegrity()
-            } catch {
-                integrity = ArtifactIntegrity(
-                    issues: [.unreadableFile(error.localizedDescription)]
-                )
-            }
+            let integrity = await workspaceStore.verifyArtifact(artifact)
             if !integrity.isVerified {
                 diagnostics.append(artifactIntegrityDiagnostic(
                     gateID: gateID,

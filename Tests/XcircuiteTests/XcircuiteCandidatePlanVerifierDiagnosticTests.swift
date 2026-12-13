@@ -52,10 +52,32 @@ extension XcircuiteCandidatePlanVerifierTests {
         let candidatePlanURL = root.appending(
             path: try candidatePlanArtifact.requireLocalRelativePath().stringValue
         )
+        let verifier = try makeVerifier(root: root)
+        let valid = await verifier.makePlanVerification(
+            plan: plan, candidatePlanArtifact: candidatePlanArtifact, projectRoot: root
+        )
+        let validGate = try #require(valid.gateResults.first { $0.gateID == "artifact-integrity" })
+        #expect(validGate.status == "passed")
+        let foreign = await verifier.makePlanVerification(
+            plan: plan, candidatePlanArtifact: candidatePlanArtifact, projectRoot: root.deletingLastPathComponent()
+        )
+        let foreignGate = try #require(foreign.gateResults.first { $0.gateID == "artifact-integrity" })
+        #expect(foreignGate.status == "blocked")
+        #expect(foreignGate.diagnostics.map(\.code) == ["artifact-integrity-project-root-mismatch"])
+
         let originalData = try Data(contentsOf: candidatePlanURL)
+        let truncated = originalData.dropLast()
+        try truncated.write(to: candidatePlanURL)
+        let short = await verifier.makePlanVerification(
+            plan: plan, candidatePlanArtifact: candidatePlanArtifact, projectRoot: root
+        )
+        let shortGate = try #require(short.gateResults.first { $0.gateID == "artifact-integrity" })
+        #expect(shortGate.status == "failed")
+        #expect(shortGate.diagnostics.map(\.code) == ["artifact-integrity-byte-count-mismatch"])
+        #expect(shortGate.diagnostics.first?.message.contains("actualByteCount=") == true)
         try Data(repeating: 0x58, count: originalData.count).write(to: candidatePlanURL)
 
-        let verification = try await makeVerifier(root: root).makePlanVerification(
+        let verification = await verifier.makePlanVerification(
             plan: plan,
             candidatePlanArtifact: candidatePlanArtifact,
             projectRoot: root
@@ -279,7 +301,7 @@ extension XcircuiteCandidatePlanVerifierTests {
             $0.diagnosticClass == XcircuiteRejectedPlanDiagnosticClass.staleArtifact
         })
         #expect(staleArtifact.failedGateIDs.contains("artifact-integrity"))
-        #expect(staleArtifact.artifactIDs.contains("stale-layout-artifact"))
+        #expect(staleArtifact.artifactIDs.contains(staleLayoutArtifact.reference.id.description))
 
         let objectiveRegression = try #require(classifications.first {
             $0.diagnosticClass == XcircuiteRejectedPlanDiagnosticClass.objectiveRegression
@@ -368,7 +390,7 @@ extension XcircuiteCandidatePlanVerifierTests {
             $0.diagnosticClass == XcircuiteRejectedPlanDiagnosticClass.staleArtifact
         })
         #expect(staleArtifact.reasonCodes.contains("artifact-currentness-failed"))
-        #expect(staleArtifact.artifactIDs.contains("planning-problem"))
+        #expect(staleArtifact.artifactIDs.contains(planningProblemArtifact.reference.id.description))
         #expect(staleArtifact.nextActions == ["refresh-artifact:planning-problem"])
     }
 
@@ -423,7 +445,8 @@ extension XcircuiteCandidatePlanVerifierTests {
     }
 
     @Test func maturityMismatchBlocksPlanVerification() async throws {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let registry = try XcircuiteOperationRegistryTests.layoutMutationRegistry()
+        let snapshot = try XcircuiteActionDomainSnapshotBuilder(operationRegistry: registry).snapshot(
             runID: "run-1",
             generatedAt: "2026-06-20T00:00:00Z"
         )
@@ -446,7 +469,8 @@ extension XcircuiteCandidatePlanVerifierTests {
     }
 
     @Test func symbolicStepEvaluationRecordsSatisfiedPreconditionsAndStateTransition() async throws {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let registry = try XcircuiteOperationRegistryTests.layoutMutationRegistry()
+        let snapshot = try XcircuiteActionDomainSnapshotBuilder(operationRegistry: registry).snapshot(
             runID: "run-1",
             generatedAt: "2026-06-20T00:00:00Z"
         )
@@ -454,7 +478,7 @@ extension XcircuiteCandidatePlanVerifierTests {
             runID: "run-1",
             domainID: "layout-edit",
             operationID: "layout.add-rect",
-            maturity: "implemented"
+            maturity: .availableUnqualified
         )
         plan.steps[0].requiredInputRefs = ["document-ref", "cell-ref", "layer-ref"]
         plan.steps[0].parameterHints = [
@@ -487,7 +511,8 @@ extension XcircuiteCandidatePlanVerifierTests {
     }
 
     @Test func verifierBlocksReadyStepWithUnboundActionDomainInputRefs() async throws {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let registry = try XcircuiteOperationRegistryTests.layoutMutationRegistry()
+        let snapshot = try XcircuiteActionDomainSnapshotBuilder(operationRegistry: registry).snapshot(
             runID: "run-1",
             generatedAt: "2026-06-20T00:00:00Z"
         )
@@ -495,7 +520,7 @@ extension XcircuiteCandidatePlanVerifierTests {
             runID: "run-1",
             domainID: "layout-edit",
             operationID: "layout.add-rect",
-            maturity: "implemented"
+            maturity: .availableUnqualified
         )
         plan.steps[0].requiredInputRefs = ["document-ref", "cell-ref"]
         plan.steps[0].parameterHints = [
@@ -527,7 +552,8 @@ extension XcircuiteCandidatePlanVerifierTests {
     }
 
     @Test func verifierBlocksReadyStepWithUnprovenActionDomainPreconditions() async throws {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let registry = try XcircuiteOperationRegistryTests.layoutMutationRegistry()
+        let snapshot = try XcircuiteActionDomainSnapshotBuilder(operationRegistry: registry).snapshot(
             runID: "run-1",
             generatedAt: "2026-06-20T00:00:00Z"
         )
@@ -535,7 +561,7 @@ extension XcircuiteCandidatePlanVerifierTests {
             runID: "run-1",
             domainID: "layout-edit",
             operationID: "layout.add-rect",
-            maturity: "implemented"
+            maturity: .availableUnqualified
         )
         plan.steps[0].requiredInputRefs = ["document-ref", "cell-ref", "layer-ref"]
 

@@ -46,15 +46,10 @@ struct XcircuiteOperationRegistryTests {
         #expect(!operation.candidateMutationExecutable)
     }
 
-    @Test("candidate capability requires a concrete mutation compiler")
-    func mutationRegistrationProjectsExecutableCapability() throws {
-        let key = XcircuiteOperationKey(
-            domainID: "layout-edit",
-            operationID: "layout.add-rect"
-        )
+    static func layoutMutationRegistry() throws -> XcircuiteOperationRegistry {
         let registration = XcircuiteMutationRegistration(
-            domainID: key.domainID,
-            operationID: key.operationID,
+            domainID: "layout-edit",
+            operationID: "layout.add-rect",
             handlerVersion: "1",
             handlerIdentity: "tests.layout-add-rect",
             inputSchemaID: "layout.add-rect.v1",
@@ -72,9 +67,18 @@ struct XcircuiteOperationRegistryTests {
             compiler: EmptyMutationCompiler(),
             proposer: EmptyActionProposer()
         )
-        let registry = try XcircuiteOperationRegistry(
+        return try XcircuiteOperationRegistry(
             mutationRegistrations: [registration]
         )
+    }
+
+    @Test("candidate capability requires a concrete mutation compiler")
+    func mutationRegistrationProjectsExecutableCapability() throws {
+        let key = XcircuiteOperationKey(
+            domainID: "layout-edit",
+            operationID: "layout.add-rect"
+        )
+        let registry = try Self.layoutMutationRegistry()
 
         #expect(registry.isCandidateMutationExecutable(key))
         #expect(registry.mutationRegistration(for: key)?.inputSchemaID == "layout.add-rect.v1")
