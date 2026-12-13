@@ -71,3 +71,38 @@ objective executable. Without one, validation must diagnose the unregistered
 actions and CLI generation must refuse publication. Selected operations that
 need exact execution or verification inputs must keep requiring those inputs.
 Existing lifecycle, authorization and dispatch transitions are unchanged.
+
+## Candidate evidence acceptance
+
+The lineage, commit binding and Sky130 agent loop suites must exercise the
+current workspace and actual-cell contracts without bypassing admission.
+
+| Boundary | Expected result |
+|---|---|
+| Dependency audit | Retain both the content and a distinct interface receipt of kind `.evidence`. Omitting either must fail the audit. |
+| Import resolution | Publish the immutable layout as a stage output and its result through the run-control writer. Resolve after finalization and bind the imported content to the exact candidate commit. |
+| Synthesis consumption | Match the request binding followed by the ordered, deduplicated request inputs. The unconstrained sample uses RTL and Liberty. A separate project PDK binding remains mandatory for dependency resolution and release evidence. |
+| Acceptance | Both reference lineages must pass the existing stage, evidence and revision checks. These fixtures demonstrate behavior only and do not qualify a manufacturing process. |
+
+These checks exercise existing transitions. They do not change runtime
+ownership, execution limits or authorization.
+
+For the candidate DRC attestation, the caller must pin the fixture policy in
+the requirement before checking the stage result. Keep rejecting an unrelated
+commit receipt in place of the actual layout. For selected CLI actions, use a
+registry with both verification stages required by the layout facet. A
+semantic selection alone cannot supply exact verification inputs. Regeneration
+must consume the retained rejection and name the registered layout operation
+in the persisted draft. Draft generation makes no claim of an executed edit.
+
+Apply the same caller-pinned assessment to standard mask handoff to LVS.
+The runtime must verify every declared layout format and retain the actual
+comparison result. For DRC, LVS and PEX draft translation against an empty
+registry, validate each hint and require exactly one maturity mismatch and
+one missing mutation error per action. Keep the positive registered DRC
+proposal and the CLI refusal for missing registry coverage.
+
+The runtime spec rejects simultaneous LVS layout netlist and mask inputs, and
+simultaneous PEX source path and reference inputs. Report the exact stage and
+fields before any execution. The CLI must block DRC without required corpus
+evidence, select no tool and retain the rejection in the toolchain manifest.

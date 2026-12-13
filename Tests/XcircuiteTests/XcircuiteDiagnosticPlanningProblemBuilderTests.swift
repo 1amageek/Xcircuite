@@ -200,7 +200,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
             from: reference
         )
         #expect(loaded == problem)
-        try expectValidPlanningProblem(problem, problemPath: reference.path)
+        try expectUnregisteredMutations(problem, problemPath: reference.path)
     }
 
     @Test func drcRepairHintsBecomeEngineOwnedPlanningCandidates() async throws {
@@ -241,7 +241,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         #expect(action.parameterHints["deltaMaxX"] == .scalar(0.02))
         #expect(action.parameterHints["lvsInputs"] != nil)
         #expect(action.verificationGates == ["native-drc", "artifact-integrity", "native-lvs"])
-        try expectValidPlanningProblem(problem, problemPath: ".xcircuite/runs/run-drc-hints/planning/problem.json")
+        try expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-drc-hints/planning/problem.json")
     }
 
     @Test func drcRepairProblemDoesNotInventUnresolvableLayoutReference() async throws {
@@ -336,7 +336,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         #expect(action.parameterHints["positionX"] == .scalar(1))
         #expect(action.parameterHints["viaDefinitionID"] == .text("VIA1"))
         #expect(action.verificationGates == ["native-drc", "artifact-integrity", "native-lvs"])
-        try expectValidPlanningProblem(problem, problemPath: ".xcircuite/runs/run-drc-via-hints/planning/problem.json")
+        try expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-drc-via-hints/planning/problem.json")
     }
 
     @Test func drcEnclosedAreaRepairHintBecomesFillRectCandidate() async throws {
@@ -407,7 +407,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         #expect(action.parameterHints["enclosedArea"] == .scalar(0.04))
         #expect(action.parameterHints["requiredEnclosedArea"] == .scalar(0.1))
         #expect(action.verificationGates == ["native-drc", "artifact-integrity", "native-lvs"])
-        try expectValidPlanningProblem(
+        try expectUnregisteredMutations(
             problem,
             problemPath: ".xcircuite/runs/run-drc-enclosed-area-hints/planning/problem.json"
         )
@@ -491,7 +491,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         #expect(action.parameterHints["requiredDensity"] == .scalar(0.2))
         #expect(action.parameterHints["targetFillArea"] == .scalar(0.1375))
         #expect(action.verificationGates == ["native-drc", "artifact-integrity", "native-lvs"])
-        try expectValidPlanningProblem(
+        try expectUnregisteredMutations(
             problem,
             problemPath: ".xcircuite/runs/run-drc-min-density-hints/planning/problem.json"
         )
@@ -569,7 +569,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         #expect(action.parameterHints["translationDistance"] == .scalar(0.2))
         #expect(action.parameterHints["overlapArea"] == .scalar(0.12))
         #expect(action.verificationGates == ["native-drc", "artifact-integrity", "native-lvs"])
-        try expectValidPlanningProblem(
+        try expectUnregisteredMutations(
             problem,
             problemPath: ".xcircuite/runs/run-drc-overlap-hints/planning/problem.json"
         )
@@ -654,7 +654,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
             $0.constraintID == "policy-repair-approval"
                 && $0.kind == "human-approval"
         })
-        try expectValidPlanningProblem(problem, problemPath: ".xcircuite/runs/run-2/planning/problem.json")
+        try expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-2/planning/problem.json")
     }
 
     @Test func lvsRepairHintsBecomeEngineOwnedPlanningCandidates() async throws {
@@ -698,7 +698,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         #expect(action.parameterHints["netName"] == .text("VDD"))
         #expect(action.verificationGates.contains("native-lvs"))
         #expect(action.verificationGates.contains("native-drc"))
-        try expectValidPlanningProblem(problem, problemPath: ".xcircuite/runs/run-lvs-hints/planning/problem.json")
+        try expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-lvs-hints/planning/problem.json")
     }
 
     @Test func lvsParameterRepairHintBecomesNetlistParameterEditCandidate() async throws {
@@ -745,7 +745,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
             $0.riskID == "lvs-netlist-parameter-edit-risk"
                 && $0.affectedActionIDs == [action.actionID]
         })
-        try expectValidPlanningProblem(problem, problemPath: ".xcircuite/runs/run-lvs-parameter-hints/planning/problem.json")
+        try expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-lvs-parameter-hints/planning/problem.json")
     }
 
     @Test func lvsPortMismatchCreatesConcreteLayoutCandidates() async throws {
@@ -778,7 +778,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
             "label-created",
             "artifact:layout-document",
         ]))
-        try expectValidPlanningProblem(problem, problemPath: ".xcircuite/runs/run-lvs-port/planning/problem.json")
+        try expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-lvs-port/planning/problem.json")
     }
 
     @Test func drcMaximumDensityCreatesDeleteShapeCandidate() async throws {
@@ -832,7 +832,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         #expect(action.parameterHints["shapeID"] == .text("fill-shape-1"))
         #expect(action.verificationGates.contains("native-drc"))
         #expect(action.verificationGates.contains("native-lvs"))
-        try expectValidPlanningProblem(problem, problemPath: ".xcircuite/runs/run-density/planning/problem.json")
+        try expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-density/planning/problem.json")
     }
 
     @Test func drcNotchCreatesFillRectCandidate() async throws {
@@ -891,7 +891,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         #expect(action.parameterHints["height"] == .scalar(2.0))
         #expect(action.verificationGates.contains("native-drc"))
         #expect(action.verificationGates.contains("native-lvs"))
-        try expectValidPlanningProblem(problem, problemPath: ".xcircuite/runs/run-notch/planning/problem.json")
+        try expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-notch/planning/problem.json")
     }
 
     @Test func planningProblemPersistenceRejectsRunMismatch() async throws {
@@ -1479,23 +1479,6 @@ struct XcircuiteDiagnosticPlanningProblemBuilderTests {
         )
     }
 
-    private func expectValidPlanningProblem(
-        _ problem: XcircuiteCircuitPlanningProblem,
-        problemPath: String
-    ) throws {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
-            runID: problem.runID,
-            generatedAt: "2026-06-21T00:00:00Z"
-        )
-        let validation = try makeValidator().makeValidation(
-            problem: problem,
-            problemPath: problemPath,
-            actionDomainSnapshot: snapshot
-        )
-        #expect(validation.status == "valid")
-        #expect(validation.diagnostics == [])
-    }
-
     private func makeValidator() throws -> XcircuitePlanningProblemValidator {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "XcircuiteDiagnosticPlanningProblemBuilderTests-validator-\(UUID().uuidString)")
@@ -1639,4 +1622,33 @@ private func exactSummaryBinding(
             ])
         )
     )
+}
+
+func expectUnregisteredMutations(
+    _ problem: XcircuiteCircuitPlanningProblem,
+    problemPath: String
+) throws {
+    let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        runID: problem.runID,
+        generatedAt: "2026-06-21T00:00:00Z"
+    )
+    let store = try XcircuiteWorkspaceStore(projectRoot: FileManager.default.temporaryDirectory)
+    let validation = XcircuitePlanningProblemValidator(
+        workspaceStore: store,
+        artifactStore: XcircuitePlanningArtifactStore(workspaceStore: store)
+    ).makeValidation(
+        problem: problem,
+        problemPath: problemPath,
+        actionDomainSnapshot: snapshot
+    )
+    #expect(validation.status == "invalid")
+    let expectedIDs = problem.candidateActions.map(\.actionID).sorted()
+    #expect(!expectedIDs.isEmpty)
+    #expect(validation.diagnostics.allSatisfy { $0.severity == "error" })
+    let codes = ["action-domain-maturity-mismatch", "candidate-action-not-registered-mutation"]
+    #expect(validation.diagnostics.count == codes.count * expectedIDs.count)
+    for code in codes {
+        let blocked = validation.diagnostics.filter { $0.code == code }.compactMap(\.actionID)
+        #expect(blocked.sorted() == expectedIDs)
+    }
 }

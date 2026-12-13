@@ -69,6 +69,71 @@ extension XcircuiteFlowRuntimeTests {
         } == true)
     }
 
+    @Test func runCLIBlocksMissingQualifiedEvidenceBeforeExecution() async throws {
+        let root = try makeTemporaryRoot("runtime-cli-missing-qualified-evidence")
+        defer { removeTemporaryRoot(root) }
+        _ = try writeLayout(cleanLayout(), root: root)
+        let runtimeURL = try await writeRuntimeSpec(
+            XcircuiteFlowRuntimeSpec(
+                executors: [
+                    .nativeDRC(
+                        XcircuiteFlowStageExecutorSpec.NativeDRC(
+                            stageID: "007-drc",
+                            layoutPath: "layout.json",
+                            topCell: "TOP"
+                        )
+                    ),
+                ]
+            ),
+            root: root
+        )
+        let runURL = try await writeRunSpec(
+            XcircuiteFlowRunSpec(
+                runID: "run-1",
+                intent: "Require qualified DRC corpus evidence",
+                stages: [
+                    FlowStageDefinition(
+                        stageID: "007-drc",
+                        displayName: "DRC",
+                        requiredTool: drcRequirement(requiredQualifiedEvidenceKinds: [.corpus])
+                    ),
+                ]
+            ),
+            root: root
+        )
+
+        let json = try await XcircuiteFlowCLICommand.run(
+            arguments: [
+                "run",
+                "--project-root",
+                root.path(percentEncoded: false),
+                "--run-spec",
+                runURL.path(percentEncoded: false),
+                "--runtime-config",
+                runtimeURL.path(percentEncoded: false),
+            ]
+        )
+        let data = try #require(json.data(using: .utf8))
+        let result = try JSONDecoder().decode(FlowRunResult.self, from: data)
+
+        #expect(result.status == .blocked)
+        let stage = try #require(result.stages.first)
+        #expect(stage.status == .blocked)
+        #expect(stage.gates.contains {
+            $0.gateID == "tool-trust"
+                && $0.status == .failed
+                && $0.diagnostics.contains { $0.code == "MISSING_REQUIRED_EVIDENCE" }
+        })
+
+        let toolchain = try await readToolchainManifest(in: root, runID: "run-1")
+        let record = try #require(toolchain.stages.first)
+        #expect(record.selectedToolID == nil)
+        #expect(record.evaluations.first?.decision.status == .rejected)
+        #expect(record.evaluations.first?.decision.diagnostics.contains {
+            $0.code == "MISSING_REQUIRED_EVIDENCE"
+        } == true)
+    }
+
     @Test func runtimeAttestsOnlyTheExactCandidateInputsConsumedByDRC() async throws {
         let root = try makeTemporaryRoot("runtime-candidate-attestation")
         defer { removeTemporaryRoot(root) }
@@ -169,6 +234,10 @@ extension XcircuiteFlowRuntimeTests {
             descriptors: [SignoffToolDescriptors.nativeDRC()]
         )
 
+        let scope = try QualifiedToolFixtures.qualificationScope(toolID: "native-drc")
+        let policy = try #require(scope.assessmentPolicyArtifact)
+        var requirement = drcRequirement()
+        requirement.assessmentPolicyArtifact = policy
         let result = try await runtime.run(
             request: FlowOperationRequest(
                 workspaceID: try await workspaceID(projectRoot: root),
@@ -178,7 +247,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "Candidate DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: requirement
                     ),
                 ],
                 stageInputs: [

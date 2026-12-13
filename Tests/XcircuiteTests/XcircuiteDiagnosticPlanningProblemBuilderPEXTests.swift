@@ -145,7 +145,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
         #expect(problem.verificationGates.contains {
             $0.gateID == "simulation-metric-gate" && $0.required
         })
-        try await expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-3/planning/problem.json")
+        try expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-3/planning/problem.json")
     }
 
     @Test func translateRetainedPEXMetricsButRefuseExecutionWithoutRegisteredMutations() async throws {
@@ -410,33 +410,6 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
             startedAt: timestamp,
             completedAt: timestamp
         )
-    }
-
-    private func expectUnregisteredMutations(
-        _ problem: XcircuiteCircuitPlanningProblem,
-        problemPath: String
-    ) async throws {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
-            runID: problem.runID,
-            generatedAt: "2026-06-21T00:00:00Z"
-        )
-        let store = try XcircuiteWorkspaceStore(projectRoot: FileManager.default.temporaryDirectory)
-        let validation = XcircuitePlanningProblemValidator(
-            workspaceStore: store,
-            artifactStore: XcircuitePlanningArtifactStore(workspaceStore: store)
-        ).makeValidation(
-            problem: problem,
-            problemPath: problemPath,
-            actionDomainSnapshot: snapshot
-        )
-        #expect(validation.status == "invalid")
-        let expectedIDs = problem.candidateActions.map(\.actionID).sorted()
-        let codes = ["action-domain-maturity-mismatch", "candidate-action-not-registered-mutation"]
-        #expect(validation.diagnostics.count == codes.count * expectedIDs.count)
-        for code in codes {
-            let blocked = validation.diagnostics.filter { $0.code == code }.compactMap(\.actionID)
-            #expect(blocked.sorted() == expectedIDs)
-        }
     }
 
     private func registerJSONArtifact<T: Encodable>(

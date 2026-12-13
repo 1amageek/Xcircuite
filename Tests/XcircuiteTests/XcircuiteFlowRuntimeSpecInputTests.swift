@@ -711,6 +711,33 @@ extension XcircuiteFlowRuntimeTests {
         try spec.validate()
     }
 
+    @Test func runtimeSpecRejectsConflictingLVSLayoutInputs() throws {
+        let spec = XcircuiteFlowRuntimeSpec(
+            executors: [
+                .nativeLVS(
+                    XcircuiteFlowStageExecutorSpec.NativeLVS(
+                        stageID: "008-lvs",
+                        layoutNetlistPath: "layout/top.spice",
+                        layoutGDSInput: .path("layout/top.gds"),
+                        layoutFormat: .gds,
+                        schematicNetlistPath: "circuits/top.spice",
+                        topCell: "top"
+                    )
+                ),
+            ]
+        )
+
+        do {
+            try spec.validate()
+            Issue.record("Expected conflicting LVS layout input error")
+        } catch let error as XcircuiteFlowRuntimeSpecError {
+            #expect(error == .conflictingExecutorInputs(
+                stageID: "008-lvs",
+                fields: ["layoutNetlistPath", "layoutGDSInput"]
+            ))
+        }
+    }
+
     @Test func runtimeSpecRejectsLVSWithoutLayoutInput() async throws {
         let spec = XcircuiteFlowRuntimeSpec(
             executors: [
@@ -817,6 +844,36 @@ extension XcircuiteFlowRuntimeTests {
             #expect(fields == ["extractionProfilePath", "extractionProfileInput"])
         } catch {
             throw error
+        }
+    }
+
+    @Test func runtimeSpecRejectsConflictingPEXSourceNetlistInputs() throws {
+        let spec = XcircuiteFlowRuntimeSpec(
+            executors: [
+                .pex(
+                    XcircuiteFlowStageExecutorSpec.PEX(
+                        stageID: "009-pex",
+                        layoutPath: "layout/top.gds",
+                        layoutFormat: .gds,
+                        sourceNetlistPath: "circuits/top.spice",
+                        sourceNetlistInput: .path("circuits/top.cdl"),
+                        topCell: "top",
+                        corners: [PEXCorner(id: "tt")],
+                        technology: .inline(makePEXTechnology()),
+                        backendSelection: PEXBackendSelection(backendID: "magic")
+                    )
+                ),
+            ]
+        )
+
+        do {
+            try spec.validate()
+            Issue.record("Expected conflicting PEX source netlist input error")
+        } catch let error as XcircuiteFlowRuntimeSpecError {
+            #expect(error == .conflictingExecutorInputs(
+                stageID: "009-pex",
+                fields: ["sourceNetlistPath", "sourceNetlistInput"]
+            ))
         }
     }
 

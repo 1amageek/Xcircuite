@@ -567,6 +567,10 @@ extension XcircuiteFlowRuntimeTests {
         )
         let runtime = try await QualifiedToolFixtures.runtime(spec: spec, projectRoot: root)
 
+        let scope = try QualifiedToolFixtures.qualificationScope(toolID: "native-lvs")
+        let policy = try #require(scope.assessmentPolicyArtifact)
+        var requirement = lvsRequirement()
+        requirement.assessmentPolicyArtifact = policy
         let result = try await runtime.run(
             request: FlowOperationRequest(
                 workspaceID: try await workspaceID(projectRoot: root),
@@ -581,7 +585,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "008-lvs",
                         displayName: "LVS",
-                        requiredTool: lvsRequirement()
+                        requiredTool: requirement
                     ),
                 ]
             )
@@ -665,6 +669,10 @@ extension XcircuiteFlowRuntimeTests {
             )
             let runtime = try await QualifiedToolFixtures.runtime(spec: spec, projectRoot: root)
 
+            let scope = try QualifiedToolFixtures.qualificationScope(toolID: "native-lvs")
+            let policy = try #require(scope.assessmentPolicyArtifact)
+            var requirement = lvsRequirement(requiredLayoutFormat: artifactFormat)
+            requirement.assessmentPolicyArtifact = policy
             let result = try await runtime.run(
                 request: FlowOperationRequest(
                     workspaceID: try await workspaceID(projectRoot: root),
@@ -679,7 +687,7 @@ extension XcircuiteFlowRuntimeTests {
                         FlowStageDefinition(
                             stageID: "008-lvs",
                             displayName: "LVS",
-                            requiredTool: lvsRequirement(requiredLayoutFormat: artifactFormat)
+                            requiredTool: requirement
                         ),
                     ]
                 )

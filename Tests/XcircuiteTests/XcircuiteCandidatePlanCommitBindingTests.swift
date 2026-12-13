@@ -245,25 +245,10 @@ struct XcircuiteCandidatePlanCommitBindingTests {
             status: .succeeded,
             artifacts: [importedArtifact]
         )
-        _ = try await store.persistArtifact(
-            content: JSONEncoder().encode(stageResult),
-            logicalID: "\(stageID)-result",
-            relativePath: try ArtifactRelativePath(segments: [
-                ".xcircuite",
-                "runs",
-                sourceRunID,
-                "stages",
-                stageID,
-                "result.json",
-            ]),
-            descriptor: ArtifactDescriptor(
-                role: .output,
-                kind: .other,
-                format: .json
-            ),
+        try await persistTestStageResult(
+            stageResult,
             runID: sourceRunID,
-            producer: nil,
-            mode: .immutable
+            store: store
         )
         try await finalizeTestRun(
             runID: sourceRunID,

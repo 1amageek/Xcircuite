@@ -961,7 +961,8 @@ private struct AgentLoopLineageFixture {
             )
             let interfaceEvidence = try artifacts.store(
                 logicalID: "dependency-interface-evidence",
-                data: Data("verified-device-model-interface".utf8)
+                data: Data("verified-device-model-interface".utf8),
+                kind: .evidence
             )
             let interfaceDigest = try Self.digest(17)
             let entry = try DesignDependencyLockEntry(

@@ -992,7 +992,6 @@ struct Sky130AgentLoopAcceptanceFixture {
                     inputs.synthesisRequest,
                     inputs.rawRTL,
                     inputs.timingLibrary,
-                    inputs.pdk,
                 ]
             case "simulation.core-spice",
                  "layout.command",
