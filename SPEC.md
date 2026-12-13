@@ -56,3 +56,18 @@ The [bounded admission model](docs/formal/RepairSelection.tla) checks
 read failure, ordered admission, limits and absence of unchanged children.
 The actual numeric comparison, SQLite close, artifact identity and LVS outcome
 require runtime tests.
+
+## Agent planning diagnostics and admission
+
+Repair workflows consume [workspace artifact bindings](Sources/Xcircuite/DESIGN.md).
+For explicit missing metric reports, planning must throw explicitPathNotFound
+with the original project path. Tampered local inputs to parameter generation
+and plan synthesis must fail with the same path as the retained binding, plus
+the integrity status. Service availability remains qualified.
+
+PEX translation must retain the exact summary identity, input references,
+violations and repair objectives. Only a registered mutation can make an
+objective executable. Without one, validation must diagnose the unregistered
+actions and CLI generation must refuse publication. Selected operations that
+need exact execution or verification inputs must keep requiring those inputs.
+Existing lifecycle, authorization and dispatch transitions are unchanged.

@@ -4,6 +4,7 @@ import LVSEngine
 import PEXEngine
 import DesignFlowKernel
 import CircuiteFoundation
+import CircuiteFoundationFileSystem
 
 public struct XcircuitePlanningProblemGenerator: Sendable {
     private let workspaceStore: XcircuiteWorkspaceStore
@@ -278,7 +279,7 @@ public struct XcircuitePlanningProblemGenerator: Sendable {
             )
             try await validateArtifactIntegrity(binding)
             return binding
-        } catch XcircuiteWorkspaceStoreError.missingArtifact {
+        } catch ArtifactReferenceError.fileNotFound, XcircuiteWorkspaceStoreError.missingArtifact {
             throw XcircuitePlanningProblemGenerationError.explicitPathNotFound(path: path)
         }
     }

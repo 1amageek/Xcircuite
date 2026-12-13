@@ -6,7 +6,7 @@ import Testing
 
 @Suite("Selected semantic flow action projection")
 struct XcircuiteSelectedSuggestedActionResolverTests {
-    @Test func projectsEverySemanticOperationAtTheProjectBoundary() async throws {
+    @Test func projectsOperationsRequiringOnlySemanticSelection() async throws {
         let root = try makeTemporaryRoot("selected-semantic-action-projection")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -20,7 +20,6 @@ struct XcircuiteSelectedSuggestedActionResolverTests {
             (.validatePlanningProblem, "validate-planning-problem"),
             (.auditProblemTranslation, "audit-problem-translation"),
             (.generateCandidatePlan(rejectedPlansArtifactID: nil), "generate-candidate-plan"),
-            (.executeCandidatePlan, "execute-candidate-plan"),
             (.generateParameterCandidates, "generate-parameter-candidates"),
             (.synthesizeParameterCandidatePlan, "synthesize-parameter-candidate-plan"),
             (.buildStageArtifactLadder, "build-stage-artifact-ladder"),

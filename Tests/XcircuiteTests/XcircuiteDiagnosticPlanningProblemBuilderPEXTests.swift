@@ -145,10 +145,10 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
         #expect(problem.verificationGates.contains {
             $0.gateID == "simulation-metric-gate" && $0.required
         })
-        try await expectValidPlanningProblem(problem, problemPath: ".xcircuite/runs/run-3/planning/problem.json")
+        try await expectUnregisteredMutations(problem, problemPath: ".xcircuite/runs/run-3/planning/problem.json")
     }
 
-    @Test func generatePlanningProblemCLIReadsPEXSummaryFromRunManifest() async throws {
+    @Test func translateRetainedPEXMetricsButRefuseExecutionWithoutRegisteredMutations() async throws {
         let root = try makeTemporaryRoot("pex-planning-cli")
         defer { removeTemporaryRoot(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -193,41 +193,32 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(try makePostLayoutMetricReport()).write(to: metricReportURL, options: .atomic)
 
-        let json = try await XcircuiteFlowCLICommand.run(
-            arguments: [
-                "generate-planning-problem",
-                "--project-root",
-                root.path(percentEncoded: false),
-                "--run-id",
-                "run-3",
-                "--source",
-                "pex-summary",
-                "--layout-artifact-id",
-                "layout-gds",
-                "--source-netlist-path",
-                "circuits/top.postpex.spice",
-                "--technology-artifact-id",
-                "pex-technology",
-                "--metric-report-path",
-                "reports/post-layout-metrics.json",
-            ]
+        let manifest = try await store.loadRunManifest(runID: "run-3")
+        let summary = try #require(manifest.artifacts.first { $0.logicalID == "pex-summary" })
+        let layout = try #require(manifest.artifacts.first { $0.logicalID == "layout-gds" })
+        let technology = try #require(manifest.artifacts.first { $0.logicalID == "pex-technology" })
+        let summaryData = try await store.verifiedData(for: summary)
+        let metrics = try Data(contentsOf: metricReportURL)
+        let request = XcircuitePlanningProblemGenerationRequest(
+            runID: "run-3", source: .pexSummary, sourceNetlistPath: "circuits/top.postpex.spice",
+            metricReportPath: "reports/post-layout-metrics.json"
         )
-        let data = try #require(json.data(using: .utf8))
-        let result = try JSONDecoder().decode(XcircuitePlanningProblemGenerationResult.self, from: data)
-
-        #expect(result.status == "generated")
-        #expect(result.source == .pexSummary)
-        #expect(result.problemID == "run-3-pex-recovery-problem")
-        #expect(result.summaryPath == summaryPath)
-        #expect(result.layoutPath == layoutPath)
-        #expect(result.sourceNetlistPath == "circuits/top.postpex.spice")
-        #expect(result.technologyPath == technologyPath)
-        #expect(result.metricReportPath == "reports/post-layout-metrics.json")
-
-        let problem = try await store.readJSON(
-            XcircuiteCircuitPlanningProblem.self,
-            from: result.problemArtifact
+        let draft = try await XcircuitePEXPlanningTranslator().translate(
+            XcircuitePlanningTranslationContext(
+                request: request, summaryPath: summary.path, summaryData: summaryData,
+                layoutPath: layout.path, technologyPath: technology.path, repairHintPath: nil,
+                repairHintData: nil, metricReportData: metrics, actionDomainPath: nil,
+                summaryArtifact: summary
+            )
         )
+        let problem = draft.problem
+        #expect(problem.problemID == "run-3-pex-recovery-problem")
+        #expect(problem.sourceRefs.first?.artifactID == summary.reference.id.description)
+        #expect(problem.candidateActions.isEmpty)
+        #expect(problem.initialStateRefs.contains { $0.path == request.sourceNetlistPath })
+        #expect(problem.sourceRefs.contains {
+            $0.refID == "post-layout-metric-report" && $0.path == request.metricReportPath
+        })
         #expect(problem.sourceRefs.first?.path == summaryPath)
         #expect(problem.initialStateRefs.contains {
             $0.refID == "layout-ref" && $0.path == layoutPath
@@ -246,10 +237,32 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
             $0.target == "reduce-post-layout-waveform-delta"
                 && $0.evidence["variableName"] == .text("vout")
         })
-        #expect(problem.candidateActions.contains {
-            $0.operationID == "pex.metric-recovery-objective"
-                && $0.maturity == "implemented"
-        })
+
+        await #expect(throws: XcircuitePlanningProblemGenerationError.noExecutableCandidateActions(
+            source: "pex-summary"
+        )) {
+            _ = try await XcircuiteFlowCLICommand.run(
+                arguments: [
+                    "generate-planning-problem",
+                    "--project-root",
+                    root.path(percentEncoded: false),
+                    "--run-id",
+                    "run-3",
+                    "--source",
+                    "pex-summary",
+                    "--layout-artifact-id",
+                    "layout-gds",
+                    "--source-netlist-path",
+                    "circuits/top.postpex.spice",
+                    "--technology-artifact-id",
+                    "pex-technology",
+                    "--metric-report-path",
+                    "reports/post-layout-metrics.json",
+                ]
+            )
+        }
+        let after = try await store.loadRunManifest(runID: "run-3")
+        #expect(after.artifacts == manifest.artifacts)
     }
 
     @Test func generatePlanningProblemRejectsMissingExplicitMetricReport() async throws {
@@ -399,7 +412,7 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
         )
     }
 
-    private func expectValidPlanningProblem(
+    private func expectUnregisteredMutations(
         _ problem: XcircuiteCircuitPlanningProblem,
         problemPath: String
     ) async throws {
@@ -416,8 +429,14 @@ struct XcircuiteDiagnosticPlanningProblemBuilderPEXTests {
             problemPath: problemPath,
             actionDomainSnapshot: snapshot
         )
-        #expect(validation.status == "valid")
-        #expect(validation.diagnostics == [])
+        #expect(validation.status == "invalid")
+        let expectedIDs = problem.candidateActions.map(\.actionID).sorted()
+        let codes = ["action-domain-maturity-mismatch", "candidate-action-not-registered-mutation"]
+        #expect(validation.diagnostics.count == codes.count * expectedIDs.count)
+        for code in codes {
+            let blocked = validation.diagnostics.filter { $0.code == code }.compactMap(\.actionID)
+            #expect(blocked.sorted() == expectedIDs)
+        }
     }
 
     private func registerJSONArtifact<T: Encodable>(

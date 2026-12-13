@@ -909,20 +909,20 @@ public struct XcircuiteParameterCandidatePlanSynthesizer: Sendable {
     ) async throws {
         if let expectedArtifactID, binding.logicalID != expectedArtifactID {
             throw XcircuiteParameterCandidatePlanSynthesisError.invalidArtifactReference(
-                path: binding.availabilityDescription,
+                path: binding.path,
                 reason: "artifactID does not match requested \(expectedArtifactID)."
             )
         }
         guard binding.kind == .other, binding.format == expectedFormat else {
             throw XcircuiteParameterCandidatePlanSynthesisError.invalidArtifactReference(
-                path: binding.availabilityDescription,
+                path: binding.path,
                 reason: "expected \(expectedFormat.rawValue) artifact, got \(binding.kind.rawValue)/\(binding.format.rawValue)."
             )
         }
         let integrity = await workspaceStore.verifyArtifact(binding)
         guard integrity.isVerified else {
             throw XcircuiteParameterCandidatePlanSynthesisError.artifactIntegrityFailed(
-                path: binding.availabilityDescription,
+                path: binding.path,
                 status: integrity.flowVerificationStatus,
                 message: integrity.diagnosticMessage
             )

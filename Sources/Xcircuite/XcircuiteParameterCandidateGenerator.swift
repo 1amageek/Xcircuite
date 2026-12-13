@@ -1000,20 +1000,20 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
     ) async throws {
         if let expectedArtifactID, binding.logicalID != expectedArtifactID {
             throw XcircuiteParameterCandidateGenerationError.invalidArtifactReference(
-                path: binding.availabilityDescription,
+                path: binding.path,
                 reason: "artifactID does not match requested \(expectedArtifactID)."
             )
         }
         guard binding.kind == .other, binding.format == expectedFormat else {
             throw XcircuiteParameterCandidateGenerationError.invalidArtifactReference(
-                path: binding.availabilityDescription,
+                path: binding.path,
                 reason: "expected \(expectedFormat.rawValue) artifact, got \(binding.kind.rawValue)/\(binding.format.rawValue)."
             )
         }
         let integrity = await workspaceStore.verifyArtifact(binding)
         guard integrity.isVerified else {
             throw XcircuiteParameterCandidateGenerationError.artifactIntegrityFailed(
-                path: binding.availabilityDescription,
+                path: binding.path,
                 status: integrity.flowVerificationStatus,
                 message: integrity.diagnosticMessage
             )

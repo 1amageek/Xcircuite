@@ -557,3 +557,15 @@ in the base parameter count and the largest assignment vector. Release the
 index after selection. Execution still independently opens the exact revision,
 checks the source bytes and applies domain validation. Child identity, operation
 ownership, verification, termination and promotion rules remain unchanged.
+
+### Planning input diagnostics
+
+[Planning admission](../../SPEC.md#agent-planning-diagnostics-and-admission)
+uses FlowArtifactBinding.path for caller-visible paths. A local path is
+project-relative. Service references retain their qualified description.
+Map the local referencer's fileNotFound only at explicit input resolution.
+Other errors retain their cause. The translator binds the diagnostic report,
+the registry supplies executable actions, and the validator checks the
+projection. A diagnostic operation's declared maturity supplies no permission
+to run it. Verify these boundaries through the PEX translator, CLI, validator,
+parameter generator, plan synthesizer and selected action resolver.
