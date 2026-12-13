@@ -36,14 +36,11 @@ public struct XcircuiteDatabaseNumericRepairCandidateExecutor: Sendable {
     ) async throws(XcircuiteDatabaseNumericRepairCandidateError)
         -> XcircuiteDatabaseNumericRepairCandidateResult {
         try validate(request, database: database)
-        let baseState = try await readBaseState(
+        let baseState = try await Self.readBaseState(
             scope: request.editScope,
+            source: request.sourceNetlistArtifact,
             database: database
         )
-        guard baseState.sourceArtifact
-                == request.sourceNetlistArtifact.reference else {
-            throw .sourceArtifactMismatch
-        }
         let sourceData: Data
         do {
             sourceData = try await workspaceStore.verifiedData(
@@ -312,8 +309,9 @@ public struct XcircuiteDatabaseNumericRepairCandidateExecutor: Sendable {
         }
     }
 
-    private func readBaseState(
+    static func readBaseState(
         scope: XcircuiteDesignEditScope,
+        source: FlowArtifactBinding,
         database: any DesignDatabaseHandle
     ) async throws(XcircuiteDatabaseNumericRepairCandidateError)
         -> CircuitDatabaseState {
@@ -361,6 +359,9 @@ public struct XcircuiteDatabaseNumericRepairCandidateExecutor: Sendable {
         }
         guard let state else {
             throw .baseCircuitUnavailable
+        }
+        guard state.sourceArtifact == source.reference else {
+            throw .sourceArtifactMismatch
         }
         return state
     }

@@ -108,13 +108,31 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
         )
     }
 
+    func makeRepairCandidates(
+        problem: XcircuiteCircuitPlanningProblem,
+        strategy: String,
+        maxCandidates: Int,
+        excludingUnchanged: ([XcircuiteParameterAssignment]) -> Bool
+    ) -> ParameterCandidateGeneration {
+        makeParameterCandidates(
+            problem: problem,
+            strategy: strategy,
+            maxCandidates: maxCandidates,
+            problemPath: nil,
+            feedbackContext: nil,
+            calibrationContext: nil,
+            excludingUnchanged: excludingUnchanged
+        )
+    }
+
     private func makeParameterCandidates(
         problem: XcircuiteCircuitPlanningProblem,
         strategy: String,
         maxCandidates: Int,
         problemPath: String?,
         feedbackContext: FeedbackLearningContext?,
-        calibrationContext: CalibrationContext?
+        calibrationContext: CalibrationContext?,
+        excludingUnchanged: ([XcircuiteParameterAssignment]) -> Bool = { _ in false }
     ) -> ParameterCandidateGeneration {
         var diagnostics: [XcircuiteParameterCandidateDiagnostic] = []
         var candidates: [CandidateDraft] = []
@@ -138,6 +156,8 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
             actionTraces.append(generatedDrafts.actionTrace)
         }
 
+        let draftCount = candidates.count
+        candidates.removeAll { excludingUnchanged($0.assignments) }
         let limitedDrafts = Array(candidates
             .sorted { lhs, rhs in
                 if lhs.priority != rhs.priority {
@@ -168,7 +188,13 @@ public struct XcircuiteParameterCandidateGenerator: Sendable {
                 )
             }
 
-        if limited.isEmpty {
+        if draftCount > 0 && candidates.isEmpty {
+            diagnostics.append(XcircuiteParameterCandidateDiagnostic(
+                severity: "warning",
+                code: "unchanged-parameter-assignments",
+                message: "All bounded assignments equal the source revision."
+            ))
+        } else if limited.isEmpty {
             diagnostics.append(XcircuiteParameterCandidateDiagnostic(
                 severity: "warning",
                 code: "no-bounded-parameter-actions",

@@ -7,6 +7,7 @@ public enum XcircuiteDatabaseNumericRepairLoopError:
     case zeroVerificationArtifactBudget
     case databaseHandleMismatch
     case runtimeSpecInvalid(String)
+    case candidateSelectionFailed(XcircuiteDatabaseNumericRepairCandidateError)
     case candidateGenerationProducedNoCandidates
     case identityDerivationFailed(iterationIndex: Int, reason: String)
     case childRunAlreadyExists(String)

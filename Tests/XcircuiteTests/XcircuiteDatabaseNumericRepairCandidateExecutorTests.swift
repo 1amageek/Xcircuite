@@ -11,6 +11,7 @@ import DesignFlowKernel
 import Foundation
 import Testing
 import XcircuiteDatabaseProviders
+import XcircuiteFlowCLISupport
 @testable import Xcircuite
 
 @Suite("Database-bound numeric repair candidate executor")
@@ -214,7 +215,7 @@ struct XcircuiteDatabaseNumericRepairCandidateExecutorTests {
             operationID: parentOperationID,
             database: database
         )
-        let problem = makeUnboundSearchPlanningProblem(runID: parentRunID)
+        let problem = makeSearchPlanningProblem(runID: parentRunID)
         let artifactStore = XcircuitePlanningArtifactStore(
             workspaceStore: store
         )
@@ -379,6 +380,219 @@ struct XcircuiteDatabaseNumericRepairCandidateExecutorTests {
             try await database.handle.resolve(.named(.main)) == baseRevision
         )
 
+        await close(database)
+    }
+
+    @Test("standalone repair selects an exact SQLite change and preserves main",
+          .timeLimit(.minutes(1)), arguments: [1_000.0, 1_250.0])
+    func standaloneRepairPreservesMain(nominal: Double) async throws {
+        let matchesLayout = nominal == 1_250
+        let root = try makeTemporaryRoot()
+        defer { removeTemporaryRoot(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let runID = "standalone-numeric-repair"
+        try await prepareTestRun(runID: runID, store: store)
+        let source = try await persistSourceNetlist(runID: runID, store: store)
+        let layout = try await persistLayoutNetlist(
+            runID: runID, store: store,
+            content: matchesLayout ? Self.acceptedLayoutNetlist : Self.mismatchedLayoutNetlist
+        )
+        let database = try await makeDatabase(root: root)
+        let base: DesignRevisionReference
+        do {
+            base = try await seedCircuit(sourceArtifact: source.reference, database: database)
+        } catch {
+            await close(database)
+            throw error
+        }
+        await close(database)
+
+        let profile = try XcircuiteDatabaseProviderProfileID(rawValue: "repair-sqlite")
+        let mountID = try XcircuiteDatabaseMountID(rawValue: "numeric-repair-design")
+        let grants = DesignDatabaseAuthorizationGrantSet([.read, .proposeCandidate, .inspectOwnOperationOutcome])
+        let mount = try XcircuiteDesignDatabaseMount(
+            mountID: mountID, alias: XcircuiteDatabaseMountAlias(rawValue: "repair-design"),
+            providerProfileID: profile,
+            availabilityReference: XcircuiteDesignDatabaseAvailabilityReference(
+                namespace: "tests", segments: ["numeric-repair-candidate"]
+            ),
+            expectedDatabaseID: base.databaseID, requestedAuthorization: grants,
+            requiredFeatureCapabilities: [], necessity: .required, cachePolicy: .providerOnly
+        )
+        try await store.upsertDatabaseMount(mount)
+        let host = try XcircuiteFlowCLIStandaloneDatabaseHostConfiguration(
+            authorizationSubjectScopeID: DesignAuthorizationSubjectScopeID(high: 901, low: 1),
+            availableAuthorization: grants,
+            artifactRootID: ArtifactRootID(rawValue: "numeric-repair-root"),
+            providerProfiles: [.init(
+                profileID: profile, rootDirectoryPath: root.appending(path: "databases").path(percentEncoded: false)
+            )]
+        )
+        let edit = try XcircuiteFlowCLIDatabaseEditContextRequest(
+            targetMountID: mountID, baseRevision: base,
+            operationID: DesignDatabaseOperationID(rawValue: "standalone-repair"),
+            editBudget: XcircuiteDesignEditBudget(
+                maximumPayloadByteCount: 1_048_576, maximumPrimitiveMutationCount: 8,
+                maximumValidationWorkUnitCount: 4_096
+            ),
+            resolutionBudget: XcircuiteDependencyResolutionBudget(),
+            resolvedAt: ExecutionTimestamp(secondsSinceUnixEpoch: 1_700_000_000)
+        )
+        let target = XcircuiteCircuitParameterTarget(instanceName: "R1", parameterName: "r")
+        let problem = makeSearchPlanningProblem(runID: runID, target: target, nominal: nominal)
+        let artifacts = XcircuitePlanningArtifactStore(workspaceStore: store)
+        try await artifacts.persistPlanningProblem(problem, runID: runID, projectRoot: root)
+        func write(_ value: some Encodable, _ name: String) throws -> String {
+            let file = root.appending(path: name)
+            let data = try JSONEncoder().encode(value)
+            try data.write(to: file, options: .atomic)
+            return file.path(percentEncoded: false)
+        }
+        let hostPath = try write(host, "host.json")
+        let editPath = try write(edit, "edit.json")
+        let runtimePath = try write(makeRuntimeSpec(layoutNetlistArtifact: layout), "runtime.json")
+        let common = ["--project-root", root.path(percentEncoded: false), "--database-host-config", hostPath]
+        let text = try await XcircuiteFlowCLICommand.run(arguments: ["run-numeric-repair-loop"] + common + [
+            "--run-id", runID, "--source-netlist-artifact-id", source.logicalID,
+            "--edit-context-request", editPath, "--runtime-config", runtimePath,
+            "--max-candidates", "1", "--max-iterations", "1"
+        ])
+        let output = try JSONDecoder().decode(
+            XcircuiteFlowCLIDatabaseNumericRepairLoopOutput.self, from: Data(text.utf8)
+        )
+        #expect(output.record.baseRevision == base)
+        let setData = try await store.verifiedData(for: output.record.candidateSetArtifact)
+        let selected = try JSONDecoder().decode([XcircuiteParameterCandidate].self, from: setData)
+        #expect(selected.count == 1)
+        let candidate = try #require(selected.first)
+        let change = try #require(candidate.assignments.first)
+        #expect(candidate.rank == 1)
+        #expect(change.target == target)
+        #expect(change.value != 1_000)
+        #expect(output.record.iterations.count == 1)
+        let iteration = try #require(output.record.iterations.first)
+        guard case .committed(let receipt) = iteration.commitResult else {
+            Issue.record("Missing candidate commit")
+            return
+        }
+        #expect(receipt.baseRevision == base)
+        #expect(receipt.candidateRevision != base)
+        #expect(iteration.sourceCandidateID == candidate.candidateID)
+        let patched = try await store.verifiedData(for: iteration.patchedNetlistArtifact)
+        let parsed = try await SPICEIO.parse(String(decoding: patched, as: UTF8.self), fileName: "candidate.spice").get()
+        let resistor = try #require(parsed.components.first { $0.name == "r1" })
+        #expect(resistor.parameters["r"] == .numeric(change.value))
+        _ = try await store.verifiedData(for: output.recordArtifact)
+        let child = try await store.loadRunLedger(runID: iteration.childRunID)
+        #expect(child.runManifest.parentRunID == runID)
+        #expect(child.stages.map(\.stageID) == ["simulation.core-spice", "signoff.lvs"])
+        if matchesLayout {
+            #expect(change.value == nominal)
+            #expect(output.record.status == .accepted)
+            #expect(iteration.status == .accepted)
+            let evidence = try #require(iteration.verificationEvidenceArtifact)
+            _ = try await store.verifiedData(for: evidence)
+            #expect(iteration.verificationRejectionArtifact == nil)
+        } else {
+            #expect(output.record.status == .exhausted)
+            #expect(iteration.status == .verificationRejected)
+            #expect(iteration.verificationEvidenceArtifact == nil)
+            let rejection = try #require(iteration.verificationRejectionArtifact)
+            _ = try await store.verifiedData(for: rejection)
+            #expect(child.stages.last?.diagnostics.contains { $0.code.hasPrefix("LVS_") } == true)
+        }
+        let request = XcircuiteFlowCLIDatabaseOpenRequest(targetMountID: mountID)
+        let openPath = try write(request, "open.json")
+        let opened = try await XcircuiteFlowCLICommand.run(
+            arguments: ["open-database-mount"] + common + ["--request", openPath]
+        )
+        let current = try JSONDecoder().decode(XcircuiteFlowCLIDatabaseOpenOutput.self, from: Data(opened.utf8))
+        #expect(current.exactMainRevision == base)
+    }
+
+
+    @Test("only exact whole vectors can bypass patch validation")
+    func exactParameterBaselineMatchesOnlyIdenticalVectors() async throws {
+        let root = try makeTemporaryRoot()
+        defer { removeTemporaryRoot(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let runID = "numeric-comparison"
+        try await prepareTestRun(runID: runID, store: store)
+        let source = try await persistSourceNetlist(runID: runID, store: store)
+        var netlist = Netlist()
+        try netlist.addInstance(
+            name: "R1", typeName: "resistor", nodes: ["in", "0"],
+            parameters: ["r": .real(1_000), "m": .integer(2), "large": .integer(9_007_199_254_740_993)]
+        )
+        let state = try CircuitDatabaseState(
+            circuitID: runID, sourceArtifact: source.reference, circuit: netlist.build()
+        )
+        let baseline = ExactParameterBaseline(state)
+        func assignment(_ name: String, _ value: Double) -> XcircuiteParameterAssignment {
+            XcircuiteParameterAssignment(
+                name: name, value: value,
+                target: XcircuiteCircuitParameterTarget(instanceName: "R1", parameterName: name)
+            )
+        }
+        let r = assignment("r", 1_000)
+        #expect(baseline.matches([r, assignment("m", 2)]))
+        #expect(!baseline.matches([r, assignment("m", 2.5)]))
+        #expect(!baseline.matches([r, assignment("m", 3)]))
+        #expect(!baseline.matches([assignment("large", 9_007_199_254_740_992)]))
+        #expect(!baseline.matches([r, r]))
+        #expect(!baseline.matches([r, assignment("absent", 0)]))
+        #expect(!baseline.matches([]))
+    }
+
+    @Test("selection refuses unchanged or unrelated input before creating children", .timeLimit(.minutes(1)))
+    func refusesUnchangedAndUnrelatedInputs() async throws {
+        let root = try makeTemporaryRoot()
+        defer { removeTemporaryRoot(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let runID = "numeric-selection"
+        try await prepareTestRun(runID: runID, store: store)
+        let source = try await persistSourceNetlist(runID: runID, store: store)
+        let unrelated = try await persistLayoutNetlist(
+            runID: runID, store: store, content: Self.mismatchedLayoutNetlist
+        )
+        let before = try await store.loadManifest()
+        let database = try await makeDatabase(root: root)
+        do {
+            let base = try await seedCircuit(sourceArtifact: source.reference, database: database)
+            let operation = try DesignDatabaseOperationID(rawValue: "selection")
+            let scope = try await makeEditScope(baseRevision: base, operationID: operation, database: database)
+            let target = XcircuiteCircuitParameterTarget(instanceName: "R1", parameterName: "r")
+            let fixed = makeSearchPlanningProblem(runID: runID, target: target, bounds: 1_000...1_000)
+            let runner = XcircuiteDatabaseNumericRepairLoopRunner(
+                workspaceStore: store, artifactStore: XcircuitePlanningArtifactStore(workspaceStore: store)
+            )
+            let workspaceID = try FlowWorkspaceID(rawValue: "numeric-repair-workspace")
+            for input in [source, unrelated] {
+                let request = XcircuiteDatabaseNumericRepairLoopRequest(
+                    planningProblem: fixed, sourceNetlistArtifact: input, editScope: scope,
+                    runtimeSpec: makeRuntimeSpec(), workspaceID: workspaceID,
+                    actor: FlowRunActor(kind: .system, identifier: "test")
+                )
+                do {
+                    _ = try await runner.run(request, using: database.handle)
+                    Issue.record("Unexpected numeric repair")
+                } catch XcircuiteDatabaseNumericRepairLoopError.candidateGenerationProducedNoCandidates {
+                    #expect(input == source)
+                } catch XcircuiteDatabaseNumericRepairLoopError.candidateSelectionFailed(let failure) {
+                    #expect(input == unrelated)
+                    #expect(failure == .sourceArtifactMismatch)
+                }
+                let after = try await store.loadManifest()
+                #expect(after.runs == before.runs)
+                #expect(try await database.handle.resolve(.named(.main)) == base)
+            }
+        } catch {
+            await close(database)
+            throw error
+        }
         await close(database)
     }
 
@@ -756,8 +970,11 @@ struct XcircuiteDatabaseNumericRepairCandidateExecutorTests {
         )
     }
 
-    private func makeUnboundSearchPlanningProblem(
-        runID: String
+    private func makeSearchPlanningProblem(
+        runID: String,
+        target: XcircuiteCircuitParameterTarget? = nil,
+        nominal: Double = 1_000,
+        bounds: ClosedRange<Double> = 500...1_500
     ) -> XcircuiteCircuitPlanningProblem {
         var problem = makePlanningProblem(runID: runID)
         problem.candidateActions = [
@@ -766,7 +983,7 @@ struct XcircuiteDatabaseNumericRepairCandidateExecutorTests {
                 domainID: "simulation-analysis",
                 operationID: "metric-driven-parameter-search",
                 maturity: "implemented",
-                reason: "Generate a bounded candidate with missing exact ownership.",
+                reason: "Generate a bounded candidate for exact verification.",
                 sourceObjectiveIDs: ["metric-vfinal"],
                 requiredInputRefs: ["source-netlist-ref"],
                 verificationGates: ["simulation-metric-gate"],
@@ -774,11 +991,12 @@ struct XcircuiteDatabaseNumericRepairCandidateExecutorTests {
                     "parameterBounds": .parameterBounds([
                         XcircuiteParameterBound(
                             name: "resistance",
-                            lowerBound: 500,
-                            upperBound: 1_500,
-                            nominalValue: 1_000,
+                            lowerBound: bounds.lowerBound,
+                            upperBound: bounds.upperBound,
+                            nominalValue: nominal,
                             step: 250,
-                            unit: "ohm"
+                            unit: "ohm",
+                            target: target
                         ),
                     ]),
                 ]

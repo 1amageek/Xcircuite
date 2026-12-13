@@ -30,11 +30,7 @@ public struct XcircuiteDatabaseNumericRepairLoopRunner:
     ) async throws(XcircuiteDatabaseNumericRepairLoopError)
         -> XcircuiteDatabaseNumericRepairLoopResult {
         try validate(request, database: database)
-        let generated = candidateGenerator.makeParameterCandidates(
-            problem: request.planningProblem,
-            strategy: request.candidateStrategy,
-            maxCandidates: request.maximumCandidateCount
-        )
+        let generated = try await selectCandidates(request, using: database)
         guard !generated.candidates.isEmpty else {
             throw .candidateGenerationProducedNoCandidates
         }
@@ -292,6 +288,30 @@ public struct XcircuiteDatabaseNumericRepairLoopRunner:
             iterations: iterations,
             record: record,
             recordArtifact: recordArtifact
+        )
+    }
+
+    private func selectCandidates(
+        _ request: XcircuiteDatabaseNumericRepairLoopRequest,
+        using database: any DesignDatabaseHandle
+    ) async throws(XcircuiteDatabaseNumericRepairLoopError)
+        -> XcircuiteParameterCandidateGenerator.ParameterCandidateGeneration {
+        let baseline: ExactParameterBaseline
+        do {
+            let state = try await XcircuiteDatabaseNumericRepairCandidateExecutor.readBaseState(
+                scope: request.editScope,
+                source: request.sourceNetlistArtifact,
+                database: database
+            )
+            baseline = ExactParameterBaseline(state)
+        } catch {
+            throw .candidateSelectionFailed(error)
+        }
+        return candidateGenerator.makeRepairCandidates(
+            problem: request.planningProblem,
+            strategy: request.candidateStrategy,
+            maxCandidates: request.maximumCandidateCount,
+            excludingUnchanged: baseline.matches
         )
     }
 

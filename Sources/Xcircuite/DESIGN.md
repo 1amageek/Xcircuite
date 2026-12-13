@@ -538,3 +538,22 @@ failure, repair and rejection/approval lineage. A newly isolated built CLI run
 executes the same canonical ledger through failure, repair, rejection, approval
 and same-run resume. Package fixtures prove decision behavior only; they do not
 grant process qualification or authorize publication.
+
+### Numeric repair selection
+
+[Exact change selection](../../SPEC.md#exact-change-selection) applies only
+to the database runner. Read the exact base through the executor's existing
+bounded snapshot reader, close it and match its source reference. A selection
+read or close failure ends the request before candidate publication. During
+ranking, use an invocation-local immutable index of exact numeric targets.
+An ambiguous target cannot prove equality. Compare integers by exact conversion
+and real numbers by equality. Do not infer the stored value from a bound.
+Filter the ranked drafts before taking the candidate prefix and assigning
+ranks. Apply the iteration prefix to the persisted selection. Empty selection
+uses the existing no-candidates error.
+
+The extra read has the same page limit as execution. Scratch space is linear
+in the base parameter count and the largest assignment vector. Release the
+index after selection. Execution still independently opens the exact revision,
+checks the source bytes and applies domain validation. Child identity, operation
+ownership, verification, termination and promotion rules remain unchanged.

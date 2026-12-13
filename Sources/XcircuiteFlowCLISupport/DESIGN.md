@@ -25,6 +25,13 @@ path delegates to [PhysicalStageImport](../Xcircuite/PhysicalStageImport/DESIGN.
 
 ## Contracts and Invariants
 
+The [numeric repair command](../../SPEC.md) uses the same standalone host
+configuration and project capability as execute-candidate-plan. Common option
+parsing removes the host configuration before command dispatch. The command
+retains responsibility for exact ledger selection and edit context resolution.
+Only the existing database runner may create a candidate. An iteration's
+verification rejection cannot authorize reference promotion.
+
 Physical execute-candidate-plan requires an explicit retention-intent input naming
 its target mount, operation ID, claim ID, reason and evidence digest. Bind that
 digest to the retained candidate plan artifact. Construct the exact public
