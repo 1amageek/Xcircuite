@@ -271,6 +271,49 @@ struct SimulationFlowStageExecutorTests {
         #expect(summary.summary.expectationCount == 0)
     }
 
+    @Test(arguments: [
+        (SPICENativePreparationError.capacityExceeded as any Error, "SPICE_NATIVE_CAPACITY_EXCEEDED"),
+        (TransientExecutionError.limitExceeded(resource: "workUnits", limit: 10, requested: 12),
+         "SPICE_EXECUTION_LIMIT_EXCEEDED"),
+        (SPICENativeExecutionError.numerical(
+            TransientExecutionError.limitExceeded(resource: "workUnits", limit: 10, requested: 12)),
+         "SPICE_EXECUTION_LIMIT_EXCEEDED"),
+    ])
+    func resourceFailureDoesNotMatchGenericRetry(error: any Error, code: String) async throws {
+        let root = try makeTemporaryRoot("sim-resource")
+        defer { removeTemporaryRoot(root) }
+        let netlistURL = try writeText(rcNetlist, name: "rc.cir", root: root)
+        let workspace = try await workspaceID(projectRoot: root)
+        let orchestrator = try makeOrchestrator(root: root)
+        let result = try await orchestrator.run(
+            request: FlowOperationRequest(
+                workspaceID: workspace, runID: "run-limit", intent: "Inspect resource refusal",
+                stages: [FlowStageDefinition(
+                    stageID: "010-sim", displayName: "Simulation",
+                    retryPolicy: FlowStageRetryPolicy(maxAttempts: 2, retryableDiagnosticCodes: ["SIMULATION_EXECUTION_ERROR"])
+                )]
+            ),
+            toolRegistry: ToolRegistry(), healthResults: [:],
+            executors: [SimulationFlowStageExecutor(
+                stageID: "010-sim", netlistURL: netlistURL, engine: RefusingSimulationEngine(error: error)
+            )]
+        )
+        let stage = try #require(result.stages.first)
+        #expect(result.status == .failed)
+        #expect(stage.status == .failed)
+        #expect(stage.diagnostics.contains { $0.code == code && $0.message == String(describing: error) })
+        let gate = try #require(stage.gates.first { $0.gateID == "simulation" })
+        #expect(gate.status == .failed)
+        #expect(gate.diagnostics.map(\.code) == [code])
+        let url = root.appending(path: ".xcircuite/runs/run-limit/stages/010-sim/attempts.json")
+        let data = try Data(contentsOf: url)
+        let attempts = try JSONDecoder().decode([FlowStageAttemptRecord].self, from: data)
+        #expect(attempts.count == 1)
+        let first = try #require(attempts.first)
+        #expect(first.diagnosticCodes.contains(code))
+        #expect(first.retryDecision.reason == .notRetryable)
+    }
+
     @Test func simulationExecutorRetriesTransientFailureAndPersistsAttempts() async throws {
         let root = try makeTemporaryRoot("sim-retry")
         defer { removeTemporaryRoot(root) }
@@ -1205,6 +1248,14 @@ struct SimulationFlowStageExecutorTests {
                 fileName: request.fileName,
                 inputs: []
             ))
+        }
+    }
+
+    private struct RefusingSimulationEngine: SimulationExecuting {
+        let error: any Error
+
+        func execute(_ request: SimulationExecutionRequest) async throws -> SimulationStageOutcome {
+            throw error
         }
     }
 

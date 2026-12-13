@@ -208,6 +208,12 @@ engine-backed retry from `DRC_EXECUTION_ERROR`, `LVS_EXECUTION_ERROR`,
 `PEXFlowStageExecutorTests/pexExecutorRetriesTransientFailureAndPersistsAttempts`,
 and `SimulationFlowStageExecutorTests/simulationExecutorRetriesTransientFailureAndPersistsAttempts`.
 
+Simulation preparation capacity refusals carry `SPICE_NATIVE_CAPACITY_EXCEEDED`.
+Transient resource limits carry `SPICE_EXECUTION_LIMIT_EXCEEDED`, including
+limits reported inside native numerical execution. A policy selecting only
+`SIMULATION_EXECUTION_ERROR` will not retry either refusal. Inspect the
+reported resource and the retained input before requesting another run.
+
 `ToolTrustRequirement` fields:
 
 | Field | Type | Required | Meaning |

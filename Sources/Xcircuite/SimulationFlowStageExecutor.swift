@@ -427,6 +427,21 @@ public struct SimulationFlowStageExecutor: FlowStageExecutor {
         if error is SimulationArtifactLineageError {
             return "SIMULATION_ARTIFACT_LINEAGE_INVALID"
         }
+        let classifier = ProfileExecutionFailureClassifier()
+        if let preparation = error as? SPICENativePreparationError,
+           case .capacityExceeded = preparation,
+           let cause = classifier.causes(preparation).first {
+            return cause.code
+        }
+        let underlying: any Error
+        if let execution = error as? SPICENativeExecutionError, case .numerical(let cause) = execution {
+            underlying = cause
+        } else {
+            underlying = error
+        }
+        if let transient = underlying as? TransientExecutionError, case .limitExceeded = transient {
+            return classifier.transient(transient).code
+        }
         return "SIMULATION_EXECUTION_ERROR"
     }
 

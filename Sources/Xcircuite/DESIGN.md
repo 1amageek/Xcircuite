@@ -329,6 +329,14 @@ requires fresh resolution and follows the domain typed refusal rather than stale
 The Host-selected CoreSpiceExecutionPolicy owns finite operational budgets and a
 recorded deterministic input profile/seed; these are not numerical qualification.
 
+The ordinary simulation executor projects typed preparation capacity and
+transient limit failures to the corresponding profile classifier codes.
+The same code reaches the simulation gate and the stage, so DesignFlowKernel
+can apply its existing exact-code retry policy. The projection is stateless,
+inspects at most one numerical wrapper and never parses diagnostic text.
+No resource ceiling, cancellation checkpoint, retry state or ledger schema
+changes. SimulationFlowStageExecutorTests owns the persisted attempt checks.
+
 ### Source node voltage admission
 
 The ordinary caller resolves initial conditions and node sets from canonical scalar

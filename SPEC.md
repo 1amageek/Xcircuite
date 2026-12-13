@@ -157,6 +157,18 @@ explicit snapshot selection and refuse ambiguous feedback selectors.
 The bounded [history model](docs/formal/RejectionHistory.tla) checks the
 ordering rule. File attestation and transaction behavior require host tests.
 
+## Simulation resource diagnostics
+
+An ordinary simulation stage must expose native preparation capacity refusal
+as `SPICE_NATIVE_CAPACITY_EXCEEDED` and a transient limit reached directly or
+inside native numerical execution as `SPICE_EXECUTION_LIMIT_EXCEEDED`.
+Keep the original diagnostic message, failed gate and stage. Verify that the
+attempt record shows one failure under a retry policy selecting only
+`SIMULATION_EXECUTION_ERROR`. An explicitly selected resource code remains
+subject to the existing retry policy. Unclassified transient failures retain
+the generic code. Recheck real distributed RC runs and a comparison failure
+after two successful simulations.
+
 ## Candidate preflight diagnostics
 
 An integrity gate requires the project root of its workspace. Block absent
