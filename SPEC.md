@@ -11,6 +11,27 @@ error details. SimulationGoldenCorpusTests must distinguish this failure
 from an undefined subcircuit and reject infrastructure failures even in
 negative cases. Expected failure matching remains case-sensitive.
 
+## Waveform comparison grid
+
+Compare voltages and currents at reference sweep coordinates. Row-wise
+comparison requires identical grids, including repeated coordinates. A
+different grid requires linear alignment. A request disabling alignment
+must fail on different grids. Preserve the existing absolute and relative
+limits, denominator and full coverage gates. Invalidate prior delta results
+from mismatched grids until recomputed from the original waveforms.
+
+| Input | Required evidence |
+|---|---|
+| Same line on different femtosecond grids | Both services recover the line and detect a changed slope even with identical row values. |
+| Missing range | A partial or disjoint sweep fails even within the absolute sweep tolerance. The tolerance can admit one adjacent floating-point value at a corresponding endpoint of overlapping intervals to account for rounding. |
+| Exact knots and extreme finite values | Select exact samples directly. Avoid intermediate overflow when computing linear weights or values. |
+| Golden corpus | Retain the reference CSVs and all numeric gates. DC and AC require identical grids. The transient RC step uses alignment to compare the adaptive solution at all 67 reference times. |
+
+WaveformCSVGridAlignerTests cover both services. Verify saved CLI reports,
+the golden corpus and the distributed RC comparison against independent
+linear interpolation. This is a stateless numerical change with no changes
+to lifecycle, artifact schema or approval.
+
 ## Post-layout duty cycle
 
 For each waveform on its own nondecreasing sweep, measure the fraction of

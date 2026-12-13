@@ -12,21 +12,16 @@ struct WaveformCSVGridAligner: Sendable {
             )
         }
 
-        if reference.sweepValues.count == candidate.sweepValues.count {
-            let equal = zip(reference.sweepValues, candidate.sweepValues).allSatisfy {
-                abs($0.0 - $0.1) <= sweepTolerance
+        if reference.sweepValues == candidate.sweepValues {
+            let points = reference.sweepValues.indices.map {
+                WaveformCSVAlignedPoint(
+                    referenceIndex: $0,
+                    candidateLowerIndex: $0,
+                    candidateUpperIndex: $0,
+                    candidateFraction: 0
+                )
             }
-            if equal {
-                let points = reference.sweepValues.indices.map {
-                    WaveformCSVAlignedPoint(
-                        referenceIndex: $0,
-                        candidateLowerIndex: $0,
-                        candidateUpperIndex: $0,
-                        candidateFraction: 0
-                    )
-                }
-                return WaveformCSVGridAlignment(points: points, usesInterpolation: false, diagnostics: [])
-            }
+            return WaveformCSVGridAlignment(points: points, usesInterpolation: false, diagnostics: [])
         }
 
         guard let firstCandidate = candidate.sweepValues.first,
@@ -45,35 +40,50 @@ struct WaveformCSVGridAligner: Sendable {
             )
         }
 
+        let overlaps = (reference.sweepValues.last ?? firstCandidate) > firstCandidate
+            && (reference.sweepValues.first ?? lastCandidate) < lastCandidate
         var points: [WaveformCSVAlignedPoint] = []
+        points.reserveCapacity(reference.pointCount)
         var candidateIndex = 0
         var skippedBeforeCandidateRange = 0
         var skippedAfterCandidateRange = 0
         for (referenceIndex, referenceSweep) in reference.sweepValues.enumerated() {
-            if referenceSweep < firstCandidate - sweepTolerance {
-                skippedBeforeCandidateRange += 1
-                continue
+            if referenceSweep < firstCandidate {
+                guard overlaps, referenceIndex == 0, referenceSweep.nextUp == firstCandidate,
+                      firstCandidate - referenceSweep <= sweepTolerance else {
+                    skippedBeforeCandidateRange += 1
+                    continue
+                }
             }
-            if referenceSweep > lastCandidate + sweepTolerance {
-                skippedAfterCandidateRange += 1
-                continue
+            if referenceSweep > lastCandidate {
+                guard overlaps, referenceIndex == reference.pointCount - 1, referenceSweep.nextDown == lastCandidate,
+                      referenceSweep - lastCandidate <= sweepTolerance else {
+                    skippedAfterCandidateRange += 1
+                    continue
+                }
             }
-            while candidateIndex + 1 < candidate.sweepValues.count
-                && candidate.sweepValues[candidateIndex + 1] < referenceSweep {
+            let target = max(firstCandidate, min(lastCandidate, referenceSweep))
+            while candidate.sweepValues[candidateIndex] < target {
                 candidateIndex += 1
             }
-            let upperIndex = min(candidateIndex + 1, candidate.sweepValues.count - 1)
-            let lowerSweep = candidate.sweepValues[candidateIndex]
-            let upperSweep = candidate.sweepValues[upperIndex]
-            let fraction = upperSweep == lowerSweep
-                ? 0
-                : (referenceSweep - lowerSweep) / (upperSweep - lowerSweep)
+            let upperSweep = candidate.sweepValues[candidateIndex]
+            let lowerIndex = target == upperSweep ? candidateIndex : candidateIndex - 1
+            let lowerSweep = candidate.sweepValues[lowerIndex]
+            let fraction: Double
+            if lowerIndex == candidateIndex {
+                fraction = 0
+            } else {
+                let width = upperSweep - lowerSweep
+                fraction = width.isFinite
+                    ? (target - lowerSweep) / width
+                    : (target / 2 - lowerSweep / 2) / (upperSweep / 2 - lowerSweep / 2)
+            }
             points.append(
                 WaveformCSVAlignedPoint(
                     referenceIndex: referenceIndex,
-                    candidateLowerIndex: candidateIndex,
-                    candidateUpperIndex: upperIndex,
-                    candidateFraction: max(0, min(1, fraction))
+                    candidateLowerIndex: lowerIndex,
+                    candidateUpperIndex: candidateIndex,
+                    candidateFraction: fraction
                 )
             )
         }

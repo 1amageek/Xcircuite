@@ -22,6 +22,13 @@ the [corpus diagnostics](../../SPEC.md#golden-corpus-diagnostics) used by
 assessment. The translation is local to the failing case and retains the
 original diagnostics. The simulator owns parameter resolution.
 
+Golden and post-layout comparisons share the
+[waveform grid contract](../../SPEC.md#waveform-comparison-grid).
+WaveformCSVGridAligner walks both sorted axes once and stores at most one
+bracket per reference point. WaveformCSV evaluates a bracket in constant
+space. Both operate on invocation-local values. A skipped sample reduces
+coverage and each service rejects the gate.
+
 The host comparison service owns [elapsed-time duty measurement](../../SPEC.md).
 It uses the original pre- and post-layout grids independently of grid alignment
 for voltage deltas. The saved optional duty fraction feeds the PEX planning

@@ -71,7 +71,7 @@
         "maxRelativeDelta": 1e-09,
         "requiredVariables": ["V(in)", "V(out)", "I(v1)"],
         "comparedVariables": ["V(in)", "V(out)", "I(v1)"],
-        "allowInterpolation": false
+        "allowInterpolation": true
       },
       "coverageTags": [
         "simulation.analysis.tran",

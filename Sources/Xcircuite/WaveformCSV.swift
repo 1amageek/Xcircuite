@@ -99,7 +99,12 @@ struct WaveformCSV: Sendable, Hashable {
               let upper = value(variableName: variableName, row: upperRow) else {
             return nil
         }
-        return lower + (upper - lower) * fraction
+        let difference = upper - lower
+        if difference.isFinite {
+            return lower + difference * fraction
+        }
+        // Opposite signs can overflow the difference even for a finite blend.
+        return lower * (1 - fraction) + upper * fraction
     }
 
     private static func records(from csv: String, label: String) throws -> [[String]] {
