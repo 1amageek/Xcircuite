@@ -27,11 +27,11 @@ objective. A missing fraction remains absent from objective evidence.
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Package](../../DESIGN.md) | parent | Exact host input and artifact identity | Host composition | Stage wiring is not process qualification |
-| [ToolQualification](../../../ToolQualification/DESIGN.md) | depends on | Declared execution identity in ToolEnvironment | Retained record admission | Declared identity does not independently qualify an image |
-| [PEXCore](../../../PEXEngine/Sources/PEXCore/DESIGN.md) | depends on | Typed process-profile capture roles | Qualification input authority | Captured paths and logical IDs do not substitute for semantic roles |
-| [PEXPersistence](../../../PEXEngine/Sources/PEXPersistence/DESIGN.md) | depends on | Exact-role record lookup and canonical manifest encoding | Retained evidence comparison | Byte integrity remains checked through the retained artifact reader |
-| [ElectricalModel](../../../PEXEngine/Sources/PEXCore/ElectricalModel/DESIGN.md) | depends on | Validated model selection and normalized domain digest | Native qualification catalog membership | The digest is numerical identity, not independent qualification |
-| [NativeBackend](../../../PEXEngine/Sources/PEXAdapters/NativeBackend/DESIGN.md) | depends on | Typed topology evidence and measured execution image | Actual native model and law | Host admission does not recompute extraction |
+| [ToolQualification](../../../../Foundation/ToolQualification/DESIGN.md) | depends on | Declared execution identity in ToolEnvironment | Retained record admission | Declared identity does not independently qualify an image |
+| [PEXCore](../../../../Products/PEXEngine/Sources/PEXCore/DESIGN.md) | depends on | Typed process-profile capture roles | Qualification input authority | Captured paths and logical IDs do not substitute for semantic roles |
+| [PEXPersistence](../../../../Products/PEXEngine/Sources/PEXPersistence/DESIGN.md) | depends on | Exact-role record lookup and canonical manifest encoding | Retained evidence comparison | Byte integrity remains checked through the retained artifact reader |
+| [ElectricalModel](../../../../Products/PEXEngine/Sources/PEXCore/ElectricalModel/DESIGN.md) | depends on | Validated model selection and normalized domain digest | Native qualification catalog membership | The digest is numerical identity, not independent qualification |
+| [NativeBackend](../../../../Products/PEXEngine/Sources/PEXAdapters/NativeBackend/DESIGN.md) | depends on | Typed topology evidence and measured execution image | Actual native model and law | Host admission does not recompute extraction |
 | [TimingSTA](TimingSTA/DESIGN.md) | child | Explicit source/corner mapping | STA request composition | Global corners do not imply library support |
 | [PEX](PEX/DESIGN.md) | child | Exact native input capture and PEX stage execution | Native flow composition | Native configuration expected identity is separately bound |
 | [LayoutCommand](LayoutCommand/DESIGN.md) | child | Exact producer artifact admission | Native layout flow composition | Logical IDs do not replace producer roles |
@@ -51,7 +51,7 @@ Runtime spec -> validated domain stage adapter -> exact artifact resolver
 ### Exact PDK manifest handoff
 
 PDK validation, view, rule and oracle adapters resolve a complete flow binding and
-call [PDKManifestLoading](../../../PDKKit/Sources/PDKDiscovery/ManifestLoading/DESIGN.md)
+call [PDKManifestLoading](../../../../Foundation/PDKKit/Sources/PDKDiscovery/ManifestLoading/DESIGN.md)
 `loadExact` with that reference and availability. They preserve producer role,
 kind, format, digest and byte count. Path inputs discover identity once through
 the host resolver; already-bound inputs retain upstream identity. Loader failure
@@ -67,7 +67,7 @@ replacement metadata mismatch before engine invocation.
 
 ### Required case-bound qualification handoff
 
-[ToolQualification](../../../ToolQualification/DESIGN.md) owns original-case
+[ToolQualification](../../../../Foundation/ToolQualification/DESIGN.md) owns original-case
 joins, derived model coverage and criterion admission. The host retains every
 referenced declaration/input, primary/oracle execution output, selected-model
 receipt and criterion required by that contract. Qualification stages delegate
@@ -79,7 +79,7 @@ qualification scope. Current records lack these complete bindings; this section
 defines the migration target, not already verified production qualification.
 
 Native timing release intake distinguishes ordinary analytical completion from
-production scope. [TimingEngine cap-load reduction](../../../TimingEngine/Sources/TimingCore/ParasiticReduction/DESIGN.md)
+production scope. [TimingEngine cap-load reduction](../../../../Products/TimingEngine/Sources/TimingCore/ParasiticReduction/DESIGN.md)
 and its native STA/SI contracts own the approximation and retained loss evidence.
 Explicit non-distributed reduction evidence does not satisfy the distributed
 analysis required by production timing/crosstalk release axes, regardless of
@@ -262,7 +262,7 @@ nonproduction characterization of the unchanged
 four-port INV and its W=2 um/L=0.18 um transistors. The explicit Level1 analytical
 coefficients come from CoreSpice's C16 CMOS transient fixture; they do not represent
 a foundry model. CoreSpice owns the model equations, preparation, transient work
-budget and measurement interpolation: see [CoreSpiceAnalysis](../../../CoreSpice/Sources/CoreSpiceAnalysis/DESIGN.md).
+budget and measurement interpolation: see [CoreSpiceAnalysis](../../../../Products/CoreSpice/Sources/CoreSpiceAnalysis/DESIGN.md).
 
 ```text
 captured original master + explicit model + finite grid/policy
@@ -296,7 +296,7 @@ production characterization, PDK qualification, GPU execution or physical accura
 ### LVS request input identity adaptation
 
 The host LVS adapter owns the translation from flow declaration IDs to the
-LVSEngine request-slot IDs defined by [LVSEngine](../../../LVSEngine/DESIGN.md).
+LVSEngine request-slot IDs defined by [LVSEngine](../../../../Products/LVSEngine/DESIGN.md).
 It preserves each content identity, kind, format, producer and local materialization.
 Flow consumption retains the original exact references and schematic-first order.
 The domain source ledger requires input-role references; the adapter creates an

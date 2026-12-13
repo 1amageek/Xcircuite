@@ -21,7 +21,7 @@ no characterization equations, host runtime or production behavior.
 | [Characterization](../PhysicalInverterCharacterizationSupport/DESIGN.md) | used by | Master files and digests | Same-master timing evidence | Preserve generated baseline bytes within each run |
 | [Electrical composition](../PhysicalInverterElectricalFlowTests/DESIGN.md) | used by | Master geometry, technology and digests | Rule-admitted bridges and full-mask capture | Recharacterize a changed baseline identity |
 | [Host](../../Sources/Xcircuite/DESIGN.md) | coordinates with | Physical candidate feedback tests | Native LVS/full-mask evidence | No host implementation dependency |
-| [Layout](../../../semiconductor-layout/DESIGN.md) | depends on | LayoutAutoGen/Core/IO/Tech | Actual geometry and standard export | No replacement fixture |
+| [Layout](../../../../Products/semiconductor-layout/DESIGN.md) | depends on | LayoutAutoGen/Core/IO/Tech | Actual geometry and standard export | No replacement fixture |
 
 ## Architecture
 

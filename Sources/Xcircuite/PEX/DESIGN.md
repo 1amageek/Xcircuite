@@ -10,9 +10,9 @@ Host composition resolves exact flow artifacts and captures declared bytes. Core
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Module](../DESIGN.md) | parent | Runtime input admission and dispatch | Host composition | Direct and runtime-spec native admission agree |
-| [Core NativeInput](../../../../PEXEngine/Sources/PEXCore/NativeInput/DESIGN.md) | depends on | Actual typed reference and location replacement | Input schema authority | No duplicated budgets or inferred calibration |
-| [NativeInputCapture](../../../../PEXEngine/Sources/PEXPersistence/NativeInputCapture/DESIGN.md) | depends on | Bounded local read and exact capture | Immutable native inputs | Document identity alone does not bind referenced configuration |
-| [PEXRuntime](../../../../PEXEngine/Sources/PEXRuntime/DESIGN.md) | depends on | PEXRunRequest/result/retry | Actual native dispatch | No external fallback; retained outputs remain integrity checked |
+| [Core NativeInput](../../../../../Products/PEXEngine/Sources/PEXCore/NativeInput/DESIGN.md) | depends on | Actual typed reference and location replacement | Input schema authority | No duplicated budgets or inferred calibration |
+| [NativeInputCapture](../../../../../Products/PEXEngine/Sources/PEXPersistence/NativeInputCapture/DESIGN.md) | depends on | Bounded local read and exact capture | Immutable native inputs | Document identity alone does not bind referenced configuration |
+| [PEXRuntime](../../../../../Products/PEXEngine/Sources/PEXRuntime/DESIGN.md) | depends on | PEXRunRequest/result/retry | Actual native dispatch | No external fallback; retained outputs remain integrity checked |
 | [DesignFlowKernel](../../../../DesignFlowKernel/DESIGN.md) | depends on | Artifact references, ledger and same-run resume | Flow lifecycle | Passing numerical results do not grant qualification |
 
 ## Architecture

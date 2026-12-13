@@ -18,10 +18,10 @@ The production scope decision belongs to the host assembler.
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Host module](../../Sources/Xcircuite/DESIGN.md) | verifies | Native timing release admission | Analytical completion versus production scope | Blocked prerequisites cannot be waived |
-| [Reduction](../../../TimingEngine/Sources/TimingCore/ParasiticReduction/DESIGN.md) | depends on | Source-preserving approximation evidence | Actual native loads and loss inventory | Empty loss is not distributed analysis |
-| [Signal integrity](../../../TimingEngine/Sources/SignalIntegrityEngine/DESIGN.md) | depends on | Current completed-result constructor and decoder | Settings and reduction policy must agree | Missing reduction is malformed completed SI, regardless of producer |
-| [ToolQualification](../../../ToolQualification/DESIGN.md) | depends on | Retained corpus/oracle/health builder | Fully bound trust fixture | Policy ID is not algorithm version |
-| [ReleaseEngine](../../../ReleaseEngine/DESIGN.md) | depends on | Signoff evaluator and scoped waiver | Final blocked authority | No release publication |
+| [Reduction](../../../../Products/TimingEngine/Sources/TimingCore/ParasiticReduction/DESIGN.md) | depends on | Source-preserving approximation evidence | Actual native loads and loss inventory | Empty loss is not distributed analysis |
+| [Signal integrity](../../../../Products/TimingEngine/Sources/SignalIntegrityEngine/DESIGN.md) | depends on | Current completed-result constructor and decoder | Settings and reduction policy must agree | Missing reduction is malformed completed SI, regardless of producer |
+| [ToolQualification](../../../../Foundation/ToolQualification/DESIGN.md) | depends on | Retained corpus/oracle/health builder | Fully bound trust fixture | Policy ID is not algorithm version |
+| [ReleaseEngine](../../../../Products/ReleaseEngine/DESIGN.md) | depends on | Signoff evaluator and scoped waiver | Final blocked authority | No release publication |
 
 ## Architecture
 

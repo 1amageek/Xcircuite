@@ -19,9 +19,9 @@ The provider owns no revision storage, collection admission, root audit or sweep
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Xcircuite](../../DESIGN.md) | parent | Host provider composition | Mount profiles select an injected provider | A profile declaration cannot qualify a lease |
-| [Runtime architecture](../../../DesignDatabase/DATABASE_FRAMEWORK_RUNTIME_ARCHITECTURE.md) | depends on | Owned container transfer and qualified maintenance resource | Runtime retains the resource through drain and shutdown | One attachment owns all reads admitted under exclusive authority |
-| [Maintenance interfaces](../../../DesignDatabase/INTERFACES.md) | depends on | Qualified public revision collection | Authority and authorization are independent | `administer` remains mandatory for collection and global reconciliation |
-| [Workspace architecture](../../../DESIGN_WORKSPACE_ARCHITECTURE.md) | coordinates with | Mount/provider lifetimes | Backing identity is separate from semantic database identity | Remote/shared backing collection remains unsupported |
+| [Runtime architecture](../../../../Foundation/DesignDatabase/DATABASE_FRAMEWORK_RUNTIME_ARCHITECTURE.md) | depends on | Owned container transfer and qualified maintenance resource | Runtime retains the resource through drain and shutdown | One attachment owns all reads admitted under exclusive authority |
+| [Maintenance interfaces](../../../../Foundation/DesignDatabase/INTERFACES.md) | depends on | Qualified public revision collection | Authority and authorization are independent | `administer` remains mandatory for collection and global reconciliation |
+| [Workspace architecture](../../../../DESIGN_WORKSPACE_ARCHITECTURE.md) | coordinates with | Mount/provider lifetimes | Backing identity is separate from semantic database identity | Remote/shared backing collection remains unsupported |
 
 ## Architecture
 

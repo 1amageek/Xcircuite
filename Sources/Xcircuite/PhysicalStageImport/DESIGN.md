@@ -21,9 +21,9 @@ the retention hook uses only DesignDatabaseHandle public retention operations.
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Module](../DESIGN.md) | parent | Registered stage then import | Host composition | Registration is not verification or qualification |
-| [PhysicalDesignCore](../../../../PhysicalDesignEngine/Sources/PhysicalDesignCore/DESIGN.md) | depends on | Bounded source-bound deterministic DEF export | Original physical authority | Equality proves serializer/content pairing, not independent physical signoff |
-| [Physical database](../../../../PhysicalDesignDatabaseIntegration/DESIGN.md) | depends on | PhysicalDatabaseState and mutation-plan compiler | Canonical physical facet | Process source references must survive canonicalization |
-| [DesignDatabase](../../../../DesignDatabase/DESIGN.md) | depends on | Exact submit and authenticated retain | Candidate identity and reachability | Unknown outcomes never prove active protection |
+| [PhysicalDesignCore](../../../../../Products/PhysicalDesignEngine/Sources/PhysicalDesignCore/DESIGN.md) | depends on | Bounded source-bound deterministic DEF export | Original physical authority | Equality proves serializer/content pairing, not independent physical signoff |
+| [Physical database](../../../../../Integration/PhysicalDesignDatabaseIntegration/DESIGN.md) | depends on | PhysicalDatabaseState and mutation-plan compiler | Canonical physical facet | Process source references must survive canonicalization |
+| [DesignDatabase](../../../../../Foundation/DesignDatabase/DESIGN.md) | depends on | Exact submit and authenticated retain | Candidate identity and reachability | Unknown outcomes never prove active protection |
 | [Flow kernel](../../../../DesignFlowKernel/DESIGN.md) | depends on | Candidate attestations and decisions | Verification and human authority | Actual consumed inputs and candidate identity are mandatory |
 
 ## Architecture

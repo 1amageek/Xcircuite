@@ -20,12 +20,12 @@ The electrical engine owns topology, resistance, current and electrical findings
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Module](../DESIGN.md) | parent | Exact source identity and flow failure | Host composition | Successful preparation is not process qualification |
-| [Layout path geometry](../../../../semiconductor-layout/Sources/LayoutCore/PathGeometry/DESIGN.md) | depends on | Actual path width and endpoint cap | Geometry authority | Cap styles are part of the footprint |
-| [Layout I/O](../../../../semiconductor-layout/Sources/LayoutIO/DESIGN.md) | depends on | Standard source conversion | Document decoding | A default DEF width must match source LEF preferred WIDTH |
-| [Conductor capture](../../../../semiconductor-layout/Sources/LayoutVerify/ConductorCapture/DESIGN.md) | depends on | Captured integer pin bands, coordinate units and actual contact incidence | Pin access geometry authority | Raw hierarchy geometry is not the captured integer geometry |
-| [DEF](../../../../swift-mask-data/Sources/DEF/DESIGN.md) | depends on | Default and explicit routing-point extensions | Standard geometry | The normal-wire IR width placeholder is not process width |
-| [Physical routing](../../../../PhysicalDesignEngine/Sources/PhysicalDesignCore/RoutingGeometry/DESIGN.md) | depends on | Known per-segment width and square-ended native conductors | Canonical geometry | Nil width remains unknown; canonical JSON is resume authority |
-| [Electrical core](../../../../ElectricalSignoffEngine/DESIGN.md) | used by | Actual route width, units and explicit material profile | Native signoff input | Measured PEX resistance and sheet resistance have distinct authority |
+| [Layout path geometry](../../../../../Products/semiconductor-layout/Sources/LayoutCore/PathGeometry/DESIGN.md) | depends on | Actual path width and endpoint cap | Geometry authority | Cap styles are part of the footprint |
+| [Layout I/O](../../../../../Products/semiconductor-layout/Sources/LayoutIO/DESIGN.md) | depends on | Standard source conversion | Document decoding | A default DEF width must match source LEF preferred WIDTH |
+| [Conductor capture](../../../../../Products/semiconductor-layout/Sources/LayoutVerify/ConductorCapture/DESIGN.md) | depends on | Captured integer pin bands, coordinate units and actual contact incidence | Pin access geometry authority | Raw hierarchy geometry is not the captured integer geometry |
+| [DEF](../../../../../Foundation/swift-mask-data/Sources/DEF/DESIGN.md) | depends on | Default and explicit routing-point extensions | Standard geometry | The normal-wire IR width placeholder is not process width |
+| [Physical routing](../../../../../Products/PhysicalDesignEngine/Sources/PhysicalDesignCore/RoutingGeometry/DESIGN.md) | depends on | Known per-segment width and square-ended native conductors | Canonical geometry | Nil width remains unknown; canonical JSON is resume authority |
+| [Electrical core](../../../../../Products/ElectricalSignoffEngine/DESIGN.md) | used by | Actual route width, units and explicit material profile | Native signoff input | Measured PEX resistance and sheet resistance have distinct authority |
 
 ## Architecture
 
@@ -268,7 +268,7 @@ floating-point envelope does not establish canonical placement dimensions.
 Eight-orientation and repetition checks establish the builder's admitted canonical
 LayoutDocument boundary. Original DEF/LEF numeric admission, integer SIZE-based
 pose normalization and inverse export are owned by
-[Layout I/O](../../../../semiconductor-layout/Sources/LayoutIO/DESIGN.md).
+[Layout I/O](../../../../../Products/semiconductor-layout/Sources/LayoutIO/DESIGN.md).
 The separate PinGrid tests must check adoption of that source normalization
 contract through actual eight-orientation standard import; canonical CellFrame
 tests do not replace that evidence. The B7 same-candidate lifecycle fixture remains

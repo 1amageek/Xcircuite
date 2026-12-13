@@ -17,8 +17,8 @@ DesignDatabase owns authenticated claims, snapshot leases and storage.
 | Design | Relationship | Contract used | Caution |
 |---|---|---|---|
 | [Module](../DESIGN.md) | parent | Run-owned artifacts and session | Requested bundles are not observed facts |
-| [Release](../../../../ReleaseEngine/DESIGN.md) | depends on | ReleaseExactFactsReading | Observations are point-in-time, not claim pins |
-| [Database](../../../../DesignDatabase/DESIGN.md) | depends on | Exact snapshots, historical outcomes, current claims | Own authenticated scope; no storage bypass |
+| [Release](../../../../../Products/ReleaseEngine/DESIGN.md) | depends on | ReleaseExactFactsReading | Observations are point-in-time, not claim pins |
+| [Database](../../../../../Foundation/DesignDatabase/DESIGN.md) | depends on | Exact snapshots, historical outcomes, current claims | Own authenticated scope; no storage bypass |
 
 ## Architecture
 

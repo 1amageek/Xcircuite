@@ -20,7 +20,7 @@ they do not consume Xcircuite, CLI or characterization code.
 |---|---|---|---|---|
 | [Package](../../DESIGN.md) | parent | Test compilation ownership | Isolated selected product | Filter alone does not isolate compilation |
 | [Providers](../../Sources/XcircuiteDatabaseProviders/DESIGN.md) | depends on | Owned container and retirement | Actual native backing authority | Preserve public Runtime transfer and fault injection |
-| [DesignDatabase](../../../DesignDatabase/DESIGN.md) | depends on | Core/Runtime public API | Qualified authority transfer | No storage bypass |
+| [DesignDatabase](../../../../Foundation/DesignDatabase/DESIGN.md) | depends on | Core/Runtime public API | Qualified authority transfer | No storage bypass |
 
 ## Architecture
 

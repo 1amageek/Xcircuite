@@ -21,12 +21,12 @@ component supplies exact evidence and explicit failures to that owner.
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Module](../DESIGN.md) | parent | Flow artifact resolution and result persistence | Stage composition | Existing manifest handoff remains separate evidence |
-| [PDK binding](../../../../PDKKit/Sources/PDKProfileAdmission/Consumption/ExecutionBinding/DESIGN.md) | depends on | Non-overridable source/profile comparison | Exact expectation match | Matched inputs are not numerical/qualification success |
-| [CoreSpice](../../../../CoreSpice/Sources/CoreSpice/NativeExecution/DESIGN.md) | depends on | Native prepared owner and actual numerical output | Simulation | Host stops owning numerical dispatch |
-| [STA](../../../../TimingEngine/Sources/STAEngine/PreparedExecution/DESIGN.md) | depends on | Prepared library/configuration/scenarios | Timing | Preserve strict process/source join |
-| [Timing inspection](../../../../TimingEngine/Sources/TimingPDKProfileInspection/DESIGN.md) | depends on | Actual retained Liberty catalog | Shared parse through replay/execution | Session lifetime must be closed explicitly |
-| [PDK DB runtime](../../../../PDKDesignDatabaseIntegration/Sources/PDKDesignDatabaseRuntimeAdapter/ProfileRetention/DESIGN.md) | depends on | Exact snapshot reader, fresh replay and separate contribution | Canonical retained claim | Public retained value is not DB authority |
-| [Workspace](../../../../DESIGN_WORKSPACE_ARCHITECTURE.md) | coordinates with | Exact mounts/locks and single-database plans | Canonical state | No implicit latest or cross-database write |
+| [PDK binding](../../../../../Foundation/PDKKit/Sources/PDKProfileAdmission/Consumption/ExecutionBinding/DESIGN.md) | depends on | Non-overridable source/profile comparison | Exact expectation match | Matched inputs are not numerical/qualification success |
+| [CoreSpice](../../../../../Products/CoreSpice/Sources/CoreSpice/NativeExecution/DESIGN.md) | depends on | Native prepared owner and actual numerical output | Simulation | Host stops owning numerical dispatch |
+| [STA](../../../../../Products/TimingEngine/Sources/STAEngine/PreparedExecution/DESIGN.md) | depends on | Prepared library/configuration/scenarios | Timing | Preserve strict process/source join |
+| [Timing inspection](../../../../../Products/TimingEngine/Sources/TimingPDKProfileInspection/DESIGN.md) | depends on | Actual retained Liberty catalog | Shared parse through replay/execution | Session lifetime must be closed explicitly |
+| [PDK DB runtime](../../../../../Integration/PDKDesignDatabaseIntegration/Sources/PDKDesignDatabaseRuntimeAdapter/ProfileRetention/DESIGN.md) | depends on | Exact snapshot reader, fresh replay and separate contribution | Canonical retained claim | Public retained value is not DB authority |
+| [Workspace](../../../../../DESIGN_WORKSPACE_ARCHITECTURE.md) | coordinates with | Exact mounts/locks and single-database plans | Canonical state | No implicit latest or cross-database write |
 | [Flow kernel](../../../../DesignFlowKernel/DESIGN.md) | depends on | Ledger, terminal state and resume decision | Flow policy | No input success substitutes for approval |
 
 ## Architecture
@@ -284,7 +284,7 @@ typed resolution/resource causes, while settings retain explicit caller limits.
 The named defaultMaximumSavedScalars remains 524,288 and explicit scalar ceilings
 remain persisted unchanged. They bound accepted numerical output, not eager storage
 requests. Native resource ownership and incremental capacity admission are defined
-by [CoreSpice NativeExecution](../../../../CoreSpice/Sources/CoreSpice/NativeExecution/DESIGN.md).
+by [CoreSpice NativeExecution](../../../../../Products/CoreSpice/Sources/CoreSpice/NativeExecution/DESIGN.md).
 Host supplies its existing shared live/temporary and native byte ceilings without
 raising them from a scalar ceiling. Preparation is retained once; accepted result
 capacity and projected waveforms retain the same native lease. Actual simultaneous

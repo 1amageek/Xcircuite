@@ -16,8 +16,8 @@ or process qualification. Test resources have per-test temporary owners.
 | Design | Relationship | Contract Used | Cautions |
 |---|---|---|---|
 | [Xcircuite](../../Sources/Xcircuite/DESIGN.md) | verifies | Exact PDK manifest handoff | Producer role is retained |
-| [ManifestLoading](../../../PDKKit/Sources/PDKDiscovery/ManifestLoading/DESIGN.md) | depends on | Exact/discovered admitted generation | No path reread for metadata |
-| [PDK database integration](../../../PDKDesignDatabaseIntegration/DESIGN.md) | verifies | Canonical process state codec | Database schema requires input role |
+| [ManifestLoading](../../../../Foundation/PDKKit/Sources/PDKDiscovery/ManifestLoading/DESIGN.md) | depends on | Exact/discovered admitted generation | No path reread for metadata |
+| [PDK database integration](../../../../Integration/PDKDesignDatabaseIntegration/DESIGN.md) | verifies | Canonical process state codec | Database schema requires input role |
 
 ## Architecture
 

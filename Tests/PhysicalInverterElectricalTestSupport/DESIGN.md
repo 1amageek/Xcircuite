@@ -22,8 +22,8 @@ remain owned by their domain packages.
 |---|---|---|---|---|
 | [Package](../../DESIGN.md) | parent | Test compilation ownership | Regular support target shared by sibling tests | No production dependency |
 | [Electrical flow](../PhysicalInverterElectricalFlowTests/DESIGN.md) | used by | Fixed law and technology construction | Content-addressed calibration and actual PEX/STA composition | Consumers retain run-local master and calibration identities |
-| [PEX electrical model](../../../PEXEngine/Sources/PEXCore/ElectricalModel/DESIGN.md) | depends on | Analytical rectilinear law, SI ranges and model validation | Public technology construction and admission | Validation failures propagate |
-| [Foundation](../../../CircuiteFoundation/DESIGN.md) | depends on | Artifact content identity | Caller-provided calibration identity | This target performs no file access or digest computation |
+| [PEX electrical model](../../../../Products/PEXEngine/Sources/PEXCore/ElectricalModel/DESIGN.md) | depends on | Analytical rectilinear law, SI ranges and model validation | Public technology construction and admission | Validation failures propagate |
+| [Foundation](../../../../Foundation/CircuiteFoundation/DESIGN.md) | depends on | Artifact content identity | Caller-provided calibration identity | This target performs no file access or digest computation |
 
 ## Architecture
 

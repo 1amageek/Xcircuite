@@ -17,7 +17,7 @@ producer roles or infer successful execution from the presence of files.
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Module](../DESIGN.md) | parent | Stage composition and ledger identity | Host integration | A successful engine result still requires evidence admission |
-| [semiconductor-layout](../../../../semiconductor-layout/DESIGN.md) | depends on | LayoutCommandRunning, result and EvidenceManifest | Native command producer | Preserve its exact artifact descriptors |
+| [semiconductor-layout](../../../../../Products/semiconductor-layout/DESIGN.md) | depends on | LayoutCommandRunning, result and EvidenceManifest | Native command producer | Preserve its exact artifact descriptors |
 
 ## Architecture
 

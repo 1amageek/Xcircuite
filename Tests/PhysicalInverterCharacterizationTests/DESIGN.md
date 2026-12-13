@@ -21,8 +21,8 @@ They do not depend on Xcircuite, its CLI or database providers.
 | [Master support](../PhysicalInverterTestSupport/DESIGN.md) | depends on | Package-visible writer and properties | Same original inverter | Single fixture owner |
 | [Characterization support](../PhysicalInverterCharacterizationSupport/DESIGN.md) | depends on | Package-visible run and retained validation contract | Single analytical fixture owner | Preserve equations and evidence |
 | [Host proof](../../Sources/Xcircuite/DESIGN.md) | coordinates with | Sample-process characterization proof | Evidence semantics | No production qualification claim |
-| [CoreSpice analysis](../../../CoreSpice/Sources/CoreSpiceAnalysis/DESIGN.md) | depends on | Bounded transient and measurements | Actual solver behavior | Consumed source SHA required |
-| [TimingCore](../../../TimingEngine/Sources/TimingCore/DESIGN.md) | depends on | Characterized library gate | Table correspondence | Preserve signed measurements |
+| [CoreSpice analysis](../../../../Products/CoreSpice/Sources/CoreSpiceAnalysis/DESIGN.md) | depends on | Bounded transient and measurements | Actual solver behavior | Consumed source SHA required |
+| [TimingCore](../../../../Products/TimingEngine/Sources/TimingCore/DESIGN.md) | depends on | Characterized library gate | Table correspondence | Preserve signed measurements |
 
 ## Architecture
 

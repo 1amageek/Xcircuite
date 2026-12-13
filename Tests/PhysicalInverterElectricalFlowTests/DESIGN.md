@@ -16,10 +16,10 @@ The target assembles public inputs and verifies their actual retained results. T
 | [Master support](../PhysicalInverterTestSupport/DESIGN.md) | depends on | rule-admitted master writer and per-run digests | Single generated full-mask fixture | Consume the current lower generator; preserve generated inputs and SPICE throughout each run |
 | [Characterization support](../PhysicalInverterCharacterizationSupport/DESIGN.md) | depends on | actual bounded characterization and retained integrity | Single measured Liberty owner | Source revision is mandatory; analytical scope remains explicit |
 | [Electrical support](../PhysicalInverterElectricalTestSupport/DESIGN.md) | depends on | single fixed analytical law and technology construction | Shared law owner | Preserve coefficients, encoded meaning and calibration purpose |
-| [PEX native](../../../PEXEngine/Sources/PEXNative/DESIGN.md) | depends on | configuration v3, device-aware capture and calculation | Four-material extraction | Complete conductive/cut inventory and exposed electrode faces are required |
-| [Native input preparation](../../../PEXEngine/Sources/PEXNative/InputPreparation/DESIGN.md) | depends on | Explicit supplemental net selectors and snapshot-local resolved bindings | Configuration owns the four supplemental net identities | Inspect resolved bindings against their actual prepared snapshot |
-| [Timing core](../../../TimingEngine/Sources/TimingCore/DESIGN.md) | depends on | SPEF parsing, equipotential reduction and checked characterization | Source operators and finite-grid admission | Same-net C contributes zero only at the explicit lumped boundary |
-| [STA](../../../TimingEngine/Sources/STAEngine/DESIGN.md) | depends on | native STA result and reduction evidence | Actual cap-load propagation | No distributed finite-resistance dynamics are claimed |
+| [PEX native](../../../../Products/PEXEngine/Sources/PEXNative/DESIGN.md) | depends on | configuration v3, device-aware capture and calculation | Four-material extraction | Complete conductive/cut inventory and exposed electrode faces are required |
+| [Native input preparation](../../../../Products/PEXEngine/Sources/PEXNative/InputPreparation/DESIGN.md) | depends on | Explicit supplemental net selectors and snapshot-local resolved bindings | Configuration owns the four supplemental net identities | Inspect resolved bindings against their actual prepared snapshot |
+| [Timing core](../../../../Products/TimingEngine/Sources/TimingCore/DESIGN.md) | depends on | SPEF parsing, equipotential reduction and checked characterization | Source operators and finite-grid admission | Same-net C contributes zero only at the explicit lumped boundary |
+| [STA](../../../../Products/TimingEngine/Sources/STAEngine/DESIGN.md) | depends on | native STA result and reduction evidence | Actual cap-load propagation | No distributed finite-resistance dynamics are claimed |
 
 ## Architecture
 

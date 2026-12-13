@@ -21,7 +21,7 @@ runtime, PEX composition, production API or foundry qualification.
 | [Package](../../DESIGN.md) | parent | Test compilation ownership | Single fixture owner | No production product |
 | [Master support](../PhysicalInverterTestSupport/DESIGN.md) | depends on | Master files and digests | Original inverter identity | Preserve original bytes |
 | [Characterization tests](../PhysicalInverterCharacterizationTests/DESIGN.md) | used by | Actual runs and retained validation | Existing five methods | Preserve every assertion |
-| [CoreSpice analysis](../../../CoreSpice/Sources/CoreSpiceAnalysis/DESIGN.md) | depends on | Bounded transient and measurements | Actual solver behavior | Consumed source SHA required |
+| [CoreSpice analysis](../../../../Products/CoreSpice/Sources/CoreSpiceAnalysis/DESIGN.md) | depends on | Bounded transient and measurements | Actual solver behavior | Consumed source SHA required |
 
 ## Architecture
 

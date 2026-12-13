@@ -21,7 +21,7 @@ Resolve exact flow inputs, record candidate consumption, invoke LogicEngineRunti
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Module](../DESIGN.md) | parent | Flow artifact and cancellation contracts | Host composition | Preserve candidate lineage |
-| [Runtime](../../../../LogicEngine/Sources/LogicEngineRuntime/DESIGN.md) | depends on | Synthesis v5, simulation v4, equivalence v3 and exact receipt/acceptance loaders | Functional computation and checked replay | Decoded result flags grant no proof authority |
+| [Runtime](../../../../../Products/LogicEngine/Sources/LogicEngineRuntime/DESIGN.md) | depends on | Synthesis v5, simulation v4, equivalence v3 and exact receipt/acceptance loaders | Functional computation and checked replay | Decoded result flags grant no proof authority |
 
 ## Architecture
 

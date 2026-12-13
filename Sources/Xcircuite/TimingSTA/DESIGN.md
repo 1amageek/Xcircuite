@@ -17,7 +17,7 @@ No timing model, corner identity or source mapping is inferred from paths.
 | Design | Relationship | Contract Used | Summary | Cautions |
 |---|---|---|---|---|
 | [Module](../DESIGN.md) | parent / used by | Runtime specs and exact artifact resolution | Host composition | Both spec validation and direct invocation share mapping admission |
-| [TimingEngine ProcessCorners](../../../../TimingEngine/Sources/STAEngine/ProcessCorners/DESIGN.md) | depends on | Exact requested corners and manifest-bound Liberty | Domain authority | Host validation does not replace manifest/source admission |
+| [TimingEngine ProcessCorners](../../../../../Products/TimingEngine/Sources/STAEngine/ProcessCorners/DESIGN.md) | depends on | Exact requested corners and manifest-bound Liberty | Domain authority | Host validation does not replace manifest/source admission |
 | [DesignFlowKernel](../../../../DesignFlowKernel/DESIGN.md) | depends on | FlowExecutionContext, retained artifacts and gates | Run lifecycle | Blocked input cannot become a passed gate |
 
 ## Architecture

@@ -2,9 +2,9 @@
 
 ## Purpose and Scope
 
-Parent: [LSI](../DESIGN.md). This Swift package owns the `.xcircuite` host runtime,
+Parent: [LSI](../../DESIGN.md). This Swift package owns the `.xcircuite` host runtime,
 input resolution, run ledger and domain composition. Its detailed host relationships
-are recorded in [platform architecture](../docs/platform-architecture.md).
+are recorded in [platform architecture](../../docs/platform-architecture.md).
 Module: [Xcircuite](Sources/Xcircuite/DESIGN.md).
 Module: [Database providers](Sources/XcircuiteDatabaseProviders/DESIGN.md).
 Test support: [Physical inverter master](Tests/PhysicalInverterTestSupport/DESIGN.md).
@@ -23,23 +23,23 @@ Xcircuite binds exact domain requests, executes injected engine contracts and
 persists request/result/artifact records. It does not own domain algorithms,
 DesignDatabase storage, tool qualification policy or release authorization.
 The database/provider boundary is owned by the
-[workspace design](../DESIGN_WORKSPACE_ARCHITECTURE.md).
+[workspace design](../../DESIGN_WORKSPACE_ARCHITECTURE.md).
 
 ## Related Designs
 
 | Design | Relationship | Contract used | Caution |
 |---|---|---|---|
-| [LSI](../DESIGN.md) | parent | System composition | Native closure is not proved by stage wiring |
-| [DesignDatabase](../DesignDatabase/DESIGN.md) | depends on | Exact immutable revision and plan | Storage stays in its public database stack |
+| [LSI](../../DESIGN.md) | parent | System composition | Native closure is not proved by stage wiring |
+| [DesignDatabase](../../Foundation/DesignDatabase/DESIGN.md) | depends on | Exact immutable revision and plan | Storage stays in its public database stack |
 | [DesignFlowKernel](../DesignFlowKernel/DESIGN.md) | depends on | Lifecycle, gates, approval/resume | Domain completion and policy approval are separate |
-| [PhysicalDesignEngine](../PhysicalDesignEngine/DESIGN.md) | depends on | Request/result and exact bindings | Preserve technology and retained-layout inputs |
-| [ElectricalSignoffEngine](../ElectricalSignoffEngine/DESIGN.md) | depends on | Native topology and explicit sheet-material profile | Preserve actual route width and retain typed unknown failure |
-| [Timing integration](../TimingDesignDatabaseIntegration/DESIGN.md) | depends on | Exact timing facet schema and runtime adapter | Adopt the same TimingEngine revision |
-| [DFT integration](../DFTDesignDatabaseIntegration/DESIGN.md) | depends on | Exact DFT facet schema and runtime adapter | Timing integration revision must match the host |
-| [PDKKit](../PDKKit/DESIGN.md) | depends on | Current exact manifest handoff; proposed profile admission/consumption | Profile composition remains pending; preserve domain capability and qualification |
-| [TimingEngine](../TimingEngine/DESIGN.md) | depends on | Exact process/corner Liberty admission | Library corner support cannot be inferred from selected global corners |
-| [PEXEngine](../PEXEngine/DESIGN.md) | depends on | Actual native extraction request/result and capture/retry | Exact revision adoption requires real backend evidence |
-| [ReleaseEngine](../ReleaseEngine/DESIGN.md) | depends on | Exact release authorization | A host status cannot promote trust |
+| [PhysicalDesignEngine](../../Products/PhysicalDesignEngine/DESIGN.md) | depends on | Request/result and exact bindings | Preserve technology and retained-layout inputs |
+| [ElectricalSignoffEngine](../../Products/ElectricalSignoffEngine/DESIGN.md) | depends on | Native topology and explicit sheet-material profile | Preserve actual route width and retain typed unknown failure |
+| [Timing integration](../../Integration/TimingDesignDatabaseIntegration/DESIGN.md) | depends on | Exact timing facet schema and runtime adapter | Adopt the same TimingEngine revision |
+| [DFT integration](../../Integration/DFTDesignDatabaseIntegration/DESIGN.md) | depends on | Exact DFT facet schema and runtime adapter | Timing integration revision must match the host |
+| [PDKKit](../../Foundation/PDKKit/DESIGN.md) | depends on | Current exact manifest handoff; proposed profile admission/consumption | Profile composition remains pending; preserve domain capability and qualification |
+| [TimingEngine](../../Products/TimingEngine/DESIGN.md) | depends on | Exact process/corner Liberty admission | Library corner support cannot be inferred from selected global corners |
+| [PEXEngine](../../Products/PEXEngine/DESIGN.md) | depends on | Actual native extraction request/result and capture/retry | Exact revision adoption requires real backend evidence |
+| [ReleaseEngine](../../Products/ReleaseEngine/DESIGN.md) | depends on | Exact release authorization | A host status cannot promote trust |
 | [circuit-studio](../circuit-studio/DESIGN.md) | used by | Canonical ledger and domain results | UI must not replace canonical state |
 
 [Flow CLI support](Sources/XcircuiteFlowCLISupport/DESIGN.md) is a child module
@@ -104,7 +104,7 @@ DesignFlowKernel schema change.
 
 ## Verification and Change Impact
 
-The package manifest consumes the [CoreSpice host deployment contract](../CoreSpice/DESIGN.md#responsibilities-and-boundaries) through its exact dependency closure. Changes to that contract require resolution and affected host-product verification.
+The package manifest consumes the [CoreSpice host deployment contract](../../Products/CoreSpice/DESIGN.md#responsibilities-and-boundaries) through its exact dependency closure. Changes to that contract require resolution and affected host-product verification.
 
 Use affected adapter and flow-runtime tests plus the cumulative exact-input
 native repair/review/release check. An engine schema/semantic change affects its
@@ -157,7 +157,7 @@ exercise the strict process-evidence builder through the host's direct typed
 stage; [timing scope fixtures](Tests/ReleaseTimingScopeAdmissionTests/ReleaseTimingScopeFixture.swift)
 preserve both original outputs in their build request inventories. No requested
 model IDs become completed receipts. Canonical schema and model-coverage authority
-remain in [ToolQualification](../ToolQualification/DESIGN.md); these fixtures
+remain in [ToolQualification](../../Foundation/ToolQualification/DESIGN.md); these fixtures
 establish native CPU consumer boundaries, not physical qualification.
 
 ## SPICE Passive Source Patch Contract
@@ -170,7 +170,7 @@ role refusal rather than guessing. Explicit primary values and resolved model
 references retain their existing patch behavior. Tests patch a secondary C field,
 serialize/reparse the result and verify the bare role survives; primary-candidate
 patches fail explicitly. This contract consumes
-[ParsedIR passive source roles](../CoreSpice/Sources/CoreSpiceParsedIR/DESIGN.md#passive-source-candidate-contract)
+[ParsedIR passive source roles](../../Products/CoreSpice/Sources/CoreSpiceParsedIR/DESIGN.md#passive-source-candidate-contract)
 and does not introduce numerical capacitor model support.
 
 Current logic execution uses [ActualCellStages](Sources/Xcircuite/ActualCellStages/DESIGN.md). Legacy structural comparison is not functional release evidence.
