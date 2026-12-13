@@ -581,3 +581,16 @@ existing page, total-byte, work and duration limits. Parse those same bytes,
 check record run IDs and feed the summary into scoring. A path supplied alone
 continues to support an external project file. The runtime does not infer
 the newest snapshot from lexical path order.
+
+### Terminal rejection snapshots
+
+[Terminal rejection history](../../SPEC.md#terminal-rejection-history) has
+two owners. The planning store reconstructs the chain in ledger action order
+from the canonical pre-terminal materialization, then follows exact output
+references among rejection bindings. It verifies the selected bytes and
+rejection IDs. Each attempt owns its decoded values and proposed snapshot.
+The workspace store compares the read revision inside the existing exclusive
+workspace transaction before publishing any files. Stale reads return the
+kernel concurrent-update error for bounded reread and recomputation. Existing
+action callers retain their public API and replay semantics. No new persisted
+fields, process locks or mutable shared state are required.

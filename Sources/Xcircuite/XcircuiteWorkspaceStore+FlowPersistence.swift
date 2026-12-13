@@ -884,6 +884,26 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         expectedContent: Data? = nil,
         replacementContent: Data? = nil
     ) async throws -> FlowRunLedger {
+        try await appendActionArtifacts(
+            artifacts,
+            action: action,
+            expectedRevision: nil,
+            retentionRole: retentionRole,
+            replacingProjectArtifactAt: projectArtifactPath,
+            expectedContent: expectedContent,
+            replacementContent: replacementContent
+        )
+    }
+
+    func appendActionArtifacts(
+        _ artifacts: [XcircuitePreparedArtifact],
+        action: FlowRunActionRecord,
+        expectedRevision: Int?,
+        retentionRole: XcircuiteActionArtifactRetentionRole = .producedOutputs,
+        replacingProjectArtifactAt projectArtifactPath: String? = nil,
+        expectedContent: Data? = nil,
+        replacementContent: Data? = nil
+    ) async throws -> FlowRunLedger {
         let runID = action.runID
         try FlowIdentifierValidator().validate(runID, kind: .runID)
         if let stageID = action.stageID {
@@ -997,6 +1017,13 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 throw FlowRunLedgerPersistenceError.decodingFailed(error.localizedDescription)
             }
             try validateLedgerProjection(ledger, requestedRunID: runID)
+            if let expectedRevision, ledger.runManifest.revision != expectedRevision {
+                throw FlowRunLedgerPersistenceError.concurrentUpdate(
+                    runID: runID,
+                    expectedRevision: expectedRevision,
+                    actualRevision: ledger.runManifest.revision
+                )
+            }
             try verifyRetainedArtifacts(in: ledger)
             try verifyDecisionProjections(for: ledger)
 

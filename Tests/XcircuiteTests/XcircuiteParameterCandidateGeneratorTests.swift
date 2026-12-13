@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import DesignFlowKernel
 import Foundation
 import Testing
 import Xcircuite
@@ -208,6 +209,99 @@ struct XcircuiteParameterCandidateGeneratorTests {
         #expect(nominalTrace.feedbackCandidateIDs == [rejectedCandidate.candidateID])
         #expect(nominalTrace.feedbackStatuses == ["rejected"])
         #expect((nominalTrace.feedbackPenalty ?? 0) > 0)
+    }
+
+    @Test func terminalRejectionsPreserveEveryPrefixAcrossWriters() async throws {
+        let root = try makeTemporaryRoot("terminal-rejections")
+        defer { removeTemporaryRoot(root) }
+        let runID = "run-rejections"
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let history = XcircuitePlanningArtifactStore(workspaceStore: store)
+        try await prepareTestRun(runID: runID, store: store)
+        let records = try (0..<4).map { index in
+            try rejectedPlanRecord(
+                runID: runID, problemID: "problem", planID: "plan-\(index)",
+                status: "rejected", candidateID: "candidate-\(index)"
+            )
+        }
+        let original = try await history.appendRejectedPlan(records[0], runID: runID, projectRoot: root)
+        try await finalizeTestRun(runID: runID, stageResults: [], store: store)
+        let first = try await history.appendRejectedPlan(records[1], runID: runID, projectRoot: root)
+        let secondStore = try XcircuiteWorkspaceStore(projectRoot: root)
+        let other = XcircuitePlanningArtifactStore(workspaceStore: secondStore)
+        async let left = history.appendRejectedPlan(records[2], runID: runID, projectRoot: root)
+        async let right = other.appendRejectedPlan(records[3], runID: runID, projectRoot: root)
+        _ = try await (left, right)
+
+        let reopened = try XcircuiteWorkspaceStore(projectRoot: root)
+        let ledger = try await reopened.loadAttestedRunLedger(runID: runID)
+        let actions = ledger.actions.filter { $0.actionKind == "planning.recordRejectedPlan" }
+        try #require(actions.count == 3)
+        #expect(actions.first?.outputs == [first.reference])
+        var prior = original
+        var prefix = [records[0].rejectionID]
+        for action in actions {
+            #expect(action.inputs == [prior.reference])
+            let binding = try #require(ledger.artifacts.first { action.outputs == [$0.reference] })
+            let stored = try await readJSONLines(XcircuiteRejectedPlanRecord.self, from: binding.path, store: reopened)
+            let ids = stored.map(\.rejectionID)
+            #expect(ids.count == prefix.count + 1)
+            #expect(ids.starts(with: prefix))
+            prefix = ids
+            prior = binding
+        }
+        #expect(Set(prefix) == Set(records.map(\.rejectionID)))
+        let base = try await readJSONLines(XcircuiteRejectedPlanRecord.self, from: original.path, store: reopened)
+        #expect(base.map(\.rejectionID) == [records[0].rejectionID])
+        await #expect(throws: XcircuitePlanningArtifactError.duplicateRejectedPlan(rejectionID: records[0].rejectionID)) {
+            _ = try await history.appendRejectedPlan(records[0], runID: runID, projectRoot: root)
+        }
+        let unchanged = try await reopened.loadAttestedRunLedger(runID: runID)
+        #expect(unchanged.runManifest.revision == ledger.runManifest.revision)
+    }
+
+    @Test func terminalRejectionsRefuseTamperedSnapshotAndOrphanHistory() async throws {
+        let root = try makeTemporaryRoot("invalid-terminal-history")
+        defer { removeTemporaryRoot(root) }
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        let history = XcircuitePlanningArtifactStore(workspaceStore: store)
+        for runID in ["tampered", "orphan"] {
+            try await prepareTestRun(runID: runID, store: store)
+            if runID == "orphan" {
+                let path = try ArtifactRelativePath(segments: [
+                    ".xcircuite", "runs", runID, "planning", "rejected-plan-snapshots", "orphan.jsonl",
+                ])
+                _ = try await store.persistArtifact(
+                    content: Data(), logicalID: XcircuitePlanningArtifactStore.rejectedPlansArtifactID,
+                    relativePath: path, descriptor: .init(role: .output, kind: .other, format: .text),
+                    runID: runID, producer: nil, mode: .immutable
+                )
+            }
+            try await finalizeTestRun(runID: runID, stageResults: [], store: store)
+            if runID == "tampered" {
+                let initial = try rejectedPlanRecord(
+                    runID: runID, problemID: "problem", planID: "first", status: "blocked", candidateID: "a"
+                )
+                let binding = try await history.appendRejectedPlan(initial, runID: runID, projectRoot: root)
+                let ledger = try await store.loadAttestedRunLedger(runID: runID)
+                #expect(ledger.actions.last?.inputs == [])
+                try Data("changed".utf8).write(to: root.appending(path: binding.path))
+            }
+            let before = try await store.loadRunLedger(runID: runID)
+            let record = try rejectedPlanRecord(
+                runID: runID, problemID: "problem", planID: "next", status: "rejected", candidateID: "b"
+            )
+            do {
+                _ = try await history.appendRejectedPlan(record, runID: runID, projectRoot: root)
+                Issue.record("Invalid rejection history must prevent publication.")
+            } catch FlowRunLedgerPersistenceError.actionArtifactBindingMismatch where runID == "orphan" {
+                // No action owns the retained snapshot.
+            } catch XcircuiteWorkspaceStoreError.artifactIntegrityFailed where runID == "tampered" {
+                // The stored content differs from the action output.
+            }
+            let after = try await store.loadRunLedger(runID: runID)
+            #expect(after == before)
+        }
     }
 
     @Test func rejectedPlanLedgerRejectsCorruptedExistingJSONL() async throws {

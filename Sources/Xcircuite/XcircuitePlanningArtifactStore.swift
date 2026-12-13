@@ -215,45 +215,44 @@ public struct XcircuitePlanningArtifactStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let encodedRecord = try encoder.encode(record)
-        let ledger = try await store.loadRunLedger(runID: runID)
-        if ledger.runManifest.status.isTerminal {
-            let priorReference = ledger.actions.reversed()
-                .lazy
-                .flatMap(\.outputs)
-                .first {
-                    $0.artifactID == Self.rejectedPlansArtifactID
-                }
+        for _ in 0..<8 {
+            let ledger = try await store.loadRunLedger(runID: runID)
             let priorBinding: FlowArtifactBinding?
-            if let priorReference {
-                let matches = ledger.artifacts.filter { $0.reference == priorReference }
-                guard matches.count == 1, let match = matches.first else {
-                    throw XcircuitePlanningArtifactError.invalidArtifactBindingCardinality(
-                        logicalID: Self.rejectedPlansArtifactID,
-                        count: matches.count
-                    )
+            let existing: Data
+            if ledger.runManifest.status.isTerminal {
+                priorBinding = try terminalRejectionHead(in: ledger, basePath: path)
+                if let priorBinding {
+                    existing = try await store.loadArtifactContent(for: priorBinding)
+                } else {
+                    existing = Data()
                 }
-                priorBinding = match
             } else {
                 priorBinding = nil
-            }
-            let existing: Data
-            if let priorBinding {
-                existing = try await store.loadArtifactContent(for: priorBinding)
-            } else {
-                existing = Data()
+                existing = try await store.loadArtifactContent(at: relativePath) ?? Data()
             }
             let records = try decodeRejectedPlans(existing, runID: runID)
             guard !records.contains(where: { $0.rejectionID == record.rejectionID }) else {
-                throw XcircuitePlanningArtifactError.duplicateRejectedPlan(
-                    rejectionID: record.rejectionID
-                )
+                throw XcircuitePlanningArtifactError.duplicateRejectedPlan(rejectionID: record.rejectionID)
             }
             var updated = existing
-            if !updated.isEmpty, updated.last != 0x0A {
-                updated.append(0x0A)
-            }
+            if !updated.isEmpty, updated.last != 0x0A { updated.append(0x0A) }
             updated.append(encodedRecord)
             updated.append(0x0A)
+            if !ledger.runManifest.status.isTerminal {
+                do {
+                    return try await store.persistArtifact(
+                        content: updated,
+                        logicalID: Self.rejectedPlansArtifactID,
+                        relativePath: relativePath,
+                        descriptor: artifactDescriptor(format: .text),
+                        runID: runID,
+                        producer: planningProducer(),
+                        mode: .appendOnly
+                    )
+                } catch XcircuiteWorkspaceStoreError.appendOnlyArtifactConflict {
+                    continue
+                }
+            }
             let digest = try SHA256ContentDigester().digest(
                 data: updated,
                 using: .sha256
@@ -278,37 +277,53 @@ public struct XcircuitePlanningArtifactStore: Sendable {
                 outputs: [binding.reference],
                 createdAt: ledger.runManifest.finishedAt ?? ledger.runManifest.updatedAt
             )
-            _ = try await store.appendActionArtifacts(
-                [XcircuitePreparedArtifact(binding: binding, content: updated)],
-                action: action
-            )
-            return binding
-        }
-        for attempt in 0..<8 {
-            let existing = try await store.loadArtifactContent(at: relativePath) ?? Data()
-            let records = try decodeRejectedPlans(existing, runID: runID)
-            guard !records.contains(where: { $0.rejectionID == record.rejectionID }) else {
-                throw XcircuitePlanningArtifactError.duplicateRejectedPlan(rejectionID: record.rejectionID)
-            }
-            var updated = existing
-            if !updated.isEmpty, updated.last != 0x0A { updated.append(0x0A) }
-            updated.append(encodedRecord)
-            updated.append(0x0A)
             do {
-                return try await store.persistArtifact(
-                    content: updated,
-                    logicalID: Self.rejectedPlansArtifactID,
-                    relativePath: relativePath,
-                    descriptor: artifactDescriptor(format: .text),
-                    runID: runID,
-                    producer: planningProducer(),
-                    mode: .appendOnly
+                _ = try await store.appendActionArtifacts(
+                    [XcircuitePreparedArtifact(binding: binding, content: updated)],
+                    action: action,
+                    expectedRevision: ledger.runManifest.revision
                 )
-            } catch XcircuiteWorkspaceStoreError.appendOnlyArtifactConflict where attempt < 7 {
+                return binding
+            } catch FlowRunLedgerPersistenceError.concurrentUpdate {
                 continue
             }
         }
         throw XcircuitePlanningArtifactError.concurrentAppendConflict(path: path)
+    }
+
+    private func terminalRejectionHead(
+        in ledger: FlowRunLedger,
+        basePath: String
+    ) throws -> FlowArtifactBinding? {
+        let histories = ledger.artifacts.filter { $0.logicalID == Self.rejectedPlansArtifactID }
+        let mismatch = FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
+            runID: ledger.runID,
+            path: basePath
+        )
+        var remaining: [ArtifactReference: FlowArtifactBinding] = [:]
+        var head: FlowArtifactBinding?
+        for binding in histories {
+            guard binding.descriptor == artifactDescriptor(format: .text) else { throw mismatch }
+            if binding.path == basePath {
+                guard head == nil else { throw mismatch }
+                head = binding
+            } else {
+                guard remaining.updateValue(binding, forKey: binding.reference) == nil else {
+                    throw mismatch
+                }
+            }
+        }
+        for action in ledger.actions where action.actionKind == "planning.recordRejectedPlan" {
+            guard action.runID == ledger.runID, action.status == .succeeded,
+                  action.inputs == [head?.reference].compactMap({ $0 }),
+                  action.outputs.count == 1, let output = action.outputs.first,
+                  let next = remaining.removeValue(forKey: output) else {
+                throw mismatch
+            }
+            head = next
+        }
+        guard remaining.isEmpty else { throw mismatch }
+        return head
     }
 
     public func persistParameterCandidateSearchTrace(_ value: XcircuiteParameterCandidateSearchTrace, runID: String, projectRoot: URL) async throws -> FlowArtifactBinding {

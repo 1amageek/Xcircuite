@@ -1050,6 +1050,21 @@ struct XcircuiteRunLedgerPersistenceTests {
             createdAt: Date(timeIntervalSince1970: 1_700_000_011)
         )
 
+        let staleRevision = terminal.runManifest.revision - 1
+        let conflict = FlowRunLedgerPersistenceError.concurrentUpdate(
+            runID: runID, expectedRevision: staleRevision, actualRevision: terminal.runManifest.revision
+        )
+        await #expect(throws: conflict) {
+            _ = try await store.appendActionArtifacts(
+                [XcircuitePreparedArtifact(binding: binding, content: content)],
+                action: action,
+                expectedRevision: staleRevision
+            )
+        }
+        let unchanged = try await store.loadAttestedRunLedger(runID: runID)
+        #expect(unchanged == terminal)
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: binding.path).path))
+
         let updated = try await store.appendActionArtifacts(
             [XcircuitePreparedArtifact(binding: binding, content: content)],
             action: action

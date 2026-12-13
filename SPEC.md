@@ -136,3 +136,23 @@ the shared duplicate path check and allow distinct aliases of one binding.
 DRC and LVS retain their path-based lookup and independent producer checks.
 Verify these cases in the PEX and signoff executor suites. This is a local
 comparison of immutable records with no change to publication or storage.
+
+## Terminal rejection history
+
+A completed run keeps its original rejection file immutable. A successful
+post-run rejection appends exactly one distinct rejection ID to the last
+retained history, including any entries from before completion. Publish
+the new JSONL snapshot and the action referencing its predecessor together.
+Reject broken chains, duplicate IDs, wrong-run records and tampered bytes.
+Concurrent writers may retry a stale read within the existing eight-attempt
+budget. A stale writer must never publish a divergent history. Preserve
+explicit snapshot selection and refuse ambiguous feedback selectors.
+
+| Check | Evidence required |
+|---|---|
+| Read → publish → reload | Preserve the original bytes and every prefix, with exact action inputs and outputs. |
+| Two writers | Serialize distinct records without losing either, reject replay of a duplicate and refuse stale publication. |
+| Invalid history | Fail before a new snapshot or ledger revision becomes visible. |
+
+The bounded [history model](docs/formal/RejectionHistory.tla) checks the
+ordering rule. File attestation and transaction behavior require host tests.
