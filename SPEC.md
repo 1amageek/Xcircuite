@@ -224,3 +224,24 @@ share a digest. Reject an inconsistent native manifest before publishing the
 stage result. This projection introduces no new storage or state transitions.
 ReleaseFlowStageExecutorTests checks identical bytes, distinct producers,
 blocked handoff and preservation of authorization errors in the gate and file.
+
+## Analytical waveform reference v2
+
+Retain the v1 suite, waveform CSVs and historical results unchanged.
+The v2 acceptance suite uses the same decks, ordered sample coordinates,
+variable coverage, diagnostic expectations, interpolation rules, denominator
+and both 1e-9 limits. The suite ID distinguishes the references. Keep the
+wire schema at version 1. A failed case still fails the suite.
+
+| Input | Independent reference |
+|---|---|
+| DC, 1 kOhm | V = sweep, source current = -V/R |
+| AC, 1 kOhm and 159.1549 nF | H = 1/(1 + j 2 pi f RC), input = 1 + 0j, output = H, source current = (H - 1)/R |
+| Transient, 1 kOhm and 1 uF | The pulse rises linearly for 1 ps. With a = rise/RC and u = t/RC, Vout = (u - 1 + exp(-u))/a during the rise. Afterwards Vout = 1 - exp(a-u) (1 - exp(-a))/a. Source current = (Vout - Vin)/R. |
+
+Run python3 scripts/analytical-waveforms.py to check reproduction and
+xcircuite-flow assess-simulation-golden-corpus with the analytical-v2
+suite to measure the solver. Require the report and each expected gate
+to agree. The generator reads only the header and axis from v1 waveforms.
+Check all 67 transient samples. Compare native time points separately to
+diagnose interpolation error.
