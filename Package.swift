@@ -33,7 +33,7 @@ let package = Package(
         .package(url: "https://github.com/1amageek/DFTDesignDatabaseIntegration.git", revision: "ed92d49c7e5e36a4c5406e713527f272eda8f772"),
         .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "4a943882f45c21e618940c73d455c00fd3e05275"),
         .package(url: "https://github.com/1amageek/ToolQualification.git", revision: "4a2f804b9b1fe8a5f8e828c60832a9fd39668810"),
-        .package(url: "https://github.com/1amageek/DesignFlowKernel.git", revision: "cd46fe109eb70dfed1df296e918d64136e5620d9"),
+        .package(url: "https://github.com/1amageek/DesignFlowKernel.git", revision: "74987a6caecf44a68d1bd5c5594401a39c7b86ef"),
         .package(url: "https://github.com/1amageek/DRCEngine.git", revision: "0b8db0b2de8609cd5c8e6030564c73fe8defb168"),
         .package(url: "https://github.com/1amageek/LVSEngine.git", revision: "21063849afb4939676d1c91c862878214eb111eb"),
         .package(url: "https://github.com/1amageek/PEXEngine.git", revision: "ad62c03f7798450ae22d93e2509b18301ed83a27"),
@@ -49,7 +49,7 @@ let package = Package(
         .package(url: "https://github.com/1amageek/DFTEngine.git", revision: "46c2747d11fd90ee726586b08842f1f0abbb9783"),
         .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "93d3c6385c39db1501893748c345420266318194"),
         .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "a9ba154227114c091263f354eac072ba2a4a9d8a"),
-        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "479088d28b3e341bde8d41093a1f9ff1ad57aed5"),
+        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "cb3f1cf1349f122444038443820ca314c90353fe"),
         databaseFrameworkDependency,
     ],
     targets: [
