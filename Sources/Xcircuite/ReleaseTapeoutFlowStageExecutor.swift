@@ -149,6 +149,38 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
                 payload: engineResult.payload
             )
             try await context.checkCancellation()
+            let stream = injectedEngine == nil ? result.payload.streamOut : nil
+            let packager = result.provenance.producer
+            if let stream {
+                let generation = request.streamOut
+                let binding = stream.streamedArtifact
+                guard stream.generatedBy == "\(generation.generatorID)@\(generation.generatorVersion)",
+                      binding.descriptor == generation.output.descriptor,
+                      binding.availability == .local(
+                        artifactID: binding.reference.id,
+                        rootID: generation.output.rootID,
+                        relativePath: generation.output.relativePath
+                      ),
+                      result.artifactBindings.contains(binding) else {
+                    return support.failureResult(
+                        stageID: stageID,
+                        code: "RELEASE_STREAM_MANIFEST_MISMATCH",
+                        message: "Native stream output does not match its retained binding and generator."
+                    )
+                }
+            }
+            let resultBindings = try result.artifactBindings.map { binding in
+                guard binding == stream?.streamedArtifact else {
+                    return try binding.flowBinding(producer: packager)
+                }
+                let generator = try ProducerIdentity(
+                    kind: .engine,
+                    identifier: request.streamOut.generatorID,
+                    version: request.streamOut.generatorVersion,
+                    build: packager.build
+                )
+                return try binding.flowBinding(producer: generator)
+            }
             let artifact = try await support.persistResult(
                 result,
                 stageID: stageID,
@@ -156,9 +188,6 @@ public struct ReleaseTapeoutFlowStageExecutor: FlowStageExecutor {
                 context: context,
                 producer: result.provenance.producer
             )
-            let resultBindings = try result.artifactBindings.map {
-                try $0.flowBinding(producer: result.provenance.producer)
-            }
             return support.stageResult(
                 result: result,
                 stageID: stageID,

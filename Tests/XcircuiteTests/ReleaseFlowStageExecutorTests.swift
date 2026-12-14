@@ -89,7 +89,7 @@ struct ReleaseFlowStageExecutorTests {
 
         let result = try await ReleaseAuthorizationFlowStageExecutor(
             requestInput: .path("authorization-request.json"),
-            authorizerFactory: { _ in StubReleaseAuthorizer(status: .blocked) }
+            authorizerFactory: { _ in BlockedReleaseAuthorizer() }
         ).execute(
             stage: FlowStageDefinition(
                 stageID: "release.authorization",
@@ -99,9 +99,16 @@ struct ReleaseFlowStageExecutorTests {
         )
 
         #expect(result.status == .blocked)
+        let expected = FlowDiagnostic(
+            severity: .error,
+            code: "AUTHORIZATION_BLOCKED",
+            message: "Required evidence is missing."
+        )
+        #expect(result.diagnostics == [expected])
         #expect(result.gates == [FlowGateResult(
             gateID: "release-authorization",
-            status: .blocked
+            status: .blocked,
+            diagnostics: [expected]
         )])
         #expect(result.artifacts.contains {
             $0.artifactID == "release-authorization-request" && $0.role == .input
@@ -122,6 +129,7 @@ struct ReleaseFlowStageExecutorTests {
             ReleaseAuthorizationResult.self,
             from: authorizationResultData
         )
+        #expect(persistedAuthorization.diagnostics == [BlockedReleaseAuthorizer.diagnostic])
         #expect(persistedAuthorization.evidence.provenance.inputs.contains(
             authorizationRequestArtifact.reference
         ))
@@ -243,7 +251,19 @@ struct ReleaseFlowStageExecutorTests {
         let streamOut = try #require(result.artifacts.first {
             matches($0, destination: request.streamOut.output)
         })
-        #expect(streamOut.producer?.identifier == request.streamOut.generatorID)
+        let build = try ReleaseRuntimeIdentity.currentExecutableDigest()
+        let generator = try ProducerIdentity(
+            kind: .engine,
+            identifier: request.streamOut.generatorID,
+            version: request.streamOut.generatorVersion,
+            build: build
+        )
+        #expect(streamOut.producer == generator)
+        let packageResult = try #require(result.artifacts.first {
+            $0.artifactID == "release-tapeout-result"
+        })
+        #expect(packageResult.producer?.identifier == "native.release.tapeout")
+        #expect(packageResult.producer?.build == build)
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let retainedStream = try await store.loadArtifactContent(for: streamOut)
         let sourceStream = try Data(
@@ -968,17 +988,22 @@ struct ReleaseFlowStageExecutorTests {
     }
 }
 
-private struct StubReleaseAuthorizer: ReleaseAuthorizing {
-    let status: ReleaseAuthorizationStatus
+private struct BlockedReleaseAuthorizer: ReleaseAuthorizing {
+    static let diagnostic = DesignDiagnostic(
+        code: .trusted("AUTHORIZATION_BLOCKED"),
+        severity: .error,
+        summary: "Release authorization blocked.",
+        detail: "Required evidence is missing."
+    )
 
     func execute(_ request: ReleaseAuthorizationRequest) async throws -> ReleaseAuthorizationResult {
         let now = Date()
         return try ReleaseAuthorizationResult(
-            status: status,
-            signoffBundle: status == .authorized ? request.signoffBundle : nil,
-            exactReleaseBundle: status == .authorized ? request.exactReleaseBundle : nil,
+            status: .blocked,
+            signoffBundle: nil,
+            exactReleaseBundle: nil,
             approval: request.approval,
-            diagnostics: [],
+            diagnostics: [Self.diagnostic],
             provenance: try ExecutionProvenance(
                 producer: ProducerIdentity(
                     kind: .engine,

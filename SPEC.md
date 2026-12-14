@@ -209,3 +209,18 @@ content IDs as defined by CircuiteFoundation. Logical labels alone do not
 distinguish snapshots. Check symbolic bindings using both an unregistered
 operation and a registered mutation at its projected maturity. This changes
 only preflight checks and diagnostic reporting, without new state or I/O.
+
+## Native stream-out attribution
+
+| Stage output | Producer recorded by the flow |
+| --- | --- |
+| Exact native stream binding identified by the returned manifest | Requested generator ID and version with the native execution build |
+| Native packaging result and handoff | Packaging engine |
+| Injected packaging result | Reported engine, without inferring a native generator |
+
+A blocked geometric XOR gate must retain the same attribution as successful
+stream persistence. Match the full binding even when the source and stream
+share a digest. Reject an inconsistent native manifest before publishing the
+stage result. This projection introduces no new storage or state transitions.
+ReleaseFlowStageExecutorTests checks identical bytes, distinct producers,
+blocked handoff and preservation of authorization errors in the gate and file.
