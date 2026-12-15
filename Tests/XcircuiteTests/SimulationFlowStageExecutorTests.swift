@@ -990,7 +990,8 @@ struct SimulationFlowStageExecutorTests {
         #expect(lines.first == "frequency,output_noise_density,input_referred_noise_density,integrated_output_noise")
     }
 
-    @Test func poleZeroRunsFromFlowStageAndPersistsComplexWaveform() async throws {
+    @Test(arguments: [false, true])
+    func poleZeroRunsFromFlowStageAndPersistsComplexWaveform(withZero: Bool) async throws {
         let root = try makeTemporaryRoot("sim-pz")
         defer { removeTemporaryRoot(root) }
         let netlistURL = try writeText(
@@ -998,7 +999,7 @@ struct SimulationFlowStageExecutorTests {
             * pole-zero request
             V1 in 0 1
             R1 in out 1k
-            C1 out 0 1n
+            \(withZero ? "C1 in out 1n\nR2 out 0 1k" : "C1 out 0 1n")
             .pz in 0 out 0 vol pz
             .end
             """,
@@ -1027,18 +1028,32 @@ struct SimulationFlowStageExecutorTests {
         let summaryArtifact = try #require(stage.artifacts.first { $0.artifactID == "simulation-summary" })
         let summary = try decodeSimulationSummary(summaryArtifact, root: root)
         #expect(summary.summary.analysis == "pz")
-        #expect(summary.waveformVariables.contains { $0.hasPrefix("pole_real") })
-        #expect(summary.waveformVariables.contains { $0.hasPrefix("zero_real") })
-        #expect(summary.waveformVariables.contains { $0.hasPrefix("dc_gain_real") })
+        let roots = withZero ? ["pole_0", "zero_0"] : ["pole_0"]
+        let columns = (roots + ["dc_gain"]).flatMap { [$0 + "_real", $0 + "_imag"] }
+        #expect(summary.waveformVariables == columns)
 
         let waveformArtifact = try #require(stage.artifacts.first { $0.kind == .waveform })
         let waveform = try String(contentsOf: root.appending(path: waveformArtifact.path), encoding: .utf8)
         let lines = waveform.split(separator: "\n")
-        #expect(lines.count >= 2)
-        let header = try #require(lines.first)
-        #expect(header.contains("pole_real"))
-        #expect(header.contains("zero_real"))
-        #expect(header.contains("dc_gain_real"))
+        try #require(lines.count == 2)
+        #expect(String(lines[0]) == (["index"] + columns).joined(separator: ","))
+        let fields = lines[1].split(separator: ",", omittingEmptySubsequences: false)
+        let row = try fields.map { try #require(Double($0)) }
+        let gain = withZero ? 0.5 : 1.0
+        let expected: [Double] = withZero ? [0, -2e6, 0, -1e6, 0, gain, 0] : [0, -1e6, 0, gain, 0]
+        try #require(row.count == expected.count)
+        for (actual, reference) in zip(row, expected) {
+            #expect(abs(actual - reference) <= max(1, abs(reference)) * 1e-9)
+        }
+        let measurements = summary.measurements
+        let names = ["dc-gain", "pole:0:real", "pole:0:imag"] + (withZero ? ["zero:0:real", "zero:0:imag"] : [])
+        try #require(measurements.map(\.name) == names)
+        #expect(measurements[0].unit.isEmpty)
+        #expect(measurements.dropFirst().allSatisfy { $0.unit == "rad/s" })
+        let values = [gain] + Array(expected.dropFirst().dropLast(2))
+        for (measurement, reference) in zip(measurements, values) {
+            #expect(abs(measurement.value - reference) <= max(1, abs(reference)) * 1e-9)
+        }
     }
 
     @Test func fourierRunsFromFlowStageAndPersistsHarmonicWaveform() async throws {

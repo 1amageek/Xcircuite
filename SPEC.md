@@ -299,3 +299,10 @@ must expose missing coverage, including its gate, even if the domain remains.
 With an empty registry declared operations remain planned. The API and CLI
 must request implementation and test evidence, and must not infer readiness,
 execution authority or qualification from declarations.
+
+## Pole-zero flow evidence
+
+The flow persists the CoreSpice waveform projection and its actual roots.
+Verify the ordered complex columns, one index-zero row, SI units, DC gain
+and measurements against both H(s) = 1/(1+sRC) and H(s) = (1+sRC)/(2+sRC)
+with RC = 1 microsecond. No placeholder zero is valid for the low-pass case.
