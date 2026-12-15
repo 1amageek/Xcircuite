@@ -267,3 +267,13 @@ record and the same timestamps in provenance. Require exact equality after
 JSON reload. Preserve schema 2, tool and command binding, digest checks,
 exit status and refusal of altered evidence. A simulated process can test
 the receipt contract only.
+
+## Platform readiness operation identity
+
+The schema 5 assessor must require the exact electrical-signoff operation ID
+exported by the electrical domain in standalone, Agent and post-layout coverage.
+The standalone verification gate uses that same key. Removal of the operation
+must expose missing coverage, including its gate, even if the domain remains.
+With an empty registry declared operations remain planned. The API and CLI
+must request implementation and test evidence, and must not infer readiness,
+execution authority or qualification from declarations.

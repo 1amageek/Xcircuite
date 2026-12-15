@@ -11,7 +11,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             generatedAt: "2026-06-28T00:00:00Z"
         )
 
-        #expect(report.schemaVersion == 4)
+        #expect(report.schemaVersion == 5)
         #expect(report.reportID == "xcircuite-platform-capability-readiness")
         #expect(report.actionDomainRunID == "capability-run")
         #expect(report.summary.domainCount >= 5)
@@ -68,8 +68,8 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(humanReview.requiredOperations.missing.isEmpty)
         #expect(humanReview.requiredArtifacts.missing.isEmpty)
         #expect(humanReview.requiredVerificationGates.missing.isEmpty)
-        #expect(humanReview.plannedOperations.isEmpty)
-        #expect(!humanReview.nextActions.contains("implement-operation:lvs.waiver-review"))
+        #expect(humanReview.plannedOperations == humanReview.requiredOperations.present.sorted())
+        #expect(humanReview.nextActions.contains("implement-operation:lvs.waiver-review"))
 
         let standardFormats = try #require(report.milestones.first { $0.milestoneID == "standard-format-grounding" })
         #expect(standardFormats.status == .failed)
@@ -89,8 +89,8 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(postLayout.requiredVerificationGates.missing.isEmpty)
         #expect(postLayout.requiredOperations.present.contains("simulation.compare-post-layout"))
         #expect(postLayout.requiredArtifacts.present.contains("post-layout-comparison"))
-        #expect(postLayout.plannedOperations.isEmpty)
-        #expect(!postLayout.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
+        #expect(postLayout.plannedOperations == postLayout.requiredOperations.present.sorted())
+        #expect(postLayout.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
 
         let data = try JSONEncoder().encode(report)
         let decoded = try JSONDecoder().decode(XcircuitePlatformCapabilityReadinessReport.self, from: data)
@@ -253,10 +253,10 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(report.nextActions.contains("validate-operation:drc.import-foundry-rule-seed"))
     }
 
-    @Test func assessorKeepsMilestonePartialWhenRequiredOperationIsPlanned() async throws {
+    @Test func assessorReportsPlannedRecoverySeparatelyFromPartialECO() async throws {
         let snapshot = try snapshotWithOperation(
-            "pex.metric-recovery-objective",
-            maturity: "planned"
+            "physical.eco",
+            maturity: "partial"
         )
 
         let report = try XcircuitePlatformCapabilityReadinessAssessor().assess(
@@ -275,7 +275,11 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(postLayout.requiredOperations.missing.isEmpty)
         #expect(postLayout.requiredArtifacts.missing.isEmpty)
         #expect(postLayout.requiredVerificationGates.missing.isEmpty)
-        #expect(postLayout.plannedOperations == ["pex.metric-recovery-objective"])
+        #expect(postLayout.partialOperations == ["physical.eco"])
+        #expect(postLayout.plannedOperations == [
+            "electrical-signoff", "layout-command-replay", "pex.metric-recovery-objective",
+            "simulation.compare-post-layout", "timing.signal-integrity", "timing.sta",
+        ])
         #expect(postLayout.diagnostics.contains {
             $0.severity == "warning"
                 && $0.code == "required-operation-planned"
@@ -649,8 +653,8 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(report.actionDomainRunID == "pretty-capabilities")
         #expect(report.summary.failedCount == 5)
         #expect(report.status == .failed)
-        #expect(!report.nextActions.contains("implement-operation:lvs.waiver-review"))
-        #expect(!report.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
+        #expect(report.nextActions.contains("implement-operation:lvs.waiver-review"))
+        #expect(report.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
         #expect(!report.nextActions.contains("complete-operation:drc.import-foundry-rule-seed"))
         #expect(report.nextActions.contains("run-test-evidence:xci-runtime-local-signoff-flow"))
     }
@@ -704,8 +708,29 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(commandHelp.contains("inspect-platform-capabilities"))
         #expect(commandHelp.contains("--test-evidence"))
         #expect(commandHelp.contains("--out"))
-        #expect(commandHelp.contains("standalone signoff"))
+        #expect(commandHelp.contains("registry-projected"))
+        #expect(commandHelp.contains("--lineage-binding"))
+        #expect(commandHelp.contains("--execute-tests"))
         #expect(globalHelp.contains("inspect-platform-capabilities"))
+    }
+
+    @Test func removingElectricalSignoffExposesMissingOperationAndGate() throws {
+        var snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+            runID: "missing-electrical",
+            generatedAt: "2026-06-28T00:00:00Z"
+        )
+        let index = try #require(snapshot.domains.firstIndex { $0.domainID == "electrical-signoff" })
+        snapshot.domains[index].operations.removeAll { $0.operationID == "electrical-signoff" }
+        let report = XcircuitePlatformCapabilityReadinessAssessor().assess(actionDomainSnapshot: snapshot)
+        for id in ["standalone-local-signoff", "agent-operable-design-loop", "post-layout-improvement-loop"] {
+            let milestone = try #require(report.milestones.first { $0.milestoneID == id })
+            #expect(milestone.requiredOperations.missing == ["electrical-signoff"])
+            #expect(milestone.status == .failed)
+            if id == "standalone-local-signoff" {
+                #expect(milestone.requiredVerificationGates.missing == ["electrical-signoff"])
+            }
+        }
+        #expect(report.nextActions.contains("add-operation:electrical-signoff"))
     }
 
     @Test func assessorReportsMissingDomainOperationArtifactAndGate() async throws {
@@ -774,7 +799,9 @@ struct XcircuitePlatformCapabilityReadinessTests {
         let metricImprovement = try #require(simulation.operations.first {
             $0.operationID == "simulation.metric-improvement-objective"
         })
-        #expect(metricImprovement.maturity == "implemented")
+        #expect(metricImprovement.maturity == .planned)
+        #expect(metricImprovement.readinessState == .declared)
+        #expect(!metricImprovement.candidateMutationExecutable)
         #expect(metricImprovement.inputRefs.contains("post-layout-metric-report"))
         #expect(metricImprovement.inputRefs.contains("source-netlist-ref"))
         #expect(metricImprovement.inputRefs.contains("optional-rejected-plan-history"))
@@ -790,7 +817,9 @@ struct XcircuitePlatformCapabilityReadinessTests {
         let metricRecovery = try #require(pex.operations.first {
             $0.operationID == "pex.metric-recovery-objective"
         })
-        #expect(metricRecovery.maturity == "implemented")
+        #expect(metricRecovery.maturity == .planned)
+        #expect(metricRecovery.readinessState == .declared)
+        #expect(!metricRecovery.candidateMutationExecutable)
         #expect(metricRecovery.inputRefs.contains("post-layout-metric-report"))
         #expect(metricRecovery.inputRefs.contains("pex-technology-ref"))
         #expect(metricRecovery.producedArtifacts.contains("planning-problem"))
@@ -801,7 +830,9 @@ struct XcircuitePlatformCapabilityReadinessTests {
         let ruleSeedImport = try #require(drc.operations.first {
             $0.operationID == "drc.import-foundry-rule-seed"
         })
-        #expect(ruleSeedImport.maturity == "implemented")
+        #expect(ruleSeedImport.maturity == .planned)
+        #expect(ruleSeedImport.readinessState == .declared)
+        #expect(!ruleSeedImport.candidateMutationExecutable)
         #expect(ruleSeedImport.producedArtifacts.contains("layout-tech-database"))
         #expect(ruleSeedImport.producedArtifacts.contains("drc-foundry-rule-import-report"))
         #expect(ruleSeedImport.verificationGates.contains("deck-readiness"))

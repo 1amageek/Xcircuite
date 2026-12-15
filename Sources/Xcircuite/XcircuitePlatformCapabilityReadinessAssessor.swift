@@ -939,7 +939,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 requiredOperations: [
                     "dft.scan",
                     "drc.run-native",
-                    "electrical.signoff",
+                    "electrical-signoff",
                     "layout-command-replay",
                     "logic.elaborate",
                     "logic.simulate",
@@ -977,7 +977,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 requiredVerificationGates: [
                     "artifact-integrity",
                     "drc-artifacts",
-                    "electrical.signoff",
+                    "electrical-signoff",
                     "execution-provenance",
                     "logic.elaborate",
                     "logic.simulate",
@@ -1026,7 +1026,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 ],
                 requiredOperations: [
                     "drc.export-repair-hints",
-                    "electrical.signoff",
+                    "electrical-signoff",
                     "layout-command-replay",
                     "logic.elaborate",
                     "logic.simulate",
@@ -1172,7 +1172,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 ],
                 requiredOperations: [
                     "layout-command-replay",
-                    "electrical.signoff",
+                    "electrical-signoff",
                     "pex.metric-recovery-objective",
                     "physical.eco",
                     "simulation.compare-post-layout",
