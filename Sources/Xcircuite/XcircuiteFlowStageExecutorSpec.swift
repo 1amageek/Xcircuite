@@ -745,6 +745,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         public var nativeInput: XcircuitePEXNativeInputSpec?
         public var backendSelection: PEXBackendSelection
         public var options: PEXRunOptions?
+        public var staSPEFCornerID: PEXCornerID?
         public var tool: XcircuiteFlowToolSpec
 
         public init(
@@ -763,6 +764,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             nativeInput: XcircuitePEXNativeInputSpec? = nil,
             backendSelection: PEXBackendSelection,
             options: PEXRunOptions? = nil,
+            staSPEFCornerID: PEXCornerID? = nil,
             tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
         ) {
             self.stageID = stageID
@@ -780,6 +782,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             self.nativeInput = nativeInput
             self.backendSelection = backendSelection
             self.options = options
+            self.staSPEFCornerID = staSPEFCornerID
             self.tool = tool
         }
 
@@ -799,6 +802,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             case nativeInput
             case backendSelection
             case options
+            case staSPEFCornerID
             case tool
         }
 
@@ -822,6 +826,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             nativeInput = try container.decodeIfPresent(XcircuitePEXNativeInputSpec.self, forKey: .nativeInput)
             backendSelection = try container.decode(PEXBackendSelection.self, forKey: .backendSelection)
             options = try container.decodeIfPresent(PEXRunOptions.self, forKey: .options)
+            staSPEFCornerID = try container.decodeIfPresent(PEXCornerID.self, forKey: .staSPEFCornerID)
             tool = try container.decode(XcircuiteFlowToolSpec.self, forKey: .tool)
         }
 
@@ -842,6 +847,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             try container.encodeIfPresent(nativeInput, forKey: .nativeInput)
             try container.encode(backendSelection, forKey: .backendSelection)
             try container.encodeIfPresent(options, forKey: .options)
+            try container.encodeIfPresent(staSPEFCornerID, forKey: .staSPEFCornerID)
             try container.encode(tool, forKey: .tool)
         }
     }
@@ -1272,6 +1278,7 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                 nativeInput: spec.nativeInput,
                 backendSelection: spec.backendSelection,
                 options: spec.options ?? .default,
+                staSPEFCornerID: spec.staSPEFCornerID,
                 engine: DefaultPEXEngine.withDefaults()
             )
         case .coreSpiceSimulation(let spec):

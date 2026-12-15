@@ -35,7 +35,9 @@ struct PhysicalInverterTimingFixture: Sendable {
         let bytes = try Data(contentsOf: destination.appending(path: "INV.lib"))
         let parsed = try LibertyParser().parse(bytes)
         let library = try LibertyParser().parseCharacterized(bytes, cellNames: ["INV"], propagationCellNames: ["INV"])
-        let arcs = try parsed.cell(named: "INV").arcs(from: "in", to: "out")
+        let timingCell = try parsed.cell(named: "INV")
+        try #require(Set(timingCell.pins.map(\.name)) == Set(["in", "out"]))
+        let arcs = timingCell.arcs(from: "in", to: "out")
         #expect(arcs.count == 1)
         let arc = try #require(arcs.first)
         #expect(arc.sense == .negativeUnate)
@@ -49,7 +51,7 @@ struct PhysicalInverterTimingFixture: Sendable {
             .init(name: "in", direction: .input), .init(name: "out", direction: .output),
             .init(name: "vdd", direction: .bidirectional), .init(name: "vss", direction: .bidirectional)
         ], instances: [.init(name: "U1", cell: "INV", connections: [
-            "in": "in", "out": "out", "vdd": "vdd", "vss": "vss"
+            "in": "in", "out": "out"
         ])], nets: PhysicalInverterElectricalFixture.portNames.map {
             .init(name: $0, capacitance: $0 == "out" ? 50e-15 : 0)
         })
@@ -133,8 +135,9 @@ struct PhysicalInverterTimingFixture: Sendable {
             libraries: [.init(input: .artifact(libraryBinding), cornerIDs: [cornerID])],
             constraints: .artifact(constraints), pdkManifest: .artifact(pdkBinding),
             parasitics: .stageArtifact(.init(stageID: "pex.extract",
-                artifactID: "canonical-spef-roundtrip-fixture_nominal", kind: .parasitics, format: .spef)),
+                artifactID: "sta-spef-roundtrip-fixture_nominal", kind: .parasitics, format: .spef)),
             topDesignName: "TOP", processID: processID, pdkVersion: pdkVersion, pdkDigest: pdkDigest,
-            modeIDs: ["sample_nominal"], cornerIDs: [cornerID], analysisKinds: [.setup], requiresPostLayoutInputs: true))
+            modeIDs: ["sample_nominal"], cornerIDs: [cornerID], analysisKinds: [.setup], requiresPostLayoutInputs: true,
+            maximumInputBytes: 16 * 1024 * 1024))
     }
 }

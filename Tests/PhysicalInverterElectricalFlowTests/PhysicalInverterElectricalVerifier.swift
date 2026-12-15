@@ -131,10 +131,10 @@ enum PhysicalInverterElectricalVerifier {
         let connectivityBinding = try #require(stage.artifacts.first { $0.logicalID == connectivityRecord.id.rawValue })
         let checker = try JSONDecoder().decode(PEXSourceConnectivityReport.self,
             from: await store.verifiedData(for: connectivityBinding))
-        #expect(checker.status == .failed && !checker.isSatisfied)
-        #expect(checker.sourceNodeCount == 3 && checker.extractedPinNodeCount == 4 && checker.matchedPinNodeCount == 3)
-        #expect(checker.unmatchedExtractedPinNodes == ["vss"])
-        #expect(result.warnings.contains { $0.message.hasPrefix("Source-netlist connectivity:") })
+        #expect(checker.status == .passed && checker.isSatisfied)
+        #expect(checker.sourceNodeCount == 4 && checker.extractedPinNodeCount == 4 && checker.matchedPinNodeCount == 4)
+        #expect(checker.unmatchedExtractedPinNodes.isEmpty && checker.sourceOnlyNodes.isEmpty && checker.diagnostics.isEmpty)
+        #expect(!result.warnings.contains { $0.message.hasPrefix("Source-netlist connectivity:") })
         let ir = try #require(result.cornerResults.first?.ir)
         #expect(Set(ir.nets.map { $0.name.value }) == Set(PhysicalInverterElectricalFixture.portNames))
         for net in ir.nets {
@@ -146,17 +146,27 @@ enum PhysicalInverterElectricalVerifier {
         #expect(ir.elements.contains { $0.kind == .coupling && $0.nodeA.netName != $0.nodeB?.netName })
         #expect(ir.elements.filter { $0.kind == .resistor }.allSatisfy { $0.nodeA.netName == $0.nodeB?.netName })
         let raw = try #require(stage.artifacts.first { $0.logicalID == "spef-roundtrip-fixture_nominal" })
-        let canonical = try #require(stage.artifacts.first { $0.logicalID == "canonical-spef-roundtrip-fixture_nominal" })
-        #expect(raw.role == .output && canonical.role == .primary)
+        let alias = try #require(stage.artifacts.first { $0.logicalID == "canonical-spef-roundtrip-fixture_nominal" })
+        let canonical = try #require(stage.artifacts.first { $0.logicalID == "sta-spef-roundtrip-fixture_nominal" })
+        #expect(raw.role == .output && alias.role == .primary && canonical.role == .primary)
         #expect(canonical.kind == .parasitics && canonical.format == .spef)
-        #expect(raw.reference.id == canonical.reference.id && raw.reference != canonical.reference)
-        let sourceBytes = try await store.verifiedData(for: raw)
-        #expect(try await store.verifiedData(for: canonical) == sourceBytes)
+        #expect(raw.reference.id == alias.reference.id && raw.reference != alias.reference)
+        #expect(raw.reference.id != canonical.reference.id && raw.path != canonical.path)
+        let originalBytes = try await store.verifiedData(for: raw)
+        #expect(try await store.verifiedData(for: alias) == originalBytes)
+        let sourceBytes = try await store.verifiedData(for: canonical)
+        let original = try SPEFPEXParser().parse(.init(format: .spef,
+            fileURLs: [fixture.root.appending(path: raw.path)]),
+            context: .init(cornerID: fixture.law.cornerID, runID: result.runID,
+                topCell: "INV", technology: fixture.technology, options: .default))
         let roundtrip = try SPEFPEXParser().parse(.init(format: .spef,
             fileURLs: [fixture.root.appending(path: canonical.path)]),
             context: .init(cornerID: fixture.law.cornerID, runID: result.runID,
                 topCell: "INV", technology: fixture.technology, options: .default))
+        try operators(original: ir, roundtrip: original)
         try operators(original: ir, roundtrip: roundtrip)
+        #expect(original.elements == roundtrip.elements)
+        #expect(original.nets == roundtrip.nets)
         let source = try TimingCore.SPEFParser().parse(sourceBytes)
         #expect(Set(source.networks.map(\.name)) == Set(PhysicalInverterElectricalFixture.portNames))
         let caps = source.networks.flatMap(\.capacitances)
@@ -197,8 +207,10 @@ enum PhysicalInverterElectricalVerifier {
         for name in first.keys {
             try values(try #require(first[name]).map(\.value), try #require(second[name]).map(\.value))
         }
+        #expect(original.nets.count == roundtrip.nets.count)
         for net in original.nets {
             let parsed = try #require(roundtrip.nets.first { $0.name == net.name })
+            #expect(parsed.nodes.count == net.nodes.count)
             #expect(Set(parsed.nodes.map(\.name)) == Set(net.nodes.map(\.name)))
             #expect(Set(parsed.nodes.filter { $0.kind == .pin }.map(\.name)) == Set(net.nodes.filter { $0.kind == .pin }.map(\.name)))
         }

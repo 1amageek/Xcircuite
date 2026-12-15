@@ -120,7 +120,7 @@ struct PhysicalInverterElectricalFixture: Sendable {
         return store
     }
 
-    func pexExecutor(store: XcircuiteWorkspaceStore) async throws -> PEXFlowStageExecutor {
+    func pexExecutor(store: XcircuiteWorkspaceStore, timingCorner: PEXCornerID? = nil) async throws -> PEXFlowStageExecutor {
         func binding(_ path: String, _ id: String, _ kind: ArtifactKind,
             _ format: ArtifactFormat) async throws -> XcircuiteFlowInputReference {
             .artifact(try await store.makeArtifactBinding(forProjectRelativePath: path,
@@ -134,7 +134,7 @@ struct PhysicalInverterElectricalFixture: Sendable {
             nativeInput: .init(referenceInput: binding("native-reference.json", "native-reference", .other, .json),
                 configurationInput: binding("native-configuration.json", "native-configuration",
                     ArtifactKind(rawValue: PEXArtifactKind.nativeConfigurationInput.foundationRawValue), .json)),
-            backendSelection: .init(backendID: "native"), options: .default)
+            backendSelection: .init(backendID: "native"), options: .default, staSPEFCornerID: timingCorner ?? law.cornerID)
     }
 
     func preparedInput() throws -> NativePEXPreparedInput {

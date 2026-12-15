@@ -35,6 +35,23 @@ struct PhysicalInverterElectricalFlowTests {
         try fixture.verifyOriginals()
     }
 
+    @Test func rejectsUnrequestedSTACornerBeforeExtraction() async throws {
+        let fixture = try PhysicalInverterElectricalFixture.write(name: "inverter-corner-refusal")
+        defer { fixture.cleanup() }
+        let store = try await fixture.makeStore()
+        let executor = try await fixture.pexExecutor(store: store, timingCorner: "unrequested")
+        let result = try await run(fixture: fixture, store: store, executors: [executor],
+            runID: "corner-refusal", stages: [.init(stageID: "pex.extract", displayName: "Reject missing corner")])
+        let stage = try #require(result.stages.first)
+        #expect(result.status == .failed && stage.status == .failed)
+        #expect(stage.diagnostics.contains { $0.code == "PEX_STA_CORNER_INVALID" })
+        #expect(stage.artifacts.isEmpty)
+        #expect(!stage.gates.contains { $0.status == .passed })
+        let raw = fixture.root.appending(path: ".xcircuite/runs/corner-refusal/stages/pex.extract/raw")
+        #expect(!FileManager.default.fileExists(atPath: raw.path(percentEncoded: false)))
+        try fixture.verifyOriginals()
+    }
+
     @Test func rejectsAlteredCalibrationInput() async throws {
         let fixture = try PhysicalInverterElectricalFixture.write(name: "inverter-calibration-refusal")
         defer { fixture.cleanup() }

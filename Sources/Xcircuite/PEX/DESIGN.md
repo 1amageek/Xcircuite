@@ -69,3 +69,18 @@ source square and analytical resistance. Raw standard-file units cannot replace
 the captured coordinate contract consumed by the native input preparer.
 
 [NativePEXFlowIntegrationTests](../../../Tests/XcircuiteTests/NativePEXFlowIntegrationTests.swift) owns the native composition evidence; [PEXFlowStageExecutorTests](../../../Tests/XcircuiteTests/PEXFlowStageExecutorTests.swift) owns existing external and artifact-gate regressions. Focused native production flow tests must execute the real linked backend, retain exact configuration/calibration and technology/corner identities, reload manifest/ledger and retry captured inputs after original removal. Candidate tests execute native extraction with exact original input attestations, reject same-byte wrong descriptors, and verify reused base/corner technology yields one consumption identity. Admission tests must reject missing input, duplicate/empty corners, unused references, altered configuration/calibration and ambiguous/unbound/outside-project input. Existing external readiness and PEX artifact-gate tests remain valid. Dependency adoption verifies exact checked-out revisions in isolated scratch; no domain algorithm changes are owned here.
+
+The optional staSPEFCornerID in the public executor and retained PEX spec
+selects a separate STA materialization. The flow decodes the selection,
+checks the corresponding successful corner and unique available SPEF record
+and replays the default PEX writer against the verified producer bytes.
+Only this same IR may enter the PEX canonical terminal writer. Its primary
+sta-<producer logical ID> binding is immutable and participates in the
+integrity gate and ledger. The raw record and same-byte primary alias retain
+their existing identity. Failure to match, serialize or persist fails the
+stage. No new state machine or shared storage is required. Additional work
+is one sequential pair of writes in memory for the selected corner only,
+with cancellation checked between them. STA input limits remain consumer-owned.
+Select exactly one explicitly requested extraction corner. Unknown or duplicate
+IDs fail with PEX_STA_CORNER_INVALID before creating the raw directory,
+materializing a request or invoking extraction.

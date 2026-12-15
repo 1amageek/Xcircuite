@@ -20,6 +20,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
     private let directNativeInput: PEXNativeInputReference?
     private let backendSelection: PEXBackendSelection
     private let options: PEXRunOptions
+    private let staSPEFCornerID: PEXCornerID?
     private let engine: any PEXEngine.PEXRunning
     private let artifactBuilder: StageArtifactReferenceBuilder
 
@@ -44,6 +45,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         self.directNativeInput = request.nativeInput
         self.backendSelection = request.backendSelection
         self.options = request.options
+        self.staSPEFCornerID = nil
         self.engine = engine
         self.artifactBuilder = StageArtifactReferenceBuilder()
     }
@@ -61,7 +63,8 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         processProfile: PEXProcessProfileReference? = nil,
         nativeInput: XcircuitePEXNativeInputSpec? = nil,
         backendSelection: PEXBackendSelection,
-        options: PEXRunOptions = .default
+        options: PEXRunOptions = .default,
+        staSPEFCornerID: PEXCornerID? = nil
     ) -> PEXFlowStageExecutor {
         PEXFlowStageExecutor(
             stageID: stageID,
@@ -80,6 +83,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             nativeInput: nativeInput,
             backendSelection: backendSelection,
             options: options,
+            staSPEFCornerID: staSPEFCornerID,
             engine: DefaultPEXEngine.withDefaults()
         )
     }
@@ -99,6 +103,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         nativeInput: XcircuitePEXNativeInputSpec? = nil,
         backendSelection: PEXBackendSelection,
         options: PEXRunOptions = .default,
+        staSPEFCornerID: PEXCornerID? = nil,
         engine: any PEXEngine.PEXRunning
     ) {
         self.stageID = stageID
@@ -116,6 +121,7 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         self.directNativeInput = nil
         self.backendSelection = backendSelection
         self.options = options
+        self.staSPEFCornerID = staSPEFCornerID
         self.engine = engine
         self.artifactBuilder = StageArtifactReferenceBuilder()
     }
@@ -127,6 +133,13 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
         do {
             try await context.checkCancellation()
             try validate(stage: stage)
+            if let staSPEFCornerID, corners.filter({ $0.id == staSPEFCornerID }).count != 1 {
+                return failureResult(
+                    stageID: stage.stageID,
+                    code: "PEX_STA_CORNER_INVALID",
+                    message: "The selected STA corner must occur exactly once in the PEX request."
+                )
+            }
             let rawDirectory = try context.xcircuiteRunDirectory()
                 .appending(path: "stages")
                 .appending(path: stage.stageID)
@@ -652,9 +665,22 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
             ))
         }
 
+        let timingRecord: PEXArtifactRecord?
+        if let staSPEFCornerID, result.status == .success {
+            let records = result.artifactManifest.artifacts(kind: .spefRoundTrip, cornerID: staSPEFCornerID)
+            guard records.count == 1, let record = records.first, record.availability == .available else {
+                throw XcircuiteRuntimeError.invalidConfiguration("STA requires one available SPEF for the selected PEX corner.")
+            }
+            timingRecord = record
+        } else {
+            timingRecord = nil
+        }
         for artifact in result.artifactManifest.artifacts where artifact.availability == .available {
             let url = pexRunDirectory.appending(path: artifact.relativePath.stringValue)
             guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
+                if artifact.id == timingRecord?.id {
+                    throw XcircuiteRuntimeError.invalidConfiguration("The selected SPEF is missing.")
+                }
                 continue
             }
             let reference = try artifactReference(
@@ -679,6 +705,35 @@ public struct PEXFlowStageExecutor: FlowStageExecutor {
                     producer: reference.producer,
                     mode: .immutable
                 ))
+                if artifact.id == timingRecord?.id {
+                    try await context.checkCancellation()
+                    let corners = result.cornerResults.filter { $0.cornerID == artifact.cornerID }
+                    guard corners.count == 1, let corner = corners.first,
+                          corner.status == .success, let ir = corner.ir else {
+                        throw XcircuiteRuntimeError.invalidConfiguration("STA requires a single successful PEX corner with IR.")
+                    }
+                    let replay = try SPEFWriter().write(ir)
+                    guard content.elementsEqual(replay.utf8) else {
+                        throw XcircuiteRuntimeError.invalidConfiguration("The captured SPEF differs from the selected corner IR.")
+                    }
+                    try await context.checkCancellation()
+                    let writer = SPEFWriter(options: .init(terminalTokenProfile: .canonical))
+                    let timing = try writer.write(ir)
+                    try await context.checkCancellation()
+                    let binding = try await context.persistArtifact(
+                        Data(timing.utf8),
+                        artifactID: "sta-\(reference.artifactID)",
+                        stageID: stageID,
+                        directory: "sta",
+                        fileName: url.lastPathComponent,
+                        role: .primary,
+                        kind: .parasitics,
+                        format: .spef,
+                        producer: reference.producer,
+                        mode: .immutable
+                    )
+                    artifacts.append(binding)
+                }
             }
         }
         return artifacts

@@ -321,3 +321,16 @@ the suite ID, reference values, tolerance, case name or requested gate outcome.
 | API and CLI | Use the same resolved controls for every transient preparation and solve. Reject a second caller option and conflicting source grid or limit options. A conflict cannot satisfy an expected failure. |
 | Retention | Include the explicit settings in the report for exact replay. Legacy reports retain their existing shape and absent controls. Do not change the suite or existing flow policy. |
 | Verification | Retain v1 and its observed failures. Require both public entry points to pass all five analytical-v2 cases with identical inputs, 67 transient coordinates and both 1e-9 limits under explicit controls. Check a real budget exhaustion, conflict, invalid controls, unchanged defaults and repeated output. |
+
+## Separate terminal SPEF for timing
+
+An optional staSPEFCornerID on the PEX stage selects one successful corner.
+Omission preserves the legacy encoded spec, extraction and same-byte alias.
+Require one available producer round trip and one IR at that corner. Recreate
+the producer serialization from that IR, verify byte equality and publish a
+separate immutable primary STA view through the PEX canonical terminal writer.
+A missing, ambiguous, inconsistent or unrepresentable source must fail the
+request without a successful timing handoff. No inferred token substitutions.
+The original and physical candidate inverter suites must verify retained
+binding identity, exact terminal coverage and element multiplicity, endpoints
+and values across both PEX parses, then check actual STA consumption.
