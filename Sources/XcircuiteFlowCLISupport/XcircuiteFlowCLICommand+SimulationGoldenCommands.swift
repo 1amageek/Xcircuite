@@ -6,6 +6,7 @@ extension XcircuiteFlowCLICommand {
         var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
         var projectRoot: URL?
         var suiteURL: URL?
+        var policyURL: URL?
         var outputURL: URL?
         var artifactDirectory: URL?
         var pretty = false
@@ -14,6 +15,11 @@ extension XcircuiteFlowCLICommand {
             switch argument {
             case "--project-root":
                 projectRoot = URL(filePath: try parser.requiredValue(after: argument))
+            case "--transient-policy":
+                guard policyURL == nil else {
+                    throw XcircuiteFlowCLIError.invalidValue(option: argument, value: "duplicate option")
+                }
+                policyURL = URL(filePath: try parser.requiredValue(after: argument))
             case "--suite":
                 suiteURL = URL(filePath: try parser.requiredValue(after: argument))
             case "--out":
@@ -43,7 +49,15 @@ extension XcircuiteFlowCLICommand {
                 .appending(path: "assessments")
                 .appending(path: "simulation-golden")
                 .appending(path: suite.suiteID)
-        let report = try await SimulationGoldenCorpusRunner().run(
+        let runner: SimulationGoldenCorpusRunner
+        if let policyURL {
+            let data = try Data(contentsOf: policyURL)
+            let policy = try JSONDecoder().decode(SimulationGoldenTransientPolicy.self, from: data)
+            runner = SimulationGoldenCorpusRunner(transientPolicy: policy)
+        } else {
+            runner = SimulationGoldenCorpusRunner()
+        }
+        let report = try await runner.run(
             suite: suite,
             projectRoot: projectRoot,
             artifactDirectory: resolvedArtifactDirectory

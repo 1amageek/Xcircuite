@@ -609,3 +609,14 @@ workspace transaction before publishing any files. Stale reads return the
 kernel concurrent-update error for bounded reread and recomputation. Existing
 action callers retain their public API and replay semantics. No new persisted
 fields, process locks or mutable shared state are required.
+
+### Explicit golden transient controls
+
+The [assessment contract](../../SPEC.md#optional-transient-controls-for-waveform-assessment)
+is scoped to the native corpus runner. The caller supplies an immutable value
+that binds sampling to all solver limits. The runner owns this value and its
+native engine for the duration of the assessment. A separately injected engine
+cannot claim the policy. The report retains the selection. CoreSpice owns
+grid generation, limits, cancellation and errors. Existing flow factories
+and saved requests retain their current configuration and wire format.
+This adds no shared mutable state, execution ordering or lifecycle transition.

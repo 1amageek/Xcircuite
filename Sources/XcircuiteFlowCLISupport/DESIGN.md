@@ -68,3 +68,7 @@ Its evidence digest binds the exact retained candidate-plan artifact. It validat
 mount and evidence before mutation, persists mutation evidence first, then stores
 raw intent bytes, the exact assembled request and typed retention observation.
 The physical output names protectionStatus independently of mutation success.
+
+The corpus CLI passes a single explicit [transient policy](../../SPEC.md#optional-transient-controls-for-waveform-assessment)
+to the native runner. Reject duplicate input, unreadable files and invalid
+values before reporting a result. Omitted policy selects ordinary execution.

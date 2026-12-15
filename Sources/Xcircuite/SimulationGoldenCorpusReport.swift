@@ -58,6 +58,7 @@ public struct SimulationGoldenCorpusReport: Codable, Sendable, Hashable {
         }
     }
 
+    public let transientPolicy: SimulationGoldenTransientPolicy?
     public var schemaVersion: Int
     public var suiteID: String
     public var status: String
@@ -73,8 +74,10 @@ public struct SimulationGoldenCorpusReport: Codable, Sendable, Hashable {
         summary: Summary,
         coverageTags: [String],
         cases: [CaseResult],
-        diagnostics: [String] = []
+        diagnostics: [String] = [],
+        transientPolicy: SimulationGoldenTransientPolicy? = nil
     ) {
+        self.transientPolicy = transientPolicy
         self.schemaVersion = schemaVersion
         self.suiteID = suiteID
         self.status = status

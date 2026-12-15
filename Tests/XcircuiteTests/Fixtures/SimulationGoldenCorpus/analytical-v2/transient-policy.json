@@ -1,0 +1,12 @@
+{
+  "gradedGridResolution": 200000,
+  "limits": {
+    "maximumAcceptedSteps": 500000,
+    "maximumSolveAttempts": 2000000,
+    "maximumNewtonIterations": 5000000,
+    "maximumSavedScalars": 6000000,
+    "maximumMatrixDimension": 256,
+    "maximumWorkUnits": 1000000000,
+    "maximumBreakpoints": 100000
+  }
+}

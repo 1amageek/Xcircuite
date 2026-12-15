@@ -5,6 +5,7 @@ import CoreSpiceIO
 import DesignFlowKernel
 
 public struct SimulationGoldenCorpusRunner: Sendable {
+    private let transientPolicy: SimulationGoldenTransientPolicy?
     private let engine: any SimulationExecuting
     private let comparisonService: SimulationGoldenComparisonService
     private let identifierValidator: FlowIdentifierValidator
@@ -14,9 +15,17 @@ public struct SimulationGoldenCorpusRunner: Sendable {
         comparisonService: SimulationGoldenComparisonService = SimulationGoldenComparisonService(),
         identifierValidator: FlowIdentifierValidator = FlowIdentifierValidator()
     ) {
+        self.transientPolicy = nil
         self.engine = engine
         self.comparisonService = comparisonService
         self.identifierValidator = identifierValidator
+    }
+
+    public init(transientPolicy: SimulationGoldenTransientPolicy) {
+        self.transientPolicy = transientPolicy
+        self.engine = CoreSpiceSimulationEngine(transientPolicy: transientPolicy)
+        self.comparisonService = SimulationGoldenComparisonService()
+        self.identifierValidator = FlowIdentifierValidator()
     }
 
     public func run(
@@ -55,7 +64,8 @@ public struct SimulationGoldenCorpusRunner: Sendable {
             status: passedCount == caseResults.count ? "passed" : "failed",
             summary: summary,
             coverageTags: coverageTags,
-            cases: caseResults
+            cases: caseResults,
+            transientPolicy: transientPolicy
         )
     }
 
@@ -394,7 +404,7 @@ public struct SimulationGoldenCorpusRunner: Sendable {
     }
 
     private func isInfrastructureError(_ error: any Error) -> Bool {
-        if error is SimulationGoldenCorpusRunnerError {
+        if error is SimulationGoldenCorpusRunnerError || error is SimulationGoldenTransientPolicy.PolicyError {
             return true
         }
         let nsError = error as NSError

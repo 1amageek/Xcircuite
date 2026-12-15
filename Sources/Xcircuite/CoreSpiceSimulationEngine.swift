@@ -15,6 +15,7 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         let initial: [Node: Double]
         let guesses: [Node: Double]
     }
+    private let transientPolicy: SimulationGoldenTransientPolicy?
     private let policy: CoreSpiceSimulationPolicy
     private let producerIdentifier: String
     private let producerVersion: String
@@ -41,6 +42,13 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         producerIdentifier: String = "corespice",
         producerVersion: String = "1.0.0"
     ) {
+        self.init(policy: policy, producerIdentifier: producerIdentifier,
+                  producerVersion: producerVersion, transientPolicy: nil)
+    }
+
+    init(policy: CoreSpiceSimulationPolicy = .init(), producerIdentifier: String = "corespice",
+         producerVersion: String = "1.0.0", transientPolicy: SimulationGoldenTransientPolicy?) {
+        self.transientPolicy = transientPolicy
         self.policy = policy
         self.producerIdentifier = producerIdentifier
         self.producerVersion = producerVersion
@@ -462,8 +470,17 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
         guard step > 0, step.isFinite else {
             throw EngineError.unsupportedAnalysis(".tran without a positive time step")
         }
-        return try options.transientConfig(
-            executionLimits: CoreSpiceExecutionPolicy.numericalLimits, stopTime: stop,
+        var selected = options
+        if let transientPolicy {
+            guard options.transient.gradedGridResolution == nil,
+                  !options.executionLimitOptionsPresent, options.executionLimits == nil else {
+                throw SimulationGoldenTransientPolicy.PolicyError.conflictingSourceOptions
+            }
+            selected.transient.gradedGridResolution = transientPolicy.gradedGridResolution
+        }
+        return try selected.transientConfig(
+            executionLimits: transientPolicy?.limits ?? CoreSpiceExecutionPolicy.numericalLimits,
+            stopTime: stop,
             stepTime: step,
             startTime: numeric(spec.startTime),
             maxStep: numeric(spec.maxStep),

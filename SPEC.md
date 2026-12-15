@@ -306,3 +306,18 @@ The flow persists the CoreSpice waveform projection and its actual roots.
 Verify the ordered complex columns, one index-zero row, SI units, DC gain
 and measurements against both H(s) = 1/(1+sRC) and H(s) = (1+sRC)/(2+sRC)
 with RC = 1 microsecond. No placeholder zero is valid for the low-pass case.
+
+## Optional transient controls for waveform assessment
+
+The golden corpus caller may supply one immutable transient sampling policy.
+The CLI accepts a single `--transient-policy <path>` JSON object containing
+`gradedGridResolution` (UInt32 at least two) and `limits` (all seven positive
+CoreSpice TransientExecutionLimits). Decode and validate before running a case.
+Keep the original policy when this option is absent. Never infer settings from
+the suite ID, reference values, tolerance, case name or requested gate outcome.
+
+| Boundary | Guarantee |
+|---|---|
+| API and CLI | Use the same resolved controls for every transient preparation and solve. Reject a second caller option and conflicting source grid or limit options. A conflict cannot satisfy an expected failure. |
+| Retention | Include the explicit settings in the report for exact replay. Legacy reports retain their existing shape and absent controls. Do not change the suite or existing flow policy. |
+| Verification | Retain v1 and its observed failures. Require both public entry points to pass all five analytical-v2 cases with identical inputs, 67 transient coordinates and both 1e-9 limits under explicit controls. Check a real budget exhaustion, conflict, invalid controls, unchanged defaults and repeated output. |

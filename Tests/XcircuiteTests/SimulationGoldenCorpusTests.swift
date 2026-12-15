@@ -15,15 +15,17 @@ struct SimulationGoldenCorpusTests {
             removeTemporaryRoot(packageRoot)
             removeTemporaryRoot(artifactDirectory)
         }
-        let suite = try SimulationGoldenCorpusSuiteSpec.load(from: suiteURL(packageRoot: packageRoot))
+        let suite = try SimulationGoldenCorpusSuiteSpec.load(from: analyticalSuite(packageRoot))
+        let policy = try loadPolicy(packageRoot)
 
-        let report = try await SimulationGoldenCorpusRunner().run(
+        let report = try await SimulationGoldenCorpusRunner(transientPolicy: policy).run(
             suite: suite,
             projectRoot: packageRoot,
             artifactDirectory: artifactDirectory
         )
 
         #expect(report.schemaVersion == 2)
+        try checkAnalyticalReport(report, policy: policy)
 
         #expect(report.status == "passed")
         #expect(report.summary.caseCount == 5)
@@ -294,7 +296,8 @@ struct SimulationGoldenCorpusTests {
         let output = try await XcircuiteFlowCLICommand.run(arguments: [
             "assess-simulation-golden-corpus",
             "--project-root", packageRoot.path(percentEncoded: false),
-            "--suite", suiteURL(packageRoot: packageRoot).path(percentEncoded: false),
+            "--suite", analyticalSuite(packageRoot).path(percentEncoded: false),
+            "--transient-policy", policyFile(packageRoot).path(percentEncoded: false),
             "--out", outputURL.path(percentEncoded: false),
             "--pretty",
         ])
@@ -313,6 +316,8 @@ struct SimulationGoldenCorpusTests {
             .appending(path: stdoutReport.suiteID)
 
         #expect(stdoutReport == persistedReport)
+        let policy = try loadPolicy(packageRoot)
+        try checkAnalyticalReport(stdoutReport, policy: policy)
         #expect(stdoutReport.status == "passed")
         #expect(stdoutReport.summary.caseCount == 5)
         #expect(stdoutReport.coverageTags.contains("simulation.analysis.ac"))
@@ -353,6 +358,128 @@ struct SimulationGoldenCorpusTests {
         #expect(operation.verificationGates.contains("simulation-metric-gate"))
     }
 
+    @Test func defaultRunsRetainLegacyAndAnalyticalFailures() async throws {
+        let root = try materializeGoldenCorpusProject()
+        defer { removeTemporaryRoot(root) }
+        for (url, passes) in [(suiteURL(packageRoot: root), 2), (analyticalSuite(root), 4)] {
+            let suite = try SimulationGoldenCorpusSuiteSpec.load(from: url)
+            let report = try await SimulationGoldenCorpusRunner().run(suite: suite, projectRoot: root)
+            #expect(report.transientPolicy == nil)
+            #expect(report.status == "failed")
+            #expect(report.summary.passedCaseCount == passes)
+            let result = try #require(report.cases.first { $0.caseID == "tran-rc-step" })
+            let comparison = try #require(result.comparison)
+            #expect(comparison.gateStatus == "failed")
+            #expect(comparison.maxAbsoluteDelta > 1e-3)
+            let data = try JSONEncoder().encode(report)
+            #expect(!String(decoding: data, as: UTF8.self).contains("transientPolicy"))
+            let roundTrip = try JSONDecoder().decode(SimulationGoldenCorpusReport.self, from: data)
+            #expect(roundTrip == report)
+        }
+    }
+
+    @Test func rejectsInvalidAndDuplicateControlsBeforeWriting() async throws {
+        let root = try materializeGoldenCorpusProject()
+        defer { removeTemporaryRoot(root) }
+        let policy = try loadPolicy(root)
+        #expect(throws: SimulationGoldenTransientPolicy.PolicyError.invalidGridResolution(1)) {
+            try SimulationGoldenTransientPolicy(gradedGridResolution: 1, limits: policy.limits)
+        }
+        let file = policyFile(root)
+        let output = root.appending(path: "report.json")
+        let args = [
+            "assess-simulation-golden-corpus", "--project-root", root.path(),
+            "--suite", analyticalSuite(root).path(), "--out", output.path(),
+            "--transient-policy", file.path(),
+        ]
+        await #expect(throws: XcircuiteFlowCLIError.self) {
+            _ = try await XcircuiteFlowCLICommand.run(arguments: args + ["--transient-policy", file.path()])
+        }
+        let json = try String(contentsOf: file, encoding: .utf8)
+        for invalid in [json.replacingOccurrences(of: "2000000", with: "0"),
+                        json.replacingOccurrences(of: "200000,", with: "1,"), "{"] {
+            #expect(invalid != json)
+            try invalid.write(to: file, atomically: true, encoding: .utf8)
+            await #expect(throws: (any Error).self) {
+                _ = try await XcircuiteFlowCLICommand.run(arguments: args)
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: output.path()))
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".xcircuite").path()))
+    }
+
+    @Test func solveLimitStopsTheActualTransient() async throws {
+        let root = try materializeGoldenCorpusProject()
+        defer { removeTemporaryRoot(root) }
+        let original = try loadPolicy(root)
+        var limits = original.limits
+        limits.maximumSolveAttempts = 1
+        let policy = try SimulationGoldenTransientPolicy(
+            gradedGridResolution: original.gradedGridResolution, limits: limits
+        )
+        var suite = try SimulationGoldenCorpusSuiteSpec.load(from: analyticalSuite(root))
+        suite.cases = suite.cases.filter { $0.caseID == "tran-rc-step" }
+        let report = try await SimulationGoldenCorpusRunner(transientPolicy: policy).run(
+            suite: suite, projectRoot: root
+        )
+        let result = try #require(report.cases.first)
+        #expect(report.status == "failed")
+        #expect(result.diagnostics.contains { $0.contains("solveAttempts limit 1 exceeded by 2") })
+        #expect(result.candidateWaveformArtifact == nil)
+        #expect(result.comparison == nil)
+    }
+
+    @Test(arguments: ["trangridresolution=12", "tranmaxattempts=10"])
+    func sourcePolicyConflictCannotSatisfyExpectedFailure(option: String) async throws {
+        let root = try materializeGoldenCorpusProject()
+        defer { removeTemporaryRoot(root) }
+        let policy = try loadPolicy(root)
+        var suite = try SimulationGoldenCorpusSuiteSpec.load(from: analyticalSuite(root))
+        var item = try #require(suite.cases.first { $0.caseID == "tran-rc-step" })
+        item.expectedGateStatus = "failed"
+        item.expectedDiagnosticSubstrings = ["conflicts with source"]
+        suite.cases = [item]
+        let file = root.appending(path: item.netlistPath)
+        let source = try String(contentsOf: file, encoding: .utf8)
+        let deck = source.replacingOccurrences(of: ".end", with: ".options \(option)\n.end")
+        try deck.write(to: file, atomically: true, encoding: .utf8)
+        let report = try await SimulationGoldenCorpusRunner(transientPolicy: policy).run(
+            suite: suite, projectRoot: root
+        )
+        let result = try #require(report.cases.first)
+        #expect(report.status == "failed")
+        #expect(result.diagnostics.contains { $0.contains("conflicts with source") })
+        #expect(result.diagnostics.contains { $0.contains("infrastructure error") })
+        #expect(result.candidateWaveformArtifact == nil)
+    }
+
+    private func analyticalSuite(_ root: URL) -> URL {
+        suiteURL(packageRoot: root).deletingLastPathComponent()
+            .appending(path: "analytical-v2/simulation-golden-suite.json")
+    }
+
+    private func policyFile(_ root: URL) -> URL {
+        analyticalSuite(root).deletingLastPathComponent().appending(path: "transient-policy.json")
+    }
+
+    private func loadPolicy(_ root: URL) throws -> SimulationGoldenTransientPolicy {
+        let data = try Data(contentsOf: policyFile(root))
+        return try JSONDecoder().decode(SimulationGoldenTransientPolicy.self, from: data)
+    }
+
+    private func checkAnalyticalReport(
+        _ report: SimulationGoldenCorpusReport, policy: SimulationGoldenTransientPolicy
+    ) throws {
+        #expect(report.transientPolicy == policy)
+        #expect(report.suiteID == "simulation-golden-analytical-v2")
+        let result = try #require(report.cases.first { $0.caseID == "tran-rc-step" })
+        let comparison = try #require(result.comparison)
+        #expect(comparison.comparedPointCount == 67)
+        #expect(comparison.comparedVariables.map(\.variableName) == ["V(in)", "V(out)", "I(v1)"])
+        #expect(comparison.maxAbsoluteDelta <= 1e-9)
+        #expect(comparison.maxRelativeDelta <= 1e-9)
+    }
+
     private func suiteURL(packageRoot: URL) -> URL {
         packageRoot
             .appending(path: "Tests")
@@ -377,6 +504,10 @@ struct SimulationGoldenCorpusTests {
         let destination = root
             .appending(path: "Tests/XcircuiteTests/Fixtures/SimulationGoldenCorpus")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: resourceRoot.appending(path: "analytical-v2"),
+            to: destination.appending(path: "analytical-v2")
+        )
         for fileName in Self.goldenCorpusResourceNames {
             let data = try Data(contentsOf: resourceRoot.appending(path: fileName))
             try data.write(to: destination.appending(path: fileName), options: .atomic)

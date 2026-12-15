@@ -29,7 +29,7 @@ extension XcircuiteFlowCLICommand {
           xcircuite-flow inspect-release-bundle --project-root <path> --request <path> [--pretty]
           xcircuite-flow inspect-platform-capabilities [--run-id <id>] [--generated-at <timestamp>] [--test-evidence <path> --evidence-root <path> [--execute-tests]] [--pretty]
           xcircuite-flow compare-simulation-golden --golden-csv <path> --candidate-csv <path> [--max-absolute-delta <number>] [--max-relative-delta <number>] [--relative-delta-denominator-floor <number>] [--required-variable <name> ...] [--compare-variable <name> ...] [--no-interpolation] [--out <path>] [--pretty]
-          xcircuite-flow assess-simulation-golden-corpus --project-root <path> --suite <path> [--artifact-dir <path>] [--out <path>] [--pretty]
+          xcircuite-flow assess-simulation-golden-corpus --project-root <path> --suite <path> [--transient-policy <path>] [--artifact-dir <path>] [--out <path>] [--pretty]
           xcircuite-flow run --project-root <path> --run-spec <path> --runtime-config <path> [--database-host-config <path>] [--pretty]
           xcircuite-flow resume-run --project-root <path> --run-id <id> --runtime-config <path> [--database-host-config <path>] [--pretty]
           xcircuite-flow inspect-run --project-root <path> --run-id <id> [--pretty]
@@ -448,7 +448,7 @@ extension XcircuiteFlowCLICommand {
     public static var assessSimulationGoldenCorpusHelpText: String {
         """
         Usage:
-          xcircuite-flow assess-simulation-golden-corpus --project-root <path> --suite <path> [--artifact-dir <path>] [--out <path>] [--pretty]
+          xcircuite-flow assess-simulation-golden-corpus --project-root <path> --suite <path> [--transient-policy <path>] [--artifact-dir <path>] [--out <path>] [--pretty]
 
         Runs each SPICE netlist in a simulation golden corpus suite, compares the produced waveform against the checked-in golden waveform, writes per-case candidate waveform and comparison artifacts, and emits a corpus report with pass/fail counts and coverage tags.
         """
