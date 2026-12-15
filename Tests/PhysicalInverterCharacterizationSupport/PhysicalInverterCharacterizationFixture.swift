@@ -261,27 +261,42 @@ package struct PhysicalInverterCharacterizationFixture: Sendable {
         let resources = try SPICESimulationResources(maximumLiveBytes: 128 * 1024 * 1024,
             maximumTemporaryBytes: 128 * 1024 * 1024, maximumWorkUnits: 200000000,
             maximumHashedBytes: 4 * 1024 * 1024)
-        let circuit = try NativeCircuitPreparer().prepare(ir: ir, registry: .standard(),
-            operatingConditions: .init(temperatureKelvin: 300.15),
-            limits: .init(maximumDeviceCount: 5, maximumMatrixDimension: 8,
-                maximumAllocationBytes: 128 * 1024 * 1024,
-                mosPreparationLimits: .init(maximumRetainedBytes: 1024 * 1024,
-                    maximumTemporaryBytes: 1024 * 1024, maximumDiagnosticBytes: 65536,
-                    maximumWorkUnits: 1000000),
-                mosPreparationConditions: .init(ambientKelvin: 300.15, nominalKelvin: 300.15,
-                    analysisCapabilities: [.dc, .transient], maximumStressIterations: 1)),
-            numericalLimits: policy.limits, resources: resources)
+        let preparationLimits = try MOSPreparationLimits(maximumRetainedBytes: 1024 * 1024,
+            maximumTemporaryBytes: 1024 * 1024, maximumDiagnosticBytes: 65536,
+            maximumWorkUnits: 1000000)
+        let conditions = try MOSPreparationConditions(ambientKelvin: 300.15, nominalKelvin: 300.15,
+            analysisCapabilities: [.dc, .transient])
+        let limits = SPICENativeExecutionLimits(maximumDeviceCount: 5, maximumMatrixDimension: 8,
+            maximumAllocationBytes: 128 * 1024 * 1024, mosPreparationLimits: preparationLimits,
+            mosPreparationConditions: conditions)
+        let circuit: PreparedNativeCircuit
+        do {
+            circuit = try NativeCircuitPreparer().prepare(ir: ir, registry: .standard(),
+                operatingConditions: .init(temperatureKelvin: 300.15), limits: limits,
+                numericalLimits: policy.limits, resources: resources)
+        } catch SPICENativePreparationError.resource(let cause as TransientExecutionError) {
+            throw cause
+        }
         let plan = circuit.plan
         let config = TransientConfig(stopTime: policy.stopTime, executionLimits: policy.limits,
             maxTimeStep: policy.maxTimeStep, initialTimeStep: policy.maxTimeStep,
-            minTimeStep: 1e-18, initialMethod: .backwardEuler, lteTolerance: 0.5,
+            minTimeStep: 1e-18, preferredMethod: .backwardEuler, lteTolerance: 0.5,
             maxTimeStepReductions: 30, shrinkFactor: 0.5, useInitialConditions: false,
             gminSteppingThreshold: 5,
             gminStepping: GminStepping(initialGmin: 1e-3, finalGmin: 1e-12, reductionFactor: 10, maxSteps: 5))
         let convergence = ConvergenceConfig(abstol: 1e-12, reltol: 1e-3, vntol: 1e-4,
             maxIterations: 200, gmin: 1e-6, minDamping: 0.1, opticalPowerTolerance: 1e-9)
-        let completedRun = try await TransientAnalysis(config: config, convergenceConfig: convergence, onStepAccepted: onStepAccepted).run(
-            circuit: consume circuit, solver: SparseLUSolver(), observer: nil, cancellation: cancellation)
+        let analysis = TransientAnalysis(config: config, convergenceConfig: convergence,
+            onStepAccepted: onStepAccepted)
+        let completedRun: NativeCircuitRun<TransientResult>
+        do {
+            completedRun = try await analysis.run(circuit: consume circuit,
+                solver: SparseLUSolver(), observer: nil, cancellation: cancellation)
+        } catch SPICENativeExecutionError.cancelled {
+            throw AnalysisError.cancelled
+        } catch SPICENativeExecutionError.numerical(let cause as TransientExecutionError) {
+            throw cause
+        }
         defer { withExtendedLifetime(completedRun) {} }
         let result = completedRun.result
         try checkCancellation(cancellation)
