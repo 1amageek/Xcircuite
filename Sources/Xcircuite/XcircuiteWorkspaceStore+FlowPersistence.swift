@@ -14,6 +14,8 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         do {
             _ = try await loadArtifactContent(for: binding)
             return ArtifactIntegrity()
+        } catch XcircuiteWorkspaceStoreError.missingArtifact(let path) {
+            return ArtifactIntegrity(issues: [.missingFile(path)])
         } catch XcircuiteWorkspaceStoreError.artifactIntegrityFailed(_, let issues) {
             return ArtifactIntegrity(issues: issues)
         } catch {
@@ -1708,6 +1710,8 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             ).data(for: binding)
         } catch let error as XcircuiteWorkspaceStoreError {
             throw error
+        } catch ArtifactAccessError.resourceUnavailable {
+            throw XcircuiteWorkspaceStoreError.missingArtifact(binding.path)
         } catch ArtifactAccessError.byteCountMismatch(let expected, let actual) {
             throw XcircuiteWorkspaceStoreError.artifactIntegrityFailed(
                 path: binding.availabilityDescription,

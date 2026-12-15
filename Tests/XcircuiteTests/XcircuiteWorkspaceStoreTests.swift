@@ -707,6 +707,16 @@ struct XcircuiteWorkspaceStoreTests {
         await #expect(throws: XcircuiteWorkspaceStoreError.missingArtifact(path)) {
             _ = try await store.verify(binding)
         }
+        let missing = await store.verifyArtifact(binding)
+        #expect(missing.issues == [.missingFile(path)])
+
+        let file = root.appending(path: path)
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try FileManager.default.createSymbolicLink(atPath: file.path, withDestinationPath: "absent-target")
+        let rejected = await store.verifyArtifact(binding)
+        #expect(rejected.issues.map(\.code) == [.unreadableFile])
     }
 
     private func makeTemporaryRoot() throws -> URL {

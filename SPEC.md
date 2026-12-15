@@ -225,6 +225,19 @@ stage result. This projection introduces no new storage or state transitions.
 ReleaseFlowStageExecutorTests checks identical bytes, distinct producers,
 blocked handoff and preservation of authorization errors in the gate and file.
 
+## Missing local review artifacts
+
+| Root-relative access result | Workspace verification | Review integrity |
+|---|---|---|
+| resourceUnavailable from the local descriptor reader | missingArtifact with the exact relative path | missingFile with the same path |
+| Rejected link or inaccessible path | readFailed | unreadableFile |
+| Changed byte count or digest | artifactIntegrityFailed | Preserve the observed discrepancy |
+
+Use the classification from the original checked read. No additional path
+lookup, state transition or storage is needed. XcircuiteWorkspaceStoreTests
+covers the throwing and nonthrowing paths. Studio must distinguish a deleted
+report from changed reports in one retained run.
+
 ## Analytical waveform reference v2
 
 Retain the v1 suite, waveform CSVs and historical results unchanged.
