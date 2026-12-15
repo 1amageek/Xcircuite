@@ -249,6 +249,17 @@ simulation record. Retain classical devices, native noise and source conditions.
 This migration adds no storage or lifecycle. Positive BSIM execution requires
 a separate exact model binding and new numerical evidence.
 
+## Retained review and CLI lifecycle
+
+The review commands retain the original run artifacts. A new action publishes
+its immutable content reference with its logical role and location in the
+updated ledger, manifest and evidence. Evidence retains the original provenance.
+Compare validation locations to the root-qualified availability description.
+Dashboard, contract and history inputs must be retained before the run
+completes. A later request can reuse identical retained inputs. Registering a
+new immutable input in the terminal ledger must fail. Raw workspace writes
+do not register an input or establish evidence.
+
 ## Analytical waveform reference v2
 
 Retain the v1 suite, waveform CSVs and historical results unchanged.

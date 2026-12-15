@@ -84,7 +84,7 @@ struct XcircuiteFlowLifecycleCLITests {
         )
         #expect(validation.runID == runID)
         #expect(validation.packetArtifactIntegrity?.status == .verified)
-        #expect(validation.packetPath == packet.artifact.path)
+        #expect(validation.packetPath == packet.artifact.availabilityDescription)
 
         let envelope: FlowRunReleaseEnvelopeBuildResult = try await runCLI(
             "build-release-envelope",
@@ -97,13 +97,23 @@ struct XcircuiteFlowLifecycleCLITests {
         #expect(envelope.artifact.path.contains("/qualification/release-envelope-sha256-"))
 
         let ledger = try await store.loadRunLedger(runID: runID)
-        let artifactIDs = Set(ledger.actions.flatMap(\.outputs).map(\.artifactID))
-        #expect(artifactIDs.contains(DefaultFlowRunStageArtifactLadderBuilder.artifactID))
-        #expect(artifactIDs.contains(DefaultFlowRunDecisionPacketBuilder.artifactID))
-        #expect(artifactIDs.contains(DefaultFlowRunReleaseEnvelopeBuilder.artifactID))
-        #expect(ledger.artifacts == baselineLedger.artifacts)
-        #expect(ledger.runManifest.artifacts == baselineLedger.runManifest.artifacts)
-        #expect(ledger.evidence == baselineLedger.evidence)
+        let outputs = Set(ledger.actions.flatMap(\.outputs))
+        for binding in [ladder.artifact, packet.artifact, envelope.artifact] {
+            #expect(outputs.contains(binding.reference))
+            #expect(ledger.artifacts.contains(binding))
+            #expect(await store.verifyArtifact(binding).isVerified)
+        }
+        let retained = Set(baselineLedger.artifacts)
+        #expect(retained.isSubset(of: Set(ledger.artifacts)))
+        let added = ledger.artifacts.filter { !retained.contains($0) }
+        #expect(Set(added.map(\.reference)) == outputs.subtracting(baselineLedger.actions.flatMap(\.outputs)))
+        #expect(ledger.runManifest.artifacts == ledger.artifacts)
+        #expect(ledger.runManifest.status == baselineLedger.runManifest.status)
+        #expect(ledger.runManifest.finishedAt == baselineLedger.runManifest.finishedAt)
+        let evidence = try #require(ledger.evidence)
+        #expect(evidence.provenance == baselineLedger.evidence?.provenance)
+        #expect(Set(evidence.artifacts) == Set(ledger.artifacts.map(\.reference)))
+        #expect(evidence.artifacts.count == ledger.artifacts.count)
     }
 
     @Test func releaseEvidenceAndRetentionCommandsPersistVerifiableArtifacts() async throws {
@@ -111,18 +121,11 @@ struct XcircuiteFlowLifecycleCLITests {
         defer { removeTemporaryRoot(root) }
         let runID = "run-lifecycle-retention"
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        try await createRunFixture(
-            runID: runID,
-            status: .succeeded,
-            stageStatus: .succeeded,
-            requiresApproval: false,
-            store: store
-        )
         let recordedAt = Date()
         let timestamp = ISO8601DateFormatter().string(from: recordedAt)
-        let dashboardPath = ".xcircuite/runs/\(runID)/inputs/signoff-dashboard.json"
-        let contractPath = ".xcircuite/runs/\(runID)/inputs/contract-report.json"
-        let historyPath = ".xcircuite/runs/\(runID)/inputs/release-history.jsonl"
+        let dashboardPath = ".xcircuite/external-inputs/\(runID)/signoff-dashboard.json"
+        let contractPath = ".xcircuite/external-inputs/\(runID)/contract-report.json"
+        let historyPath = ".xcircuite/external-inputs/\(runID)/release-history.jsonl"
         try await store.writeWorkspaceText(
             """
             {
@@ -165,19 +168,6 @@ struct XcircuiteFlowLifecycleCLITests {
             to: contractPath
         )
 
-        let evidence: FlowRunReleaseEvidenceCollectionResult = try await runCLI(
-            "collect-release-evidence",
-            root: root,
-            runID: runID,
-            additionalArguments: [
-                "--signoff-dashboard", try await store.url(for: dashboardPath).path(percentEncoded: false),
-                "--contract-report", try await store.url(for: contractPath).path(percentEncoded: false),
-            ]
-        )
-        #expect(evidence.runID == runID)
-        #expect(evidence.artifacts.count == 3)
-        #expect(evidence.diagnostics.isEmpty)
-
         var historyEntry = FlowRunReleaseHistoryEntry(
             sequence: 1,
             entryID: "entry-1",
@@ -193,6 +183,47 @@ struct XcircuiteFlowLifecycleCLITests {
         var historyData = try encoder.encode(historyEntry)
         historyData.append(Data("\n".utf8))
         try await store.write(historyData, to: historyPath)
+
+        func retain(_ source: String, _ name: String, _ id: String, _ descriptor: ArtifactDescriptor) async throws -> FlowArtifactBinding {
+            let data = try await store.read(from: source)
+            let path = try ArtifactRelativePath(segments: [".xcircuite", "runs", runID, "inputs", "release", name])
+            return try await store.persistProjectArtifact(content: data, logicalID: id,
+                relativePath: path, descriptor: descriptor, producer: nil, mode: .immutable)
+        }
+        let report = ArtifactDescriptor(role: .input, kind: .report, format: .json)
+        let retained = try await [
+            retain(dashboardPath, "signoff-dashboard.json", "release-signoff-dashboard-input", report),
+            retain(contractPath, "contract-report.json", "release-contract-report-input", report),
+            retain(dashboardPath, "retention-source-dashboard.json", "retention-source-dashboard", report),
+            retain(historyPath, "retention-history.jsonl", "retention-history",
+                ArtifactDescriptor(role: .input, kind: .release, format: try ArtifactFormat(rawValue: "json-lines")))
+        ]
+        try await createRunFixture(
+            runID: runID,
+            status: .succeeded,
+            stageStatus: .succeeded,
+            requiresApproval: false,
+            store: store, retainedInputs: retained
+        )
+        let forbidden = try ArtifactRelativePath(segments: [".xcircuite", "runs", runID, "inputs", "release", "unretained.json"])
+        await #expect(throws: XcircuiteWorkspaceStoreError.terminalRunArtifactMutation(runID: runID, path: forbidden.stringValue)) {
+            _ = try await store.persistArtifact(content: Data("{}".utf8), logicalID: "unretained",
+                relativePath: forbidden, descriptor: report, runID: runID, producer: nil, mode: .immutable)
+        }
+        #expect(try await store.artifactExists(at: forbidden) == false)
+
+        let evidence: FlowRunReleaseEvidenceCollectionResult = try await runCLI(
+            "collect-release-evidence",
+            root: root,
+            runID: runID,
+            additionalArguments: [
+                "--signoff-dashboard", try await store.url(for: dashboardPath).path(percentEncoded: false),
+                "--contract-report", try await store.url(for: contractPath).path(percentEncoded: false),
+            ]
+        )
+        #expect(evidence.runID == runID)
+        #expect(evidence.artifacts.count == 3)
+        #expect(evidence.diagnostics.isEmpty)
 
         let retentionBuild: FlowRunReleaseRetentionIndexBuildResult = try await runCLI(
             "build-retention-index",
@@ -294,15 +325,15 @@ struct XcircuiteFlowLifecycleCLITests {
             uniqueKeysWithValues: evidence.artifacts.map { ($0.artifactID, $0) }
         )
         #expect(requirements["retained-corpus-history"]?.artifactPaths == [
-            try #require(evidenceByID["qualification-corpus-history"]).path,
+            try #require(evidenceByID["qualification-corpus-history"]).availabilityDescription,
         ])
         #expect(requirements["performance-envelope"]?.artifactPaths == [
-            try #require(evidenceByID["qualification-performance-envelope"]).path,
+            try #require(evidenceByID["qualification-performance-envelope"]).availabilityDescription,
         ])
         #expect(requirements["contract-audit"]?.artifactPaths == [
-            try #require(evidenceByID["qualification-contract-audit"]).path,
+            try #require(evidenceByID["qualification-contract-audit"]).availabilityDescription,
         ])
-        #expect(requirements["retention-index"]?.artifactPaths == [changedRetentionBinding.path])
+        #expect(requirements["retention-index"]?.artifactPaths == [changedRetentionBinding.availabilityDescription])
     }
 
     @Test func approvalCommandBindsPersistedPlanAndStageEvidence() async throws {
@@ -423,7 +454,8 @@ struct XcircuiteFlowLifecycleCLITests {
         status: FlowRunStatus,
         stageStatus: FlowStageStatus,
         requiresApproval: Bool,
-        store: XcircuiteWorkspaceStore
+        store: XcircuiteWorkspaceStore,
+        retainedInputs: [FlowArtifactBinding] = []
     ) async throws {
         let stageID = "001-analysis"
         let plan = FlowRunPlan(
@@ -471,7 +503,7 @@ struct XcircuiteFlowLifecycleCLITests {
             kind: .other,
             store: store
         )
-        let references = [planReference, stageResultReference, summaryReference]
+        let references = [planReference, stageResultReference, summaryReference] + retainedInputs
         let now = Date()
         let startedAt: Date? = status == .created ? nil : now
         let finishedAt: Date? = switch status {
