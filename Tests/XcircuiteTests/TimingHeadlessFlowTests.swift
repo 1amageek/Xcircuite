@@ -235,22 +235,24 @@ struct TimingHeadlessFlowTests {
         }) != nil)
     }
 
-    @Test("SI stage persists a reviewable result and fails its gate on violations", .timeLimit(.minutes(1)))
-    func signalIntegrityStagePersistsResult() async throws {
+    @Test("SI stage persists a reviewable result and fails its gate on violations", .timeLimit(.minutes(1)), arguments: [false, true])
+    func signalIntegrityStagePersistsResult(unknownNets: Bool) async throws {
         let projectRoot = try makeProjectRoot(name: "timing-si-headless")
         let pdkDigest = try writeSTAInputs(to: projectRoot)
+        let victim = unknownNets ? "victim" : "out"
+        let aggressor = unknownNets ? "aggressor" : "in"
         try """
         *SPEF "IEEE 1481-1998"
         *CAP_UNIT 1 PF
         *RES_UNIT 1 OHM
-        *D_NET victim 0.03
+        *D_NET \(victim) 0.03
         *CONN
-        *P victim O
+        *P \(victim) O
         *CAP
-        1 victim 0.01
-        2 victim aggressor 0.02
+        1 \(victim) 0.01
+        2 \(victim) \(aggressor) 0.02
         *RES
-        1 victim aggressor 100
+        1 \(victim) \(aggressor) 100
         *END
         """.write(to: projectRoot.appending(path: "positive.spef"), atomically: true, encoding: .utf8)
         let context = try await makeContext(projectRoot: projectRoot, runID: "si-headless")
@@ -270,9 +272,30 @@ struct TimingHeadlessFlowTests {
             stage: FlowStageDefinition(stageID: "timing.signal-integrity", displayName: "Signal integrity"),
             context: context
         )
+        let binding = try #require(result.artifacts.first { $0.artifactID == "timing-signal-integrity-result" })
+        let store = try XcircuiteWorkspaceStore(projectRoot: projectRoot)
+        let bytes = try await store.loadArtifactContent(for: binding)
+        let retained = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        let payload = try #require(retained["payload"] as? [String: Any])
+        if unknownNets {
+            #expect(result.status == .blocked)
+            #expect(result.gates.first?.status == .blocked)
+            #expect(result.diagnostics.contains { $0.code == "timing.signal_integrity.invalid_input" })
+            #expect(retained["status"] as? String == "blocked")
+            #expect(payload["parasiticReduction"] == nil)
+            return
+        }
         #expect(result.status == .succeeded)
         #expect(result.gates.first?.status == .failed)
-        #expect(result.artifacts.contains { $0.artifactID == "timing-signal-integrity-result" })
+        #expect(retained["status"] as? String == "completed")
+        #expect(payload["violationCount"] as? Int == 1)
+        let delay = try #require(payload["worstDeltaDelay"] as? Double)
+        #expect(abs(delay - 1.38e-12) < 1e-25)
+        let effective = try #require(payload["effectiveConfiguration"] as? [String: Any])
+        let reduction = try #require(payload["parasiticReduction"] as? [String: Any])
+        let policy = try #require(reduction["policyID"] as? String)
+        #expect(policy == "equipotential-cap-load-v1")
+        #expect(effective["reductionPolicyID"] as? String == policy)
     }
 
     private func makeProjectRoot(name: String) throws -> URL {

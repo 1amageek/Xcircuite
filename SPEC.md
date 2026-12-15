@@ -377,3 +377,12 @@ against the original GDS identity with input role and producer, and all
 execution inputs against that request. Require human review gating and
 same-run resume without re-executing successful stages. This is a test
 decision and no external approval or manufacturing qualification.
+
+## Signal integrity admission and retained flow results
+
+Use TimingEngine schema 4. Test the existing unrelated victim and aggressor
+names as a blocked design join. With the same physical values on the actual
+out and in nets require a completed calculation, one failed numerical gate,
+1.38 ps delta delay against 1 ps and exact reduction identity in the retained
+report. Require completed SI with missing reduction to be rejected through
+construction, persisted decoding and release intake, for either producer.
