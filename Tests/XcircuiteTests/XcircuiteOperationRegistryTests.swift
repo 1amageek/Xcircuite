@@ -110,7 +110,7 @@ struct XcircuiteOperationRegistryTests {
             inputReader: EmptyMutationInputReader()
         )
 
-        #expect(registrations.count == 11)
+        #expect(registrations.count == 13)
         #expect(Set(registrations.map(\.registration.key.domainID)) == [
             XcircuiteCanonicalMutationRegistrations.domainID,
         ])
@@ -118,19 +118,23 @@ struct XcircuiteOperationRegistryTests {
             "circuit.structural",
             "dft.design",
             "layout.physical",
+            "logic.actual-cell-artifacts",
             "logic.gate",
             "logic.power-intent",
             "logic.rtl",
             "parasitic.corner-bound",
             "pdk.process",
+            "pdk.profile",
             "physical.implementation",
             "standard-cell.library",
             "timing.design",
         ])
         #expect(registrations.allSatisfy { $0.targetFacetIDs.count == 1 })
+        let profile = try #require(registrations.first { $0.targetFacetIDs.first?.rawValue == "pdk.profile" })
+        #expect(profile.compiler is ProfileCanonicalMutationCompiler)
+        #expect(profile.requiredVerification.map(\.kind) == [.review, .approval])
         #expect(registrations.allSatisfy {
-            $0.requiredVerification.contains { $0.kind == .flowStage }
-                && $0.requiredVerification.contains { $0.kind == .review }
+            $0.requiredVerification.contains { $0.kind == .review }
                 && $0.requiredVerification.contains { $0.kind == .approval }
         })
         let verificationContracts: [String: Set<String>] = Dictionary(
@@ -153,6 +157,8 @@ struct XcircuiteOperationRegistryTests {
             }
         )
         #expect(verificationContracts == [
+            "logic.actual-cell-artifacts": ["logic.equivalence|logic-equivalence-result"],
+            "pdk.profile": [],
             "circuit.structural": [
                 "simulation.core-spice|corespice-simulation-result",
                 "signoff.lvs|lvs-execution-result",
@@ -181,7 +187,7 @@ struct XcircuiteOperationRegistryTests {
         let logicRegistrations = registrations.filter {
             $0.targetFacetIDs.first?.rawValue.hasPrefix("logic.") == true
         }
-        #expect(logicRegistrations.count == 3)
+        #expect(logicRegistrations.count == 4)
         #expect(logicRegistrations.allSatisfy {
             $0.compiler is XcircuiteLogicMutationPlanCompiler
         })
@@ -331,7 +337,7 @@ struct XcircuiteOperationRegistryTests {
         let segment = try #require(plan.segments.first)
         #expect(plan.baseRevision == baseRevision)
         #expect(segment.targetFacet.rawValue == "logic.rtl")
-        #expect(segment.adapterVersion == "3.0.0")
+        #expect(segment.adapterVersion == "4.0.0")
         #expect(segment.identityPlan.provisionalEntityIDs.count == 2)
         #expect(
             segment.identityPlan.provisionalRelationOccurrenceIDs.count == 1
@@ -356,13 +362,17 @@ struct XcircuiteOperationRegistryTests {
             blockers: missingStageBlockers
         )
 
-        #expect(missingStageBlockers.count == registrations.count)
-        #expect(registrations.allSatisfy {
+        let staged = registrations.filter { $0.targetFacetIDs.first?.rawValue != "pdk.profile" }
+        #expect(staged.count == 12)
+        #expect(missingStageBlockers.count == staged.count)
+        #expect(staged.allSatisfy {
             blockedRegistry.readiness(for: $0.registration.key) == .blocked
-                && !blockedRegistry.isCandidateMutationExecutable(
-                    $0.registration.key
-                )
+                && !blockedRegistry.isCandidateMutationExecutable($0.registration.key)
         })
+        let profile = try #require(registrations.first { $0.targetFacetIDs.first?.rawValue == "pdk.profile" })
+        #expect(blockedRegistry.readiness(for: profile.registration.key) == .registered)
+        #expect(blockedRegistry.isCandidateMutationExecutable(profile.registration.key))
+        #expect(profile.requiredVerification.map(\.kind) == [.review, .approval])
 
         let registeredStageIDs = Set(registrations.flatMap {
             $0.requiredVerification.compactMap {
