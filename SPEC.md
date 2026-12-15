@@ -347,3 +347,22 @@ With the last horizontal track at 3100 require metV and a contained hv
 contact. Require native routing, actual DEF and LEF, exact endpoint
 and via contact identity, 0.141 ohm, unchanged IR and current-density checks.
 No endpoint selection is performed by the host when access is ambiguous.
+
+## Runtime trust fixture and retry checks
+
+Corpus-checked DRC and LVS test requests must pin the test authority's
+expected assessment policy by tool ID before evaluation, independently of
+the descriptor and returned evidence. Missing or cross-tool policy must block
+execution before any attempt. This synthetic qualification exercises runtime
+trust logic only. A retry test must require the exact attempt count before
+indexing live or retained attempts. A persisted registry projection includes
+PDK and tool qualification domains and preserves declared-only operations.
+
+Promotion assessment fingerprints must name the exact local root and path
+in API and CLI responses. The manifest stores the relative path.
+
+For a 32-stage native DRC run require a nonempty, contiguous live prefix
+within the 20-second subscription and verify completion of all stages.
+After execution, follow from the last delivered sequence with no waiting.
+The terminal snapshot must be successful and the combined stream must have
+exactly 66 ordered events, including when the first subscription completed.

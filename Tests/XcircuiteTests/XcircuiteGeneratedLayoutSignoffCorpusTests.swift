@@ -213,12 +213,12 @@ extension XcircuiteFlowRuntimeTests {
                         FlowStageDefinition(
                             stageID: "007-drc",
                             displayName: "DRC",
-                            requiredTool: drcRequirement()
+                            requiredTool: try drcRequirement()
                         ),
                         FlowStageDefinition(
                             stageID: "008-lvs",
                             displayName: "LVS",
-                            requiredTool: lvsRequirement()
+                            requiredTool: try lvsRequirement()
                         ),
                         FlowStageDefinition(
                             stageID: "009-pex",
@@ -1209,7 +1209,7 @@ extension XcircuiteFlowRuntimeTests {
         #expect(promotionAssessment.suggestedActions.contains {
             $0.actionKind == "run-generated-layout-external-oracle-cases"
         })
-        #expect(promotionAssessment.assessmentArtifact?.path == ".xcircuite/validation/generated-layout-signoff/generated-layout-signoff-ladder/promotion-assessment.json")
+        #expect(promotionAssessment.assessmentArtifact?.path == "local:xcircuite-project/.xcircuite/validation/generated-layout-signoff/generated-layout-signoff-ladder/promotion-assessment.json")
 
         let validationPath = try #require(validation.validationArtifact?.path)
         let validationURL = root.appending(path: validationPath)
@@ -1234,7 +1234,7 @@ extension XcircuiteFlowRuntimeTests {
         #expect(cliAssessment.status == .readyForExternalCaseExpansion)
         #expect(
             cliAssessment.assessmentArtifact?.path ==
-                ".xcircuite/validation/generated-layout-signoff/generated-layout-signoff-ladder/promotion-assessment.json"
+                "local:xcircuite-project/.xcircuite/validation/generated-layout-signoff/generated-layout-signoff-ladder/promotion-assessment.json"
         )
 
         let manifest = try await workspaceStore.loadManifest()
@@ -1326,7 +1326,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     ),
                 ]
             )
@@ -1483,7 +1483,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement(),
+                        requiredTool: try drcRequirement(),
                         retryPolicy: FlowStageRetryPolicy(
                             maxAttempts: 2,
                             retryableDiagnosticCodes: ["DRC_EXECUTION_ERROR"]
@@ -1568,7 +1568,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     ),
                 ]
             )
@@ -1678,7 +1678,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     ),
                 ]
             )
@@ -1765,7 +1765,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "008-lvs",
                         displayName: "LVS",
-                        requiredTool: lvsRequirement()
+                        requiredTool: try lvsRequirement()
                     ),
                 ]
             )

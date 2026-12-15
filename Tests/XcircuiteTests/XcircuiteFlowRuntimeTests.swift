@@ -42,7 +42,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     ),
                 ]
             )
@@ -95,7 +95,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement(requiredQualifiedEvidenceKinds: [.corpus])
+                        requiredTool: try drcRequirement(requiredQualifiedEvidenceKinds: [.corpus])
                     ),
                 ]
             ),
@@ -234,10 +234,7 @@ extension XcircuiteFlowRuntimeTests {
             descriptors: [SignoffToolDescriptors.nativeDRC()]
         )
 
-        let scope = try QualifiedToolFixtures.qualificationScope(toolID: "native-drc")
-        let policy = try #require(scope.assessmentPolicyArtifact)
-        var requirement = drcRequirement()
-        requirement.assessmentPolicyArtifact = policy
+        let requirement = try drcRequirement()
         let result = try await runtime.run(
             request: FlowOperationRequest(
                 workspaceID: try await workspaceID(projectRoot: root),
@@ -385,6 +382,58 @@ extension XcircuiteFlowRuntimeTests {
         #expect(report.requiredPostVariables.contains { $0.variableName == "V(out_pex)" && $0.present })
     }
 
+    @Test(arguments: [false, true])
+    func runtimeRejectsMissingOrCrossToolAssessmentPolicy(crossTool: Bool) async throws {
+        let root = try makeTemporaryRoot("runtime-policy-refusal")
+        defer { removeTemporaryRoot(root) }
+        let layoutURL = try writeLayout(cleanLayout(), root: root)
+        let engineState = FlakyDRCEngineState()
+        let runtime = try await makeQualifiedRuntime(
+            projectRoot: root,
+            executors: [
+                DRCFlowStageExecutor(
+                    stageID: "007-drc",
+                    toolID: "native-drc",
+                    request: DRCRequest(
+                        layoutURL: layoutURL,
+                        topCell: "TOP",
+                        backendSelection: DRCBackendSelection(backendID: "native")
+                    ),
+                    engine: FlakyDRCEngine(state: engineState)
+                ),
+            ],
+            descriptors: [SignoffToolDescriptors.nativeDRC()]
+        )
+
+        var requirement = try drcRequirement()
+        if crossTool {
+            let lvs = try lvsRequirement()
+            let mismatched = try #require(lvs.assessmentPolicyArtifact)
+            requirement.assessmentPolicyArtifact = mismatched
+        } else {
+            requirement.assessmentPolicyArtifact = nil
+        }
+        let result = try await runtime.run(
+            request: FlowOperationRequest(
+                workspaceID: try await workspaceID(projectRoot: root),
+                runID: "run-policy-refusal",
+                intent: "Reject invalid DRC policy before dispatch",
+                stages: [
+                    FlowStageDefinition(stageID: "007-drc", displayName: "DRC", requiredTool: requirement),
+                ]
+            )
+        )
+        let stage = try #require(result.stages.first)
+        #expect(result.status == .blocked)
+        #expect(stage.status == .blocked)
+        #expect(stage.attempts.isEmpty)
+        #expect(await engineState.executionCount() == 0)
+        #expect(stage.gates.contains {
+            $0.gateID == "tool-trust" && $0.status == .failed
+                && $0.diagnostics.contains { $0.code == "QUALIFICATION_EVIDENCE_ASSESSMENT_FAILED" }
+        })
+    }
+
     @Test func runtimeRetriesTransientDRCExecutorFailureAndPersistsAttempts() async throws {
         let root = try makeTemporaryRoot("runtime-drc-retry")
         defer { removeTemporaryRoot(root) }
@@ -416,7 +465,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement(),
+                        requiredTool: try drcRequirement(),
                         retryPolicy: FlowStageRetryPolicy(
                             maxAttempts: 2,
                             retryableDiagnosticCodes: ["DRC_EXECUTION_ERROR"]
@@ -430,7 +479,7 @@ extension XcircuiteFlowRuntimeTests {
         #expect(await engineState.executionCount() == 2)
         let stage = try #require(result.stages.first)
         #expect(stage.status == .succeeded)
-        #expect(stage.attempts.count == 2)
+        try #require(stage.attempts.count == 2)
         #expect(stage.attempts[0].diagnosticCodes.contains("DRC_EXECUTION_ERROR"))
         #expect(stage.attempts[0].retryDecision.shouldRetry)
         #expect(stage.attempts[0].retryDecision.reason == .retryableDiagnosticMatched)
@@ -443,7 +492,7 @@ extension XcircuiteFlowRuntimeTests {
             [FlowStageAttemptRecord].self,
             from: ".xcircuite/runs/run-drc-retry/stages/007-drc/attempts.json"
         )
-        #expect(attempts.map(\.attemptIndex) == [1, 2])
+        try #require(attempts.map(\.attemptIndex) == [1, 2])
         #expect(attempts[0].retryDecision.matchedDiagnosticCodes == ["DRC_EXECUTION_ERROR"])
 
         let ledger = try await store.loadRunLedger(runID: "run-drc-retry")
@@ -494,7 +543,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     ),
                 ]
             )
@@ -516,12 +565,14 @@ extension XcircuiteFlowRuntimeTests {
             "logic-design",
             "logic-execution",
             "lvs-signoff",
+            "pdk",
             "pex-extraction",
             "physical-design",
             "release",
             "rtl-verification",
             "simulation-analysis",
             "timing-signoff",
+            "tool-qualification",
         ]))
         #expect(snapshot.domains.allSatisfy { $0.schemaVersion == 1 })
         #expect(snapshot.domains.allSatisfy { !$0.ownerPackages.isEmpty })
@@ -578,7 +629,9 @@ extension XcircuiteFlowRuntimeTests {
         let pexRecovery = try #require(pexDomain.operations.first {
             $0.operationID == "pex.metric-recovery-objective"
         })
-        #expect(pexRecovery.maturity == "implemented")
+        #expect(pexRecovery.maturity == .planned)
+        #expect(pexRecovery.readinessState == .declared)
+        #expect(!pexRecovery.candidateMutationExecutable)
         #expect(pexRecovery.producedArtifacts.contains("planning-problem"))
         #expect(operationsByDomain["simulation-analysis"]?.isSuperset(of: [
             "simulation.import-spice",
@@ -595,7 +648,9 @@ extension XcircuiteFlowRuntimeTests {
         let metricImprovement = try #require(simulationDomain.operations.first {
             $0.operationID == "simulation.metric-improvement-objective"
         })
-        #expect(metricImprovement.maturity == "implemented")
+        #expect(metricImprovement.maturity == .planned)
+        #expect(metricImprovement.readinessState == .declared)
+        #expect(!metricImprovement.candidateMutationExecutable)
         #expect(metricImprovement.producedArtifacts.contains("parameter-candidates"))
         #expect(metricImprovement.producedArtifacts.contains("numeric-repair-loop"))
 
@@ -662,7 +717,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement(),
+                        requiredTool: try drcRequirement(),
                         requiresApproval: true
                     ),
                 ]
@@ -757,7 +812,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement(),
+                        requiredTool: try drcRequirement(),
                         requiresApproval: true
                     ),
                 ]
@@ -827,7 +882,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement(),
+                        requiredTool: try drcRequirement(),
                         requiresApproval: true
                     ),
                 ]
@@ -899,7 +954,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     ),
                 ]
             )

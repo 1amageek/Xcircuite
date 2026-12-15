@@ -155,12 +155,12 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement(requiredLayoutFormat: .gdsii)
+                        requiredTool: try drcRequirement(requiredLayoutFormat: .gdsii)
                     ),
                     FlowStageDefinition(
                         stageID: "008-lvs",
                         displayName: "LVS",
-                        requiredTool: lvsRequirement()
+                        requiredTool: try lvsRequirement()
                     ),
                     FlowStageDefinition(
                         stageID: "009-pex",

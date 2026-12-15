@@ -121,14 +121,17 @@ extension XcircuiteFlowRuntimeTests {
     func drcRequirement(
         requiredLayoutFormat: ArtifactFormat = .json,
         requiredQualifiedEvidenceKinds: [ToolEvidenceKind] = []
-    ) -> ToolTrustRequirement {
-        ToolTrustRequirement(
+    ) throws -> ToolTrustRequirement {
+        let scope = try QualifiedToolFixtures.qualificationScope(toolID: "native-drc")
+        let policy = try #require(scope.assessmentPolicyArtifact)
+        return ToolTrustRequirement(
             kind: .drc,
             operationID: "run-drc",
             minimumLevel: .corpusChecked,
             requiredInputFormats: [requiredLayoutFormat],
             requiredOutputFormats: [.json],
-            requiredQualifiedEvidenceKinds: requiredQualifiedEvidenceKinds
+            requiredQualifiedEvidenceKinds: requiredQualifiedEvidenceKinds,
+            assessmentPolicyArtifact: policy
         )
     }
 
@@ -148,13 +151,16 @@ extension XcircuiteFlowRuntimeTests {
         )
     }
 
-    func lvsRequirement(requiredLayoutFormat: ArtifactFormat = .gdsii) -> ToolTrustRequirement {
-        ToolTrustRequirement(
+    func lvsRequirement(requiredLayoutFormat: ArtifactFormat = .gdsii) throws -> ToolTrustRequirement {
+        let scope = try QualifiedToolFixtures.qualificationScope(toolID: "native-lvs")
+        let policy = try #require(scope.assessmentPolicyArtifact)
+        return ToolTrustRequirement(
             kind: .lvs,
             operationID: "run-lvs",
             minimumLevel: .corpusChecked,
             requiredInputFormats: [requiredLayoutFormat, .spice],
-            requiredOutputFormats: [.json]
+            requiredOutputFormats: [.json],
+            assessmentPolicyArtifact: policy
         )
     }
 

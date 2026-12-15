@@ -147,12 +147,12 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     ),
                     FlowStageDefinition(
                         stageID: "008-lvs",
                         displayName: "LVS",
-                        requiredTool: lvsRequirement()
+                        requiredTool: try lvsRequirement()
                     ),
                     FlowStageDefinition(
                         stageID: "009-pex",
@@ -272,16 +272,32 @@ extension XcircuiteFlowRuntimeTests {
                 workspaceID: workspaceID,
                 runID: "run-progress-drc-stress",
                 intent: "Stress follow runtime progress over repeated native DRC stages",
-                stages: stageIDs.map { stageID in
+                stages: try stageIDs.map { stageID in
                     FlowStageDefinition(
                         stageID: stageID,
                         displayName: "Native DRC \(stageID)",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     )
                 }
             )
         )
-        let snapshot = try await followSnapshot
+        let live = try await followSnapshot
+        let prefix = await sink.events()
+        try #require(!prefix.isEmpty)
+        #expect(prefix.map(\.sequence) == Array(1...prefix.count))
+        #expect(live.latestSequence == prefix.count)
+        let snapshot = try await progressSubscriber.followProgress(
+            request: FlowRunProgressSubscriptionRequest(
+                workspaceID: workspaceID,
+                runID: "run-progress-drc-stress",
+                afterSequence: live.latestSequence,
+                timeoutMilliseconds: 0,
+                pollIntervalMilliseconds: 10
+            )
+        ) { event in
+            await sink.append(event)
+        }
+        #expect(live.isTerminal == (live.latestSequence == 2 + 2 * stageIDs.count))
         let events = await sink.events()
         var expectedKinds: [FlowRunProgressEventKind] = [.runStarted]
         for _ in stageIDs {
@@ -441,12 +457,12 @@ extension XcircuiteFlowRuntimeTests {
             stages.append(FlowStageDefinition(
                 stageID: drcStageID,
                 displayName: "DRC \(suffix)",
-                requiredTool: drcRequirement()
+                requiredTool: try drcRequirement()
             ))
             stages.append(FlowStageDefinition(
                 stageID: lvsStageID,
                 displayName: "LVS \(suffix)",
-                requiredTool: lvsRequirement()
+                requiredTool: try lvsRequirement()
             ))
             stages.append(FlowStageDefinition(
                 stageID: simulationStageID,

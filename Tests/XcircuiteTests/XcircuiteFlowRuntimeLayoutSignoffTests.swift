@@ -66,7 +66,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     ),
                 ]
             )
@@ -387,7 +387,7 @@ extension XcircuiteFlowRuntimeTests {
                     FlowStageDefinition(
                         stageID: "007-drc",
                         displayName: "DRC",
-                        requiredTool: drcRequirement()
+                        requiredTool: try drcRequirement()
                     ),
                 ]
             )
@@ -567,10 +567,7 @@ extension XcircuiteFlowRuntimeTests {
         )
         let runtime = try await QualifiedToolFixtures.runtime(spec: spec, projectRoot: root)
 
-        let scope = try QualifiedToolFixtures.qualificationScope(toolID: "native-lvs")
-        let policy = try #require(scope.assessmentPolicyArtifact)
-        var requirement = lvsRequirement()
-        requirement.assessmentPolicyArtifact = policy
+        let requirement = try lvsRequirement()
         let result = try await runtime.run(
             request: FlowOperationRequest(
                 workspaceID: try await workspaceID(projectRoot: root),
@@ -669,10 +666,7 @@ extension XcircuiteFlowRuntimeTests {
             )
             let runtime = try await QualifiedToolFixtures.runtime(spec: spec, projectRoot: root)
 
-            let scope = try QualifiedToolFixtures.qualificationScope(toolID: "native-lvs")
-            let policy = try #require(scope.assessmentPolicyArtifact)
-            var requirement = lvsRequirement(requiredLayoutFormat: artifactFormat)
-            requirement.assessmentPolicyArtifact = policy
+            let requirement = try lvsRequirement(requiredLayoutFormat: artifactFormat)
             let result = try await runtime.run(
                 request: FlowOperationRequest(
                     workspaceID: try await workspaceID(projectRoot: root),
