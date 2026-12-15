@@ -1098,7 +1098,7 @@ struct XcircuiteDatabaseNumericRepairCandidateExecutorTests {
         """
         * Exact numeric repair layout netlist
         .subckt top
-        v1 in 0 v=1.0
+        v1 in 0 DC 1.0
         r1 in 0 r=1.25k
         .ends top
         .end
@@ -1109,7 +1109,7 @@ struct XcircuiteDatabaseNumericRepairCandidateExecutorTests {
         """
         * Mismatched numeric repair layout netlist
         .subckt top
-        v1 in 0 v=1.0
+        v1 in 0 DC 1.0
         .ends top
         .end
         """.utf8
