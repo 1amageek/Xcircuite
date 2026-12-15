@@ -90,7 +90,7 @@ struct DFTFlowStageExecutorTests {
             stage: FlowStageDefinition(stageID: "dft.scan", displayName: "DFT scan insertion"),
             context: try await makeContext(root: root, runID: runID)
         )
-        #expect(result.status == .succeeded)
+        #expect(result.status == .succeeded, "\(result.diagnostics)")
         #expect(result.gates.contains { $0.gateID == "dft" && $0.status == .passed })
         #expect(Set(result.artifacts.map(\.logicalID)) == [
             "design",
@@ -193,7 +193,7 @@ struct DFTFlowStageExecutorTests {
             ),
             context: context
         )
-        #expect(scanStage.status == .succeeded)
+        #expect(scanStage.status == .succeeded, "\(scanStage.diagnostics)")
         let transformedArtifact = try #require(
             scanStage.artifacts.first {
                 $0.logicalID == "dft-transformed-design"
@@ -1170,6 +1170,7 @@ struct DFTFlowStageExecutorTests {
         pin (TM) { direction : input; }
         pin (Q) {
           direction : output;
+          function : "IQ";
           timing () {
             related_pin : "CLK";
             timing_type : rising_edge;

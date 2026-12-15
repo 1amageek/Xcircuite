@@ -334,3 +334,16 @@ request without a successful timing handoff. No inferred token substitutions.
 The original and physical candidate inverter suites must verify retained
 binding identity, exact terminal coverage and element multiplicity, endpoints
 and values across both PEX parses, then check actual STA consumption.
+
+## Native stage fixture evidence
+
+The scan Liberty output must explicitly reference the declared sequential
+state. A completed ERC violation has an actual finding matching the count and
+the retained repair candidate. The original wide mirrored access rectangle
+admits three terminal endpoints and must block without a physical snapshot.
+A narrower port admits one terminal at (6500, 3300). With horizontal
+tracks through the port require a direct metH endpoint with no local via.
+With the last horizontal track at 3100 require metV and a contained hv
+contact. Require native routing, actual DEF and LEF, exact endpoint
+and via contact identity, 0.141 ohm, unchanged IR and current-density checks.
+No endpoint selection is performed by the host when access is ambiguous.

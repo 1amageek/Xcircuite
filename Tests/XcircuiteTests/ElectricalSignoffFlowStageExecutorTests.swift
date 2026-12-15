@@ -75,7 +75,7 @@ struct ElectricalSignoffFlowStageExecutorTests {
         )
 
         #expect(result.status == FlowStageStatus.failed)
-        let reference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-repair-plan" })
+        let reference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-repair-plan" }, "\(result.diagnostics)")
         try await expectVerifiedLocalBinding(
             reference,
             expectedPath: ".xcircuite/runs/\(runID)/stages/electrical-signoff/electrical-signoff/repair-plan.json",
@@ -87,6 +87,8 @@ struct ElectricalSignoffFlowStageExecutorTests {
         )
         #expect(plan.candidates.count == 1)
         #expect(plan.candidates.first?.axis == .erc)
+        #expect(plan.candidates.first?.entity == "U1:VDD")
+        #expect(plan.candidates.first?.actions == ["insert_domain_isolation"])
         #expect(plan.applicationPolicy.contains("new immutable design revision"))
     }
 
@@ -556,7 +558,7 @@ private struct StubElectricalSignoffEngine: ElectricalSignoffExecuting {
             let payload = makeCompletedPayload(
                 request: request,
                 axis: axis,
-                violationCount: 0
+                findings: []
             )
             let artifact = try makeStubElectricalArtifact(
                 request: request,
@@ -602,7 +604,9 @@ private struct RepairCandidateElectricalSignoffEngine: ElectricalSignoffExecutin
             let payload = makeCompletedPayload(
                 request: request,
                 axis: axis,
-                violationCount: 1,
+                findings: [.init(code: "fixture.erc.domain-isolation", severity: .error,
+                    message: "Domain isolation is missing.", entity: "U1:VDD",
+                    suggestedActions: ["insert_domain_isolation"])],
                 repairCandidates: [ElectricalSignoffPayload.RepairCandidate(
                     candidateID: "repair-erc-1",
                     kind: "connect-domain-isolation",
@@ -642,13 +646,14 @@ private struct RepairCandidateElectricalSignoffEngine: ElectricalSignoffExecutin
 private func makeCompletedPayload(
     request: ElectricalSignoffRequest,
     axis: ElectricalSignoffAnalysisAxis,
-    violationCount: Int,
+    findings: [ElectricalSignoffPayload.Finding],
     repairCandidates: [ElectricalSignoffPayload.RepairCandidate] = []
 ) -> ElectricalSignoffPayload {
     let coverageEntityID = "fixture:\(axis.rawValue)"
     return ElectricalSignoffPayload(
-        violationCount: violationCount,
+        violationCount: findings.count,
         axis: axis,
+        findings: findings,
         repairCandidates: repairCandidates,
         provenance: ElectricalSignoffPayload.Provenance(
             designDigest: request.design.designDigest,

@@ -120,9 +120,12 @@ struct ElectricalRouteWidthTests {
         }
     }
 
-    @Test("actual source-bound native routing survives DEF preparation with exact footprints and contacts", .timeLimit(.minutes(1)))
-    func nativeSourceRouteSurvivesStandardPreparation() async throws {
-        let fixture = try await nativeRoute()
+    @Test("actual source-bound native routing survives DEF preparation with exact footprints and contacts", .timeLimit(.minutes(1)), arguments: ["direct", "via", "ambiguous"])
+    func nativeSourceRouteSurvivesStandardPreparation(accessMode: String) async throws {
+        let ambiguous = accessMode == "ambiguous"
+        let requiresVia = accessMode == "via"
+        let cellsLEF = Self.nativeCells(ambiguous: ambiguous)
+        let fixture = try await nativeRoute(cellsLEF: cellsLEF, ambiguous: ambiguous, horizontalTracks: requiresVia ? 16 : 50)
         let result = try await PhysicalDesignEngine(artifactStore: fixture.store).execute(fixture.request)
         #expect(result.status == .completed, "\(result.diagnostics)")
         let nativeBinding = try #require(result.payload.physicalDesign?.layoutArtifact)
@@ -142,7 +145,7 @@ struct ElectricalRouteWidthTests {
             availability: .local(artifactID: nativeBinding.reference.id, rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID,
                 relativePath: try .init(segments: ["native-original.json"])))
         try Data(Self.nativeTechnology.utf8).write(to: root.appending(path: "technology.lef"))
-        try Data(Self.nativeCells.utf8).write(to: root.appending(path: "cells.lef"))
+        try Data(cellsLEF.utf8).write(to: root.appending(path: "cells.lef"))
         let mapping = ElectricalStandardLayoutLayerMapping(layers: ["metH": .init(gdsLayer: 2), "metV": .init(gdsLayer: 3), "cutHV": .init(gdsLayer: 4)])
         try JSONEncoder().encode(mapping).write(to: root.appending(path: "mapping.json"))
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -158,6 +161,15 @@ struct ElectricalRouteWidthTests {
             runID: "native-route-import", intent: "Prepare source-bound native DEF with retained cell LEF",
             stages: [.init(stageID: executor.stageID, displayName: "Import")]))
         let prepared = try #require(importFlow.stages.first)
+        if ambiguous {
+            #expect(prepared.status == .blocked)
+            #expect(prepared.diagnostics.contains {
+                $0.code == "ELECTRICAL_SOURCE_PIN_ACCESS_UNAVAILABLE"
+                    && $0.message.contains("expected one source terminal for U2:A, found 3")
+            })
+            #expect(!prepared.artifacts.contains { $0.logicalID == "electrical-standard-physical-snapshot" })
+            return
+        }
         #expect(prepared.status == .succeeded, "\(prepared.diagnostics)")
         let binding = try #require(prepared.artifacts.first { $0.logicalID == "electrical-standard-physical-snapshot" })
         #expect((await store.verifyArtifact(binding)).isVerified)
@@ -175,9 +187,18 @@ struct ElectricalRouteWidthTests {
         let access = try #require(JSONSerialization.jsonObject(with: accessBytes) as? [[String: Any]])
         let loadAccess = try #require(access.first { ($0["cellID"] as? String) == "U2" })
         #expect(loadAccess["master"] as? String == "INV_X1" && loadAccess["pin"] as? String == "A")
-        #expect(loadAccess["portLayer"] as? Int == 2 && loadAccess["wireLayer"] as? Int == 3)
-        #expect(loadAccess["contactedViaMasters"] as? [String] == ["hv"])
-        #expect(!(try #require(loadAccess["contactedViaIDs"] as? [String])).isEmpty)
+        #expect(loadAccess["portLayer"] as? Int == 2)
+        let viaIDs = try #require(loadAccess["contactedViaIDs"] as? [String])
+        if requiresVia {
+            #expect(loadAccess["wireLayer"] as? Int == 3)
+            #expect(loadAccess["contactedViaMasters"] as? [String] == ["hv"])
+            #expect(viaIDs.count == 1)
+            #expect(canonical.vias.contains { $0.x == load.x && $0.y == load.y && $0.master == "hv" })
+        } else {
+            #expect(loadAccess["wireLayer"] as? Int == 2)
+            #expect(loadAccess["contactedViaMasters"] as? [String] == [])
+            #expect(viaIDs.isEmpty)
+        }
 
         #expect(!canonical.vias.isEmpty && !canonical.routes.isEmpty)
         func signatures(_ snapshot: PhysicalDesignSnapshot) throws -> Set<String> {
@@ -194,7 +215,7 @@ struct ElectricalRouteWidthTests {
         }
         #expect(contacts(reconstructed) == contacts(canonical))
         let technology = try mapping.apply(to: TechFormatConverter().loadTech(from: root.appending(path: "technology.lef")))
-        let decoded = try MaskDataFormatConverter(tech: technology, standardCellLibrary: try LEFLibraryReader.read(Data(Self.nativeCells.utf8))).importDocument(from: root.appending(path: "route.def"), format: .def)
+        let decoded = try MaskDataFormatConverter(tech: technology, standardCellLibrary: try LEFLibraryReader.read(Data(cellsLEF.utf8))).importDocument(from: root.appending(path: "route.def"), format: .def)
         let nativeDocument = try layoutFootprints(canonical, technology: technology)
         let layers = Set(technology.layers.filter { ["metH", "metV"].contains($0.id.name) }.map(\.id))
         let extractor = LayoutConnectivityExtractor()
@@ -522,15 +543,15 @@ struct ElectricalRouteWidthTests {
                      infrastructure: store, toolRegistry: ToolRegistry(), healthResults: [:])
     }
 
-    private func nativeRoute() async throws -> (request: PhysicalDesignRequest, store: InMemoryPhysicalDesignArtifactStore) {
+    private func nativeRoute(cellsLEF: String, ambiguous: Bool, horizontalTracks: Int64) async throws -> (request: PhysicalDesignRequest, store: InMemoryPhysicalDesignArtifactStore) {
         let store = InMemoryPhysicalDesignArtifactStore()
         let tech = try await store.registerInput(Data(Self.nativeTechnology.utf8), relativePath: "inputs/technology.lef", kind: .technology, format: .lef)
-        let cells = try await store.registerInput(Data(Self.nativeCells.utf8), relativePath: "inputs/cells.lef", kind: .technology, format: .lef)
+        let cells = try await store.registerInput(Data(cellsLEF.utf8), relativePath: "inputs/cells.lef", kind: .technology, format: .lef)
         let layers: [PDKLayerDefinition] = [.init(layerID: "H", name: "metH", number: 2, purpose: .metal, isRoutingLayer: true),
             .init(layerID: "V", name: "metV", number: 3, purpose: .metal, isRoutingLayer: true), .init(layerID: "C", name: "cutHV", number: 4, purpose: .via)]
         let manifest = PDKManifest(processID: "fixture", version: "1", assets: [
             .init(assetID: "tech", role: .technology, path: "technology.lef", kind: .technology, format: .lef, sha256: tech.reference.digest.hexadecimalValue, byteCount: Int64(Self.nativeTechnology.utf8.count)),
-            .init(assetID: "cells", role: .cell, path: "cells.lef", kind: .technology, format: .lef, sha256: cells.reference.digest.hexadecimalValue, byteCount: Int64(Self.nativeCells.utf8.count))],
+            .init(assetID: "cells", role: .cell, path: "cells.lef", kind: .technology, format: .lef, sha256: cells.reference.digest.hexadecimalValue, byteCount: Int64(cellsLEF.utf8.count))],
             layers: layers, corners: [.init(cornerID: "typical", pvt: .init(process: .init(name: "typical", nominal: true), voltage: 1.8, temperatureCelsius: 25))], crossViewMappings: [.init(mappingID: "tech", view: .lef, assetID: "tech", layerIDs: layers.map(\.layerID)),
             .init(mappingID: "cells", view: .lef, assetID: "cells", physicalNames: ["INV_X1"], layerIDs: layers.map(\.layerID))])
         let pdk = try await store.registerInput(PDKManifestCodec.encode(manifest), relativePath: "inputs/pdk.json", kind: .technology, format: .json)
@@ -542,10 +563,10 @@ struct ElectricalRouteWidthTests {
             cells: [.init(id: "U1", master: "INV_X1", x: 500, y: 1000, width: 2000, height: 1000, placed: true),
                     .init(id: "U2", master: "INV_X1", x: 5000, y: 3000, width: 2000, height: 1000, placed: true, orientation: .fn)],
             pins: [.init(id: "U1/Y", cellID: "U1", name: "Y", x: 1700, y: 1100, netID: "N", direction: "output", accessLayer: 2),
-                   .init(id: "U2/A", cellID: "U2", name: "A", x: 6300, y: 3100, netID: "N", direction: "input", accessLayer: 2)],
+                   .init(id: "U2/A", cellID: "U2", name: "A", x: ambiguous ? 6300 : 6500, y: ambiguous ? 3100 : 3300, netID: "N", direction: "input", accessLayer: 2)],
             nets: [.init(id: "N", pinIDs: ["U1/Y", "U2/A"])],
             blockages: [.init(x: 3000, y: 1100, width: 600, height: 2400)],
-            implementationState: .init(tracks: [.init(id: "H", layer: 2, direction: "horizontal", origin: 100, spacing: 200, count: 50),
+            implementationState: .init(tracks: [.init(id: "H", layer: 2, direction: "horizontal", origin: 100, spacing: 200, count: horizontalTracks),
                                                .init(id: "V", layer: 3, direction: "vertical", origin: 100, spacing: 400, count: 25)]))
         let configuration = PhysicalDesignConfiguration(dieWidth: 10000, dieHeight: 10000, coreMargin: 0, rowHeight: 1000, siteWidth: 100,
             preferredRoutingLayers: [2, 3], maximumRoutingLayer: 3, implementationConstraints: .init(routeWidth: 100, routeSpacing: 100))
@@ -571,14 +592,17 @@ struct ElectricalRouteWidthTests {
     END hv END LIBRARY
     """
 
-    private static let nativeCells = """
-    VERSION 5.8 ; UNITS DATABASE MICRONS 1000 ; END UNITS
-    MACRO INV_X1 CLASS CORE ; SIZE 2 BY 1 ; SYMMETRY X Y R90 ; SITE unit ;
-      PIN Y DIRECTION OUTPUT ; USE SIGNAL ; PORT LAYER metH ; RECT 1.2 0.1 1.8 0.7 ; END END Y
-      PIN A DIRECTION INPUT ; USE SIGNAL ; PORT LAYER metH ; RECT 0.1 0.1 0.7 0.7 ; END END A
-      OBS LAYER metH ; RECT 0.9 0 1.1 0.8 ; END
-    END INV_X1 END LIBRARY
-    """
+    private static func nativeCells(ambiguous: Bool) -> String {
+        let bounds = ambiguous ? "0.1 0.1 0.7 0.7" : "0.1 0.2 0.7 0.4"
+        return """
+        VERSION 5.8 ; UNITS DATABASE MICRONS 1000 ; END UNITS
+        MACRO INV_X1 CLASS CORE ; SIZE 2 BY 1 ; SYMMETRY X Y R90 ; SITE unit ;
+          PIN Y DIRECTION OUTPUT ; USE SIGNAL ; PORT LAYER metH ; RECT 1.2 0.1 1.8 0.7 ; END END Y
+          PIN A DIRECTION INPUT ; USE SIGNAL ; PORT LAYER metH ; RECT \(bounds) ; END END A
+          OBS LAYER metH ; RECT 0.9 0 1.1 0.8 ; END
+        END INV_X1 END LIBRARY
+        """
+    }
 
     private func projected(_ geometry: LayoutGeometry) throws -> PhysicalDesignSnapshot {
         let net = LayoutNet(name: "VDD")
