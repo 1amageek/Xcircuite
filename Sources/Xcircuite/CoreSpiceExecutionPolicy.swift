@@ -34,8 +34,7 @@ enum CoreSpiceExecutionPolicy {
         maximumAllocationBytes: UInt64 = 1024 * 1024 * 1024) throws -> SPICENativeExecutionLimits {
         let operating = try options.operatingConditions()
         let conditions = try MOSPreparationConditions(ambientKelvin: operating.temperatureKelvin,
-            nominalKelvin: operating.nominalTemperatureKelvin, analysisCapabilities: capabilities,
-            maximumStressIterations: options.bsim4PreparationPolicy?.maximumStressIterations ?? 1)
+            nominalKelvin: operating.nominalTemperatureKelvin, analysisCapabilities: capabilities)
         return .init(maximumDeviceCount: maximumDeviceCount, maximumMatrixDimension: maximumMatrixDimension,
             maximumAllocationBytes: maximumAllocationBytes,
             mosPreparationLimits: try .init(maximumRetainedBytes: 1024 * 1024,

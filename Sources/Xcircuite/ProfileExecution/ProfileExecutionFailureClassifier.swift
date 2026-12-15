@@ -48,6 +48,9 @@ struct ProfileExecutionFailureClassifier {
             }
         case let error as SPICENativePreparationError:
             switch error {
+            case .osdi(let failure): return [Cause("SPICE_OSDI_PREPARATION_FAILED")] + osdi(failure)
+            case .osdiCleanup(let failure):
+                return [Cause("SPICE_OSDI_PREPARATION_CLEANUP_FAILED")] + causes(failure.primary) + osdi(failure.secondary)
             case .evaluationEnvironment(let cause): return nested("SPICE_NATIVE_EVALUATION_ENVIRONMENT_FAILED", cause)
             case .diodePreparation(let cause): return [Cause("SPICE_NATIVE_DIODE_PREPARATION_FAILED")] + diodePreparation(cause)
             case .invalidLimits: return [Cause("SPICE_NATIVE_INVALID_LIMITS")]
@@ -61,6 +64,9 @@ struct ProfileExecutionFailureClassifier {
             }
         case let error as SPICENativeExecutionError:
             switch error {
+            case .osdi(let failure): return [Cause("SPICE_OSDI_EXECUTION_FAILED")] + osdi(failure)
+            case .osdiCleanup(let failure):
+                return [Cause("SPICE_OSDI_EXECUTION_CLEANUP_FAILED")] + causes(failure.primary) + osdi(failure.secondary)
             case .cancelled: return [Cause("SPICE_NATIVE_CANCELLED")]
             case .invalidOutput: return [Cause("SPICE_NATIVE_INVALID_OUTPUT")]
             case .unsupportedCapability(let capability): return [Cause("SPICE_NATIVE_UNSUPPORTED_CAPABILITY", ["capability": capability])]
@@ -108,6 +114,33 @@ struct ProfileExecutionFailureClassifier {
         case let error as POSIXError: return [Cause("PROFILE_POSIX_ERROR", ["code": String(error.code.rawValue)])]
         case is CancellationError: return [Cause("PROFILE_CANCELLED")]
         default: return [Cause("PROFILE_UNCLASSIFIED_CAUSE", ["description": String(describing: error)])]
+        }
+    }
+
+    private func osdi(_ error: OSDIAdapterFailure) -> [Cause] {
+        switch error {
+        case .runtime: [Cause("OSDI_RUNTIME_FAILED")]
+        case .integration: [Cause("OSDI_INTEGRATION_FAILED")]
+        case .invalidTopology: [Cause("OSDI_INVALID_TOPOLOGY")]
+        case .invalidMatrixMapping: [Cause("OSDI_INVALID_MATRIX_MAPPING")]
+        case .identityMismatch: [Cause("OSDI_IDENTITY_MISMATCH")]
+        case .conditionsMismatch: [Cause("OSDI_CONDITIONS_MISMATCH")]
+        case .unsupportedNature(let node, let unknown, let residual):
+            [Cause("OSDI_UNSUPPORTED_NATURE", ["node": String(node), "unknown": unknown, "residual": residual])]
+        case .collapsedExternalNets: [Cause("OSDI_COLLAPSED_EXTERNAL_NETS")]
+        case .unsupportedAnalysis: [Cause("OSDI_UNSUPPORTED_ANALYSIS")]
+        case .capacityExceeded: [Cause("OSDI_CAPACITY_EXCEEDED")]
+        case .cancelled: [Cause("OSDI_CANCELLED")]
+        case .busy: [Cause("OSDI_BUSY")]
+        case .closed: [Cause("OSDI_CLOSED")]
+        case .nonfiniteEvaluation: [Cause("OSDI_NONFINITE_EVALUATION")]
+        case .invalidNoiseSources: [Cause("OSDI_INVALID_NOISE_SOURCES")]
+        case .invalidIntegration: [Cause("OSDI_INVALID_INTEGRATION")]
+        case .transientSessionRequired: [Cause("OSDI_TRANSIENT_SESSION_REQUIRED")]
+        case .transientTimeStepExceedsBound(let requested, let maximum):
+            [Cause("OSDI_TIMESTEP_EXCEEDS_BOUND", ["requested": String(requested), "maximum": String(maximum)])]
+        case .cleanupPending(let cause, _): [Cause("OSDI_CLEANUP_PENDING")] + osdi(cause)
+        case .cleanup(let primary, let secondary): [Cause("OSDI_CLEANUP_FAILED")] + osdi(primary) + osdi(secondary)
         }
     }
 

@@ -442,11 +442,6 @@ public struct CoreSpiceSimulationEngine: SimulationExecuting {
             capabilities.insert(.transient); diodeAnalyses.insert(.transient); numerical = try transientConfig(from: spec, options: options, nodeVoltages: nodeVoltages).requiredExecutionLimits()
         default: break
         }
-        if options.bsim4PreparationPolicy == nil,
-           let instance = ir.instances.first(where: { if case .resolved(let resolved) = $0.mos { return resolved.release == .bsim4_4_5 || resolved.release == .bsim4_4_8_3 }; return false }),
-           case .resolved(let resolved) = instance.mos {
-            throw BSIM4DeviceError.missingPreparationPolicy(resolved.symbolNames[Int(resolved.selectedName.rawValue)])
-        }
         return try NativeCircuitPreparer().prepare(ir: ir, registry: options.deviceRegistry(),
             operatingConditions: options.operatingConditions(),
             limits: CoreSpiceExecutionPolicy.nativeLimits(options: options, capabilities: capabilities,

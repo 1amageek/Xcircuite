@@ -251,7 +251,6 @@ public struct ProfileSPICESettings: Sendable, Hashable, Codable {
         let configuration = input.configuration
         var capabilities: MOSAnalysisCapabilities = [.dc]
         if case .transient = configuration.analysis { capabilities.insert(.transient) }
-        if configuration.options.bsim4NoisePreparationRequested { capabilities.insert(.noise) }
         let permittedDiodeAnalyses = DiodeAnalysisCapabilities(rawValue: diodeAnalysisCapabilities)
         var requiredDiodeAnalyses: DiodeAnalysisCapabilities = [.dc]
         if case .transient = configuration.analysis { requiredDiodeAnalyses.insert(.transient) }
@@ -265,8 +264,7 @@ public struct ProfileSPICESettings: Sendable, Hashable, Codable {
                 maximumTemporaryBytes: maximumMOSTemporaryBytes, maximumDiagnosticBytes: maximumMOSDiagnosticBytes,
                 maximumWorkUnits: maximumMOSWorkUnits),
             mosPreparationConditions: try .init(ambientKelvin: configuration.temperatureCelsius + 273.15,
-                nominalKelvin: configuration.nominalTemperatureCelsius + 273.15, analysisCapabilities: capabilities,
-                maximumStressIterations: configuration.options.bsim4PreparationPolicy?.maximumStressIterations ?? 1),
+                nominalKelvin: configuration.nominalTemperatureCelsius + 273.15, analysisCapabilities: capabilities),
             diodePreparationLimits: try .init(maximumRetainedBytes: maximumDiodeRetainedBytes,
                 maximumTemporaryBytes: maximumDiodeTemporaryBytes, maximumWorkUnits: maximumDiodeWorkUnits),
             diodeAnalyses: permittedDiodeAnalyses)

@@ -238,6 +238,17 @@ lookup, state transition or storage is needed. XcircuiteWorkspaceStoreTests
 covers the throwing and nonthrowing paths. Studio must distinguish a deleted
 report from changed reports in one retained run.
 
+## Native compact-model migration
+
+CoreSpice owns model selection, explicit OSDI binding and numerical preparation.
+The built-in host and profile requests cannot authenticate a compact model by
+a level, a version, or a stress iteration count. Preserve the original source
+of a refused level 49 or 54 card. A removed preparation option must fail
+before evaluating its expression. A rejected deck yields no successful
+simulation record. Retain classical devices, native noise and source conditions.
+This migration adds no storage or lifecycle. Positive BSIM execution requires
+a separate exact model binding and new numerical evidence.
+
 ## Analytical waveform reference v2
 
 Retain the v1 suite, waveform CSVs and historical results unchanged.

@@ -99,6 +99,9 @@ struct ProfileOrdinaryPolicyCompatibilityTests {
         case .op: #expect(output.waveform.pointCount == 1)
         case .dc(_, let values, _): #expect(output.waveform.sweepValues == values)
         case .transient(let configuration): #expect(output.waveform.sweepValues.last == configuration.stopTime)
+        case .network, .transferFunction, .sensitivity, .poleZero, .fourier, .ac, .noise:
+            Issue.record("Unexpected analysis in schema-1 profile")
+
         }
         let voltage = try #require(output.waveform.variables.first { $0.name.lowercased() == "v(out)" })
         for point in 0..<output.waveform.pointCount {

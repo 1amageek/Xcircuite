@@ -7,20 +7,19 @@ import XcircuiteFlowCLISupport
 @Suite(.timeLimit(.minutes(1)))
 struct ProfileCLITests {
     @Test(arguments: [false, true])
-    func runAndResumeUseActualProfileFactoryAndImmutableEvidence(_ bsim45: Bool) async throws {
+    func runAndResumeUseActualProfileFactoryAndImmutableEvidence(_ classicalMOS: Bool) async throws {
         let fixture: ProfileFixture
-        if bsim45 {
+        if classicalMOS {
             fixture = try await ProfileFixture.make(deck: """
-            exact BSIM45 CLI profile
+            Classical MOS CLI profile
             .include "model.sp"
-            .options bsim4stressiterations=8
             VD supply 0 2
             RL supply d 1k
             VG g 0 1.2
             M1 d g 0 0 process l=1u w=10u
             .dc VG 1 1.2 .1
             .end
-            """, library: ".model process nmos level=54 version=4.5 toxe=10n vth0=.7 u0=.05\n",
+            """, library: ".model process nmos level=1 vto=.7 kp=50u\n",
                 logicalNames: ["process"], prepareRun: false)
         } else { fixture = try await ProfileFixture.make(prepareRun: false) }
         defer { fixture.remove() }

@@ -293,20 +293,27 @@ capacity must still fit the shared budget.
 ProfileNativeOwnerTests executes the selected MOS with both default and larger
 scalar ceilings, then independently drives a growing RC trace into a tight shared
 live-byte ceiling. The latter must fail during numerical execution with the
-original storageLimit cause; a permissive scalar ceiling cannot raise that budget.
+original storageLimit cause. A permissive scalar ceiling cannot raise that budget.
+Compare the same RC trace and scalar ceiling at 100 and 64 MiB. The former
+must complete, the latter must refuse result growth after preparation.
+With a million-scalar limit, separately require rejection of the next saved
+point. Allow enough steps, solves and iterations to reach both limits.
+Keep the original default-solve cases to check earlier solve admission.
 
-### BSIM45 Dependency Adoption
+### Compact model admission
 
-The exact CoreSpice revision in Package.swift owns executable BSIM4 4.5.0 and
-its schema. The Host removes the obsolete non-executable-release schema case;
-unknown releases still retain MOS_SCHEMA_UNSUPPORTED_RELEASE with exact level
-and version. The existing prepared transport owner and resource lifetime remain
-unchanged. Profile tests execute exact 4.5 DC/transient through the consumed owner;
-Ordinary engine preparation policy and numerical composition remain owned by
-[the module contract](../DESIGN.md#s4-common-native-simulation-owner).
-The structured CLI run/resume fixture also executes exact 4.5 and retains its
-source-bound completed result independently of the intentionally blocked stage.
-These fixtures establish Native CPU composition, not process qualification.
+Profile preparation consumes the same CoreSpice model selection as ordinary
+simulation. Unbound compact model cards produce MOS_OSDI_BINDING_REQUIRED
+with level, version and the available source path and line. Schema-only
+errors carry the requested level and version. A rejected request cannot
+produce a prepared owner or a successful record. Historical native BSIM
+receipts remain specific to the retired backend.
+ProfileNativeOwnerTests retains the original level 49 family lookup through
+the included source. The pinned ngspice profile examines the family in
+reverse declaration order. Require the binding failure to identify the
+first examined card before geometry selection, including its version,
+registered source key and declaration line. The independent
+level 1 transport test uses an exact model name and proves no bin selection.
 
 SPICESimulationCapacityError is an owned preparation refusal. Its element case
 publishes SPICE_ELEMENT_CAPACITY_EXCEEDED with boundary, limit and requested;
@@ -373,3 +380,15 @@ and unsupported-scalar-variable failures retain separate stable resolution cause
 codes. Condition failures retain ambient/nominal context, symbol failures retain
 the exact symbol ID, and invalid temperature retains the nested typed temperature
 cause. Existing failure codes and meanings remain unchanged.
+
+### Native failure classification
+
+Native preparation and execution preserve distinct OSDI failure codes.
+Cleanup appends the secondary failure after the primary failure. Classification
+has no authority to close or retry a retained execution. Pole-zero errors
+carry instance and reason. Unknown transient error-control variables carry
+their node or branch identity. These are refusal records only.
+
+The schema-1 simulation profile represents OP, DC and transient schedules.
+Reject every other selected analysis with PROFILE_UNSUPPORTED_SCOPE before
+native owner construction. The ordinary engine owns its own analysis surface.

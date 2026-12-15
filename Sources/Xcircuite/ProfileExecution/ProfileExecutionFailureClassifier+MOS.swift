@@ -4,7 +4,6 @@ import CoreSpiceEvaluationContracts
 extension ProfileExecutionFailureClassifier {
     func mosPreparation(_ error: MOSPreparationFailure) -> Cause {
         switch error {
-        case .unsupportedRelease(let release): Cause("MOS_PREPARATION_UNSUPPORTED_RELEASE", ["release": release.rawValue])
         case .unsupportedInstanceParameter(let name): Cause("MOS_PREPARATION_UNSUPPORTED_INSTANCE_PARAMETER", ["parameter": name])
         case .invalidParameter(let name): Cause("MOS_PREPARATION_INVALID_PARAMETER", ["parameter": name])
         case .invalidConditions: Cause("MOS_PREPARATION_INVALID_CONDITIONS")
@@ -72,6 +71,11 @@ extension ProfileExecutionFailureClassifier {
         case .ambiguousModel(let symbol): cause = Cause("MOS_RESOLUTION_AMBIGUOUS_MODEL", ["symbol": String(symbol.rawValue)])
         case .noMatchingBin(let symbol): cause = Cause("MOS_RESOLUTION_NO_MATCHING_BIN", ["symbol": String(symbol.rawValue)])
         case .invalidBin(let declaration): cause = Cause("MOS_RESOLUTION_INVALID_BIN", ["declaration": String(declaration.rawValue)])
+        case .osdiBindingRequired(let level, let version, let source):
+            var details = ["level": String(level), "version": version ?? "absent"]
+            details["path"] = source.path
+            details["line"] = source.line.map(String.init)
+            cause = Cause("MOS_OSDI_BINDING_REQUIRED", details)
         case .schema(let failure): return [Cause("MOS_RESOLUTION_SCHEMA_FAILED"), mosSchema(failure)]
         case .invalidResolvedInstance: cause = Cause("MOS_RESOLUTION_INVALID_RESOLVED_INSTANCE")
         case .poisonedSession: cause = Cause("MOS_RESOLUTION_POISONED_SESSION")
@@ -88,6 +92,8 @@ extension ProfileExecutionFailureClassifier {
 
     private func mosSchema(_ error: MOSSchemaFailure) -> Cause {
         switch error {
+        case .osdiBindingRequired(let level, let version):
+            Cause("MOS_OSDI_BINDING_REQUIRED", ["level": String(level), "version": version ?? "absent"])
         case .unsupportedRelease(let level, let version):
             Cause("MOS_SCHEMA_UNSUPPORTED_RELEASE", ["level": String(level), "version": version ?? "absent"])
         case .unknownParameter(let name, let role, let release):

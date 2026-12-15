@@ -170,10 +170,8 @@ Native simulation resolves SPICEAnalysisOptions once per parsed invocation. Its
 resolved geometry, noise and temperature intent, explicit MOS/diode profiles and
 native numerical limits compose one admission; initial binding, every DC sweep
 rebind and seeded Monte Carlo lower/bind use that same resolved policy and
-conditions. Level54 preparation
-budgets are explicit deck intent, never model parameters or host defaults. Parsed
-noise intent is carried by those factories before topology preparation. Missing
-BSIM4 policy and lower numerical failures propagate as typed errors; failed
+conditions. Native noise comes from the selected analysis. Legacy model
+resolution and preparation option refusals propagate as typed failures. Failed
 admission cannot publish a successful waveform or execution record.
 
 Retained artifact roles and materialization are separate identities. A stage preserves
@@ -256,12 +254,9 @@ build and an absent record producer without inventing an executable asset. Its
 positive precondition is record adoption, not native process qualification.
 
 [BSIM4SimulationCompositionTests](../../Tests/XcircuiteTests/BSIM4SimulationCompositionTests.swift)
-checks explicit Level54 OP/DC/Monte Carlo composition, typed missing preparation
-policy for both 4.5 and 4.8.3, source temperature and actual output noise.
-Exact 4.5 also executes DC, complex AC, transient NQS and noise through the
-public engine; unknown 4.62 must retain its typed schema refusal. CoreSpice owns model equations
-and preparation; these tests prove the host public composition, not foundry
-qualification. Changes to those factories require rechecking all host bind paths.
+checks source-located rejection of unbound compact models, the retired stress
+option, and separate elementary device execution. Historical built-in BSIM
+measurements cannot qualify an OSDI model. Changes to those factories require rechecking all host bind paths.
 
 [Managed database providers](../XcircuiteDatabaseProviders/DESIGN.md) own participating local backing leases and qualified container transfer; this module consumes that public contract.
 

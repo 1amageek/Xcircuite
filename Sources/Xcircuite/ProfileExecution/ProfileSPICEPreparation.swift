@@ -71,6 +71,14 @@ struct ProfileSPICEPreparation {
             profile: request.settings.profile(), seed: request.settings.randomSeed,
             resolutionLimits: request.settings.resolutionLimits(),
             temperaturePolicy: request.settings.temperaturePolicy(), diodeProfile: request.settings.diodeProfile()), resources: domainResources)
+        let schedule: [Double]
+        switch input.configuration.analysis {
+        case .op: schedule = [0]
+        case .dc(_, let values, _): schedule = values
+        case .transient(let config): schedule = [0, config.stopTime, config.maxTimeStep]
+        case .network, .transferFunction, .sensitivity, .poleZero, .fourier, .ac, .noise:
+            throw ProfileExecutionError.unsupportedScope("Schema 1 simulation requires OP, DC or transient analysis")
+        }
         let native = try nativePreparing.prepare(input, limits: request.settings.nativeLimits(input: input))
         let record = native.record
         if let expected = request.expectedConfigurationIdentity, expected != record.configurationIdentity {
@@ -161,12 +169,6 @@ struct ProfileSPICEPreparation {
             configurationIdentity: record.configurationIdentity.hexadecimalValue,
             grammarPolicyIdentity: LocalPDKSpiceProfileInspector.parserIdentity + ":" + request.profile.inspectionPolicyIdentity,
             sources: observed, resources: resources)
-        let schedule: [Double]
-        switch input.configuration.analysis {
-        case .op: schedule = [0]
-        case .dc(_, let values, _): schedule = values
-        case .transient(let config): schedule = [0, config.stopTime, config.maxTimeStep]
-        }
         let observation = ProfilePreparationObservation(schemaVersion: 1, domain: "simulation",
             algorithmIdentity: record.algorithmIdentity, implementationIdentities: [record.algorithmIdentity, record.solverIdentity], profileIdentity: admitted.claim.semanticSelectionDigest,
             projectionIdentity: projection.identity, inputs: input.sourceOccurrences.map { $0.source.binding.reference },

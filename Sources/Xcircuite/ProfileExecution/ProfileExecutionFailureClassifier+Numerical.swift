@@ -7,6 +7,8 @@ extension ProfileExecutionFailureClassifier {
         case .convergenceFailure(let iterations, let residual): Cause("SPICE_NON_CONVERGENCE", ["iterations": String(iterations), "residualNorm": String(residual)])
         case .nonFiniteSolution(let iteration, let index, let value): Cause("SPICE_NONFINITE_SOLUTION", ["iteration": String(iteration), "variableIndex": String(index), "value": String(value)])
         case .nonFiniteResidual(let iteration, let index, let value): Cause("SPICE_NONFINITE_RESIDUAL", ["iteration": String(iteration), "variableIndex": String(index), "value": String(value)])
+        case .unsupportedPoleZeroDevice(let instance, let reason):
+            Cause("SPICE_UNSUPPORTED_POLE_ZERO_DEVICE", ["instance": instance, "reason": reason])
         case .singularMatrix: Cause("SPICE_SINGULAR_MATRIX")
         case .cancelled: Cause("SPICE_ANALYSIS_CANCELLED")
         case .invalidConfiguration(let reason): Cause("SPICE_INVALID_ANALYSIS_CONFIGURATION", ["reason": reason])
@@ -18,6 +20,11 @@ extension ProfileExecutionFailureClassifier {
 
     func transient(_ error: TransientExecutionError) -> Cause {
         switch error {
+        case .unknownErrorControlVariable(let variable):
+            switch variable {
+            case .nodeVoltage(let node): Cause("SPICE_UNKNOWN_ERROR_CONTROL_VARIABLE", ["node": String(node.id)])
+            case .branchCurrent(let branch): Cause("SPICE_UNKNOWN_ERROR_CONTROL_VARIABLE", ["branch": String(branch.id)])
+            }
         case .missingExecutionLimits: Cause("SPICE_EXECUTION_LIMITS_MISSING")
         case .invalidLimit(let name, let value): Cause("SPICE_INVALID_EXECUTION_LIMIT", ["name": name, "value": String(value)])
         case .limitExceeded(let resource, let limit, let requested): Cause("SPICE_EXECUTION_LIMIT_EXCEEDED", ["resource": resource, "limit": String(limit), "requested": String(requested)])
