@@ -89,12 +89,13 @@ struct PhysicalCandidateFixture: Sendable {
 
     func binding(_ name: String) throws -> FlowArtifactBinding { try #require(bindings[name]) }
 
-    func run(_ runID: String, executors: [any FlowStageExecutor], stages: [FlowStageDefinition]) async throws -> FlowRunResult {
+    func run(_ runID: String, executors: [any FlowStageExecutor], stages: [FlowStageDefinition],
+        expectedStatus: FlowRunStatus = .succeeded) async throws -> FlowRunResult {
         let runtime = try XcircuiteFlowRuntime(toolRegistry: ToolRegistry(), healthResults: [:], executors: executors, workspaceStore: store)
         let workspace = try FlowWorkspaceID(rawValue: await store.loadManifest().identity.projectID)
         let result = try await runtime.run(request: .init(workspaceID: workspace, runID: runID,
             intent: "Retain actual nonproduction same-inverter physical source evidence", stages: stages))
-        try #require(result.status == .succeeded, "Actual native flow failed: \(result.stages.map(\.diagnostics))")
+        try #require(result.status == expectedStatus, "Unexpected native flow status: \(result.stages.map(\.diagnostics))")
         return result
     }
 
@@ -152,7 +153,8 @@ struct PhysicalCandidateFixture: Sendable {
             pins: pins, nets: nets, routes: [])
     }
 
-    func produce(name: String, base: PhysicalDesignSnapshot?, delta: Int64) async throws -> Produced {
+    func route(name: String, base: PhysicalDesignSnapshot?, delta: Int64,
+        maximumChecks: Int?, expectedStatus: FlowRunStatus) async throws -> FlowRunResult {
         let runID = "source-" + name
         let design = try PhysicalDesignArtifactBinding(logicalID: timing.design.logicalID, reference: timing.design.reference, availability: timing.design.availability)
         let constraints = try PhysicalDesignArtifactBinding(logicalID: timing.constraints.logicalID, reference: timing.constraints.reference, availability: timing.constraints.availability)
@@ -165,7 +167,7 @@ struct PhysicalCandidateFixture: Sendable {
             preferredRoutingLayers: [layer], maximumRoutingLayer: layer, powerNetNames: ["vdd", "vss"],
             ecoAction: .moveCell, ecoTargetCellID: "U1", ecoDeltaX: delta, ecoDeltaY: 0,
             implementationConstraints: .init(routeWidth: 240, routeSpacing: 240))
-        configuration.maximumRoutingCandidateChecks = 65_536
+        configuration.maximumRoutingCandidateChecks = maximumChecks
         let reference = try PDKReference(manifest: pdk.reference, manifestLocator: try timing.pdk.localLocator(),
             processID: timing.manifest.processID, version: timing.manifest.version)
         let source: PhysicalDesignSnapshot
@@ -191,8 +193,13 @@ struct PhysicalCandidateFixture: Sendable {
             inputLayoutInput: base == nil ? nil : .stageArtifact(.init(stageID: "physical.eco",
                 artifactID: "physical.timing_eco.snapshot", kind: .layout, format: .json))))
         stages.append(.init(stageID: "physical.global-route", displayName: "Route four source SPECIALNETS at exact width 240"))
-        // Resolve the actual producer artifacts before composing the full-mask projection.
-        let produced = try await run(runID, executors: executors, stages: stages)
+        return try await run(runID, executors: executors, stages: stages, expectedStatus: expectedStatus)
+    }
+
+    func produce(name: String, base: PhysicalDesignSnapshot?, delta: Int64) async throws -> Produced {
+        let produced = try await route(name: name, base: base, delta: delta,
+            maximumChecks: nil, expectedStatus: .succeeded)
+        let runID = produced.runID
         let stage = try #require(produced.stages.last)
         let verified = try await XcircuiteRetainedImportStageResultResolver(workspaceStore: store).resolve(
             runID: runID, stageID: "physical.global-route", maximumReferencedArtifactByteCount: 16 * 1_024 * 1_024)

@@ -154,7 +154,7 @@ struct PhysicalCandidateFeedback: Sendable {
                 sourceNetlistInput: .artifact(schematic), topCell: "TOP", corners: [fixture.law.corner],
                 technology: .input(.artifact(fixture.electricalTechnology)),
                 nativeInput: .init(referenceInput: .artifact(referenceBinding), configurationInput: .artifact(config)),
-                backendSelection: .init(backendID: "native"), options: .default)),
+                backendSelection: .init(backendID: "native"), options: .default, staSPEFCornerID: fixture.law.cornerID)),
             .timingSTA(.init(inputs: fixture.timing.inputs)),
             .nativeDRC(.init(stageID: "drc.native", layoutInput: .artifact(produced.derived), layoutFormat: .gds,
                 topCell: "TOP", technologyInput: .artifact(technology),
@@ -173,7 +173,7 @@ struct PhysicalCandidateFeedback: Sendable {
             "physical.review": ([produced.manifest] + review).map { .artifact($0) },
             "pex.extract": [produced.derived, schematic, referenceBinding, config, fixture.calibration, fixture.electricalTechnology].map { .artifact($0) },
             "timing.sta": [.artifact(fixture.timing.design), .artifact(fixture.timing.library), .artifact(fixture.timing.constraints),
-                .artifact(fixture.timing.pdk), .stageArtifact(.init(stageID: "pex.extract", artifactID: "canonical-spef-roundtrip-fixture_nominal", kind: .parasitics, format: .spef))],
+                .artifact(fixture.timing.pdk), .stageArtifact(.init(stageID: "pex.extract", artifactID: "sta-spef-roundtrip-fixture_nominal", kind: .parasitics, format: .spef))],
             "drc.native": [produced.derived, technology].map { .artifact($0) },
             "signoff.lvs": [schematic, produced.derived, technology, profile, deck].map { .artifact($0) }
         ]
@@ -264,13 +264,26 @@ struct PhysicalCandidateFeedback: Sendable {
         #expect(ir.elements.contains { $0.kind == .coupling && $0.nodeA.netName == $0.nodeB?.netName })
         #expect(ir.elements.contains { $0.kind == .coupling && $0.nodeA.netName != $0.nodeB?.netName })
         let raw = try #require(pexStage.artifacts.first { $0.logicalID == "spef-roundtrip-fixture_nominal" })
-        let canonical = try #require(pexStage.artifacts.first { $0.logicalID == "canonical-spef-roundtrip-fixture_nominal" })
-        #expect(raw.reference.id == canonical.reference.id)
+        let alias = try #require(pexStage.artifacts.first { $0.logicalID == "canonical-spef-roundtrip-fixture_nominal" })
+        let canonical = try #require(pexStage.artifacts.first { $0.logicalID == "sta-spef-roundtrip-fixture_nominal" })
+        #expect(raw.reference.id == alias.reference.id && raw.reference.id != canonical.reference.id)
+        let originalBytes = try await fixture.store.verifiedData(for: raw)
+        #expect(originalBytes == (try await fixture.store.verifiedData(for: alias)))
         let bytes = try await fixture.store.verifiedData(for: canonical)
-        #expect(bytes == (try await fixture.store.verifiedData(for: raw)))
         let technology = try fixture.law.technology(calibration: fixture.calibration.reference.id)
         let roundtrip = try SPEFPEXParser().parse(.init(format: .spef, fileURLs: [fixture.root.appending(path: canonical.path)]),
             context: .init(cornerID: fixture.law.cornerID, runID: pex.runID, topCell: "TOP", technology: technology, options: .default))
+        let original = try SPEFPEXParser().parse(.init(format: .spef, fileURLs: [fixture.root.appending(path: raw.path)]),
+            context: .init(cornerID: fixture.law.cornerID, runID: pex.runID, topCell: "TOP", technology: technology, options: .default))
+        #expect(original.nets == roundtrip.nets)
+        #expect(original.elements == roundtrip.elements)
+        #expect(ir.nets.count == roundtrip.nets.count)
+        for net in ir.nets {
+            let parsed = try #require(roundtrip.nets.first { $0.name == net.name })
+            #expect(parsed.nodes.count == net.nodes.count)
+            #expect(Set(parsed.nodes.map(\.name)) == Set(net.nodes.map(\.name)))
+            #expect(parsed.nodes.filter { $0.kind == .pin }.map { $0.name.value } == [net.name.value])
+        }
         func operators(_ source: ParasiticIR) -> [String: [Double]] {
             Dictionary(grouping: source.elements) { element in
                 "\(element.kind.rawValue)|\(element.nodeA.netName.value)/\(element.nodeA.nodeName.value)|\(element.nodeB.map { "\($0.netName.value)/\($0.nodeName.value)" } ?? "ground")"

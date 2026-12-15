@@ -104,7 +104,7 @@ struct PhysicalCandidateTiming: Sendable {
     var inputs: TimingSTAFlowInputs {
         .init(design: .artifact(design), libraries: [.init(input: .artifact(library), cornerIDs: ["fixture_nominal"])],
             constraints: .artifact(constraints), pdkManifest: .artifact(pdk), parasitics: .stageArtifact(.init(stageID: "pex.extract",
-                artifactID: "canonical-spef-roundtrip-fixture_nominal", kind: .parasitics, format: .spef)),
+                artifactID: "sta-spef-roundtrip-fixture_nominal", kind: .parasitics, format: .spef)),
             topDesignName: "TOP", processID: manifest.processID, pdkVersion: manifest.version,
             pdkDigest: pdk.reference.digest.hexadecimalValue, modeIDs: ["sample_nominal"], cornerIDs: ["fixture_nominal"],
             analysisKinds: [.setup], requiresPostLayoutInputs: true, maximumInputBytes: 16 * 1024 * 1024)

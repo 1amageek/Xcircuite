@@ -12,6 +12,18 @@ import Xcircuite
 
 @Suite("Same-base physical inverter candidate lifecycle", .timeLimit(.minutes(5)))
 struct PhysicalInverterPhysicalCandidateFlowTests {
+    @Test func explicitRouteCeilingRejectsBeforeDEFPublication() async throws {
+        let fixture = try await PhysicalCandidateFixture.write()
+        defer { fixture.cleanup() }
+        let result = try await fixture.route(name: "bounded", base: nil, delta: 0,
+            maximumChecks: 65_536, expectedStatus: .blocked)
+        let stage = try #require(result.stages.last)
+        #expect(stage.status == .blocked)
+        #expect(stage.diagnostics.contains { $0.code == "routing_candidate_budget_exhausted" })
+        #expect(!stage.artifacts.contains { $0.format == .def })
+        try fixture.originals()
+    }
+
     @Test func sameBaseNativeCandidateRepairReviewAndCollection() async throws {
         let fixture = try await PhysicalCandidateFixture.write()
         defer { fixture.cleanup() }
