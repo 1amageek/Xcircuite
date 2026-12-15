@@ -258,3 +258,12 @@ suite to measure the solver. Require the report and each expected gate
 to agree. The generator reads only the header and axis from v1 waveforms.
 Check all 67 transient samples. Compare native time points separately to
 diagnose interpolation error.
+
+## Retained platform test timestamps
+
+Capture each start and completion once as a CircuiteFoundation execution
+timestamp. Persist the corresponding Foundation dates in the execution
+record and the same timestamps in provenance. Require exact equality after
+JSON reload. Preserve schema 2, tool and command binding, digest checks,
+exit status and refusal of altered evidence. A simulated process can test
+the receipt contract only.

@@ -80,13 +80,13 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
         executedDeclaration.invocation.xcodebuildPath = xcodebuildURL.path
         try executedDeclaration.invocation.validate()
 
-        let startedAt = Date()
+        let startedAt = try ExecutionTimestamp(Date())
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         process.arguments = Array(executedDeclaration.command.dropFirst())
         process.currentDirectoryURL = packageDirectory
         let result = try await runProcess(process)
-        let completedAt = Date()
+        let completedAt = try ExecutionTimestamp(Date())
         guard try measuredXcodebuildDigest(at: xcodebuildURL) == xcodebuildDigest else {
             throw XcircuitePlatformCapabilityTestRunnerError
                 .xcodebuildExecutableChangedDuringExecution(xcodebuildURL.path)
@@ -147,8 +147,8 @@ public struct XcircuitePlatformCapabilityTestRunner: Sendable {
             evidenceID: executedDeclaration.evidenceID,
             testFilter: executedDeclaration.testFilter,
             command: executedDeclaration.command,
-            startedAt: startedAt,
-            completedAt: completedAt,
+            startedAt: startedAt.foundationDate,
+            completedAt: completedAt.foundationDate,
             exitStatus: result.exitCode,
             transcriptArtifact: transcriptBinding
         )

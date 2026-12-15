@@ -1,4 +1,5 @@
 import CircuiteFoundation
+import CircuiteFoundationFoundation
 import DesignFlowKernel
 import Foundation
 import SignoffToolSupport
@@ -63,6 +64,15 @@ struct XcircuitePlatformCapabilityRetainedEvidenceTests {
         )
 
         #expect(report.status == .failed)
+        for item in fixture.evidence {
+            let provenance = try #require(item.provenance)
+            let binding = try #require(item.resultArtifact)
+            let path = try binding.requireLocalRelativePath()
+            let data = try Data(contentsOf: fixture.root.appending(path: path.stringValue))
+            let record = try JSONDecoder().decode(XcircuitePlatformCapabilityTestExecutionRecord.self, from: data)
+            #expect(record.startedAt == provenance.startedAt.foundationDate)
+            #expect(record.completedAt == provenance.completedAt.foundationDate)
+        }
         #expect(report.summary.passedTestEvidenceCount == report.summary.testEvidenceCount)
         #expect(report.summary.invalidTestEvidenceCount == 0)
         #expect(report.diagnostics.contains {
