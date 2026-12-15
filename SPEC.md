@@ -366,3 +366,14 @@ within the 20-second subscription and verify completion of all stages.
 After execution, follow from the last delivered sequence with no waiting.
 The terminal snapshot must be successful and the combined stream must have
 exactly 66 ordered events, including when the first subscription completed.
+
+## Retained multi-engine review handoff
+
+The geometry smoke flow uses an explicitly synthetic two-net extraction
+matching the STA inverter, distinct from the opaque floorplan input.
+Require a digest-bound process/corner Liberty mapping and a verified tt
+timing projection separate from the source SPEF. Verify the LVS request
+against the original GDS identity with input role and producer, and all
+execution inputs against that request. Require human review gating and
+same-run resume without re-executing successful stages. This is a test
+decision and no external approval or manufacturing qualification.

@@ -94,13 +94,11 @@ struct EndToEndDesignFlowTests {
         try await writeSTAInputs(to: root)
         try await writeStandardLayoutTechnology(root: root)
         let lvsExtraction = try writeStandardLVSExtractionArtifacts(to: root)
-        let pdkBinding = try writeJSON(
-            PDKManifest(processID: "fixture-process", version: "1"),
-            name: "pdk.json",
-            artifactID: "e2e-pdk",
-            root: root,
-            kind: .technology
+        let digest = try TimingSTAHostProcessFixture.writeManifest(to: root, libraries: ["typical": "library.lib"])
+        let pdkBinding = try inputBinding(
+            path: "pdk.json", artifactID: "e2e-pdk", kind: .technology, format: .json, root: root
         )
+        try #require(pdkBinding.reference.digest.hexadecimalValue == digest)
         let constraintsBinding = try await workspaceStore.makeArtifactBinding(
             forProjectRelativePath: "constraints.sdc",
             logicalID: "e2e-constraints",
@@ -194,9 +192,9 @@ struct EndToEndDesignFlowTests {
             pdkManifest: .artifact(pdkBinding),
             parasitics: .stageArtifact(.init(
                 stageID: "signoff.pex",
+                artifactID: "sta-spef-roundtrip-tt",
                 kind: .parasitics,
-                format: .spef,
-                pathSuffix: "tt.spef"
+                format: .spef
             )),
             topDesignName: "top",
             processID: "fixture-process",
@@ -289,7 +287,8 @@ struct EndToEndDesignFlowTests {
                 technology: .inline(makeTestTechnology()),
                 technologyByCorner: ["ss": .inline(makeTestTechnology())],
                 backendSelection: PEXBackendSelection(backendID: "test-fixture"),
-                engine: makeFixturePEXEngine()
+                staSPEFCornerID: PEXCornerID("tt"),
+                engine: makeFixturePEXEngine(timingInverter: true)
             ),
             TimingSTAFlowStageExecutor(inputs: staInputs),
             PhysicalDesignReviewFlowStageExecutor(manifestInput: .stageArtifact(.init(
@@ -414,7 +413,15 @@ struct EndToEndDesignFlowTests {
             LVSExecutionResult.self,
             from: lvsExecutionArtifact.binding
         )
-        #expect(lvsExecution.provenance.inputs.contains(producedGDSLayout.binding.reference))
+        let lvsRequestArtifact = try #require(reviewBundle.artifacts.first {
+            $0.stageID == "signoff.lvs" && $0.binding.logicalID == "lvs-request" && $0.integrity?.status == .verified
+        })
+        let retainedLVS = try await workspaceStore.readJSON(LVSRequest.self, from: lvsRequestArtifact.binding)
+        let layoutInput = try producedGDSLayout.binding.lvsArtifactBinding(for: .layout, relativeTo: root)
+        #expect(layoutInput.reference.id == producedGDSLayout.binding.reference.id)
+        #expect(retainedLVS.executionInputBindings.filter { $0.logicalID == "layout" } == [layoutInput])
+        #expect(lvsExecution.request == retainedLVS)
+        #expect(lvsExecution.provenance.inputs == retainedLVS.executionInputArtifacts)
         #expect(reviewBundle.artifacts.first(where: {
             $0.stageID == "signoff.pex" && $0.binding.logicalID == "pex-summary"
         }) != nil)
@@ -426,15 +433,15 @@ struct EndToEndDesignFlowTests {
             from: pexExecutionArtifact.binding
         )
         #expect(pexExecution.provenance.inputs.contains(producedGDSLayout.binding.reference))
-        let pexTimingArtifactCandidate = try localReviewArtifact(
-            in: reviewBundle.artifacts,
-            stageID: "signoff.pex",
-            kind: .parasitics,
-            format: .spef
-        ) {
-            $0.hasSuffix("tt.spef")
-        }
-        let pexTimingArtifact = try #require(pexTimingArtifactCandidate)
+        let pexTimingArtifact = try #require(reviewBundle.artifacts.first {
+            $0.stageID == "signoff.pex" && $0.binding.logicalID == "sta-spef-roundtrip-tt"
+                && $0.binding.kind == .parasitics && $0.binding.format == .spef && $0.integrity?.status == .verified
+        })
+        let sourceSPEF = try #require(reviewBundle.artifacts.first {
+            $0.stageID == "signoff.pex" && $0.binding.logicalID == "spef-roundtrip-tt"
+                && $0.integrity?.status == .verified
+        })
+        #expect(pexTimingArtifact.binding.path != sourceSPEF.binding.path)
         let timingExecutionArtifact = try #require(reviewBundle.artifacts.first(where: {
             $0.stageID == "timing.sta" && $0.binding.logicalID == "timing-sta-result"
         }))
@@ -467,6 +474,10 @@ struct EndToEndDesignFlowTests {
                 note: "Reviewed the multi-engine artifact bundle and physical revision."
             )
         )
+        let approvedLedger = try await workspaceStore.loadRunLedger(runID: runID)
+        let completed = approvedLedger.stages.filter { $0.status == .succeeded }
+        try #require(completed.count == stages.count - 1)
+        try #require(completed.allSatisfy { !$0.attempts.isEmpty })
         let resumed = try await DefaultFlowRunResumer(
             loader: workspaceStore,
             orchestrator: orchestrator,
@@ -482,6 +493,10 @@ struct EndToEndDesignFlowTests {
 
         #expect(resumed.result.status == .succeeded)
         #expect(resumed.result.stages.allSatisfy { $0.status == .succeeded })
+        for prior in completed {
+            let current = try #require(resumed.result.stages.first { $0.stageID == prior.stageID })
+            #expect(current == prior)
+        }
         #expect(resumed.summary.approvalCount == 1)
         #expect(Set(resumed.summary.stages.map(\.stageID)) == Set(stages.map(\.stageID)))
         #expect(resumed.summary.stages.allSatisfy { $0.artifactCount > 0 })
