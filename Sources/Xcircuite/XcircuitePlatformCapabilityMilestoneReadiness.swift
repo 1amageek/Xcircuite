@@ -10,7 +10,6 @@ public struct XcircuitePlatformCapabilityMilestoneReadiness: Codable, Sendable, 
     public var plannedOperations: [String]
     public var partialOperations: [String]
     public var diagnostics: [XcircuitePlatformCapabilityDiagnostic]
-    public var nextActions: [String]
 
     public init(
         milestoneID: String,
@@ -23,8 +22,7 @@ public struct XcircuitePlatformCapabilityMilestoneReadiness: Codable, Sendable, 
         requiredTestEvidence: XcircuitePlatformCapabilityRequirementCoverage,
         plannedOperations: [String],
         partialOperations: [String],
-        diagnostics: [XcircuitePlatformCapabilityDiagnostic],
-        nextActions: [String]
+        diagnostics: [XcircuitePlatformCapabilityDiagnostic]
     ) {
         self.milestoneID = milestoneID
         self.title = title
@@ -37,6 +35,5 @@ public struct XcircuitePlatformCapabilityMilestoneReadiness: Codable, Sendable, 
         self.plannedOperations = plannedOperations
         self.partialOperations = partialOperations
         self.diagnostics = diagnostics
-        self.nextActions = nextActions
     }
 }

@@ -11,7 +11,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             generatedAt: "2026-06-28T00:00:00Z"
         )
 
-        #expect(report.schemaVersion == 5)
+        #expect(report.schemaVersion == 6)
         #expect(report.reportID == "xcircuite-platform-capability-readiness")
         #expect(report.actionDomainRunID == "capability-run")
         #expect(report.summary.domainCount >= 5)
@@ -49,7 +49,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(standalone.requiredVerificationGates.present.contains("simulation-summary"))
         #expect(standalone.diagnostics.contains {
             $0.code == "test-evidence-execution-unverified"
-                && $0.nextActions.contains("run-test-evidence:xci-runtime-local-signoff-flow")
+                && $0.subject == "xci-runtime-local-signoff-flow"
         })
 
         let agentLoop = try #require(report.milestones.first { $0.milestoneID == "agent-operable-design-loop" })
@@ -60,7 +60,6 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(report.agentLoopLineages.isEmpty)
         #expect(agentLoop.diagnostics.contains {
             $0.code == "agent-loop-lineage-missing"
-                && $0.nextActions.contains("audit-agent-loop-lineage")
         })
 
         let humanReview = try #require(report.milestones.first { $0.milestoneID == "human-review-audit" })
@@ -69,7 +68,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(humanReview.requiredArtifacts.missing.isEmpty)
         #expect(humanReview.requiredVerificationGates.missing.isEmpty)
         #expect(humanReview.plannedOperations == humanReview.requiredOperations.present.sorted())
-        #expect(humanReview.nextActions.contains("implement-operation:lvs.waiver-review"))
+        #expect(humanReview.diagnostics.contains { $0.code == "required-operation-planned" && $0.subject == "lvs.waiver-review" })
 
         let standardFormats = try #require(report.milestones.first { $0.milestoneID == "standard-format-grounding" })
         #expect(standardFormats.status == .failed)
@@ -79,8 +78,8 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(standardFormats.requiredArtifacts.present.contains("drc-foundry-rule-import-report"))
         #expect(standardFormats.requiredTestEvidence.present.isEmpty)
         #expect(standardFormats.partialOperations.isEmpty)
-        #expect(!standardFormats.nextActions.contains("complete-operation:drc.import-foundry-rule-seed"))
-        #expect(standardFormats.nextActions.contains("run-test-evidence:drc-foundry-rule-import-agent-envelope"))
+        #expect(!standardFormats.diagnostics.contains { $0.code == "required-operation-partial" && $0.subject == "drc.import-foundry-rule-seed" })
+        #expect(standardFormats.diagnostics.contains { $0.code == "test-evidence-execution-unverified" && $0.subject == "drc-foundry-rule-import-agent-envelope" })
 
         let postLayout = try #require(report.milestones.first { $0.milestoneID == "post-layout-improvement-loop" })
         #expect(postLayout.status == .failed)
@@ -90,7 +89,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(postLayout.requiredOperations.present.contains("simulation.compare-post-layout"))
         #expect(postLayout.requiredArtifacts.present.contains("post-layout-comparison"))
         #expect(postLayout.plannedOperations == postLayout.requiredOperations.present.sorted())
-        #expect(!postLayout.nextActions.contains { $0.contains("pex.metric-recovery-objective") })
+        #expect(!postLayout.diagnostics.contains { $0.subject == "pex.metric-recovery-objective" })
 
         let data = try JSONEncoder().encode(report)
         let decoded = try JSONDecoder().decode(XcircuitePlatformCapabilityReadinessReport.self, from: data)
@@ -175,7 +174,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
                 && $0.packagePath == "DRCEngine"
                 && $0.testFilter == "DRCCLIOptionsTests/foundryRuleImportCLIEmitsDecodableAgentEnvelope()"
         })
-        #expect(report.nextActions.contains("run-test-evidence:drc-foundry-rule-import-agent-envelope"))
+        #expect(report.diagnostics.contains { $0.code == "test-evidence-execution-unverified" && $0.subject == "drc-foundry-rule-import-agent-envelope" })
         #expect(report.milestones.allSatisfy { !$0.requiredOperations.required.isEmpty })
         #expect(report.milestones.allSatisfy { !$0.requiredTestEvidence.required.isEmpty })
     }
@@ -246,11 +245,9 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(standardFormats.diagnostics.contains {
             $0.severity == "warning"
                 && $0.code == "required-operation-partial"
-                && $0.nextActions.contains("complete-operation:drc.import-foundry-rule-seed")
-                && $0.nextActions.contains("validate-operation:drc.import-foundry-rule-seed")
+                && $0.subject == "drc.import-foundry-rule-seed"
         })
-        #expect(report.nextActions.contains("complete-operation:drc.import-foundry-rule-seed"))
-        #expect(report.nextActions.contains("validate-operation:drc.import-foundry-rule-seed"))
+        #expect(report.diagnostics.contains { $0.code == "required-operation-partial" && $0.subject == "drc.import-foundry-rule-seed" })
     }
 
     @Test func assessorReportsPlannedRecoverySeparatelyFromPartialECO() async throws {
@@ -283,11 +280,9 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(postLayout.diagnostics.contains {
             $0.severity == "warning"
                 && $0.code == "required-operation-planned"
-                && $0.nextActions.contains("implement-operation:simulation.compare-post-layout")
-                && $0.nextActions.contains("add-regression-test:simulation.compare-post-layout")
+                && $0.subject == "simulation.compare-post-layout"
         })
-        #expect(!report.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
-        #expect(!report.nextActions.contains("add-regression-test:pex.metric-recovery-objective"))
+        #expect(!report.diagnostics.contains { $0.subject == "pex.metric-recovery-objective" })
     }
 
     @Test func assessorFailsMilestoneWhenRequiredTestEvidenceIsMissing() async throws {
@@ -327,11 +322,9 @@ struct XcircuitePlatformCapabilityReadinessTests {
             $0.severity == "error"
                 && $0.code == "required-test-evidence-missing"
                 && $0.milestoneID == "standard-format-grounding"
-                && $0.nextActions.contains("add-test-evidence:drc-foundry-rule-import-agent-envelope")
-                && $0.nextActions.contains("add-regression-test:drc-foundry-rule-import-agent-envelope")
+                && $0.subject == "drc-foundry-rule-import-agent-envelope"
         })
-        #expect(report.nextActions.contains("add-test-evidence:drc-foundry-rule-import-agent-envelope"))
-        #expect(report.nextActions.contains("add-regression-test:drc-foundry-rule-import-agent-envelope"))
+        #expect(report.diagnostics.contains { $0.code == "required-test-evidence-missing" && $0.subject == "drc-foundry-rule-import-agent-envelope" })
     }
 
     @Test func assessorFailsMilestoneWhenRequiredTestEvidenceDoesNotCoverMilestone() async throws {
@@ -404,8 +397,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(standardFormats.diagnostics.contains {
             $0.severity == "error"
                 && $0.code == "test-evidence-execution-failed"
-                && $0.nextActions.contains("rerun-test-evidence:drc-foundry-rule-import-agent-envelope")
-                && $0.nextActions.contains("fix-regression:drc-foundry-rule-import-agent-envelope")
+                && $0.subject == "drc-foundry-rule-import-agent-envelope"
         })
     }
 
@@ -442,9 +434,9 @@ struct XcircuitePlatformCapabilityReadinessTests {
         ))
         #expect(report.diagnostics.contains {
             $0.code == "test-evidence-command-missing"
-                && $0.nextActions.contains("fix-test-evidence:drc-foundry-rule-import-agent-envelope")
+                && $0.subject == "drc-foundry-rule-import-agent-envelope"
         })
-        #expect(report.nextActions.contains("fix-test-evidence:drc-foundry-rule-import-agent-envelope"))
+        #expect(report.diagnostics.contains { $0.subject == "drc-foundry-rule-import-agent-envelope" })
     }
 
     @Test func assessorRejectsRequiredTestEvidenceWhenCommandDoesNotRunDeclaredFilter() async throws {
@@ -481,9 +473,9 @@ struct XcircuitePlatformCapabilityReadinessTests {
         ))
         #expect(report.diagnostics.contains {
             $0.code == "test-evidence-command-filter-mismatch"
-                && $0.nextActions.contains("fix-test-evidence:drc-foundry-rule-import-agent-envelope")
+                && $0.subject == "drc-foundry-rule-import-agent-envelope"
         })
-        #expect(report.nextActions.contains("fix-test-evidence:drc-foundry-rule-import-agent-envelope"))
+        #expect(report.diagnostics.contains { $0.subject == "drc-foundry-rule-import-agent-envelope" })
     }
 
     @Test func assessorRejectsRequiredTestEvidenceWithNonPositiveTimeout() async throws {
@@ -511,7 +503,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(report.summary.invalidTestEvidenceCount == report.summary.testEvidenceCount)
         #expect(report.diagnostics.contains {
             $0.code == "test-evidence-command-timeout-missing"
-                && $0.nextActions.contains("fix-test-evidence:drc-foundry-rule-import-agent-envelope")
+                && $0.subject == "drc-foundry-rule-import-agent-envelope"
         })
     }
 
@@ -540,7 +532,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(report.summary.invalidTestEvidenceCount == report.summary.testEvidenceCount)
         #expect(report.diagnostics.contains {
             $0.code == "test-evidence-command-timeout-missing"
-                && $0.nextActions.contains("fix-test-evidence:drc-foundry-rule-import-agent-envelope")
+                && $0.subject == "drc-foundry-rule-import-agent-envelope"
         })
     }
 
@@ -575,9 +567,9 @@ struct XcircuitePlatformCapabilityReadinessTests {
         ))
         #expect(report.diagnostics.contains {
             $0.code == "test-evidence-artifact-missing"
-                && $0.nextActions.contains("fix-test-evidence:drc-foundry-rule-import-agent-envelope")
+                && $0.subject == "drc-foundry-rule-import-agent-envelope"
         })
-        #expect(report.nextActions.contains("fix-test-evidence:drc-foundry-rule-import-agent-envelope"))
+        #expect(report.diagnostics.contains { $0.subject == "drc-foundry-rule-import-agent-envelope" })
     }
 
     @Test func platformCapabilitySummaryRejectsMissingExecutionCounts() async throws {
@@ -611,6 +603,24 @@ struct XcircuitePlatformCapabilityReadinessTests {
                 from: Data(json.utf8)
             )
         }
+    }
+
+    @Test func readinessDiagnosticsStateFactsWithoutActions() throws {
+        let report = try XcircuitePlatformCapabilityReadinessAssessor().assess(
+            runID: "readiness-responsibility",
+            generatedAt: "2026-12-29T00:00:00Z"
+        )
+        #expect(!report.diagnostics.isEmpty)
+
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(report))
+        let root = try #require(object as? [String: Any])
+        let diagnostics = try #require(root["diagnostics"] as? [[String: Any]])
+        let milestones = try #require(root["milestones"] as? [[String: Any]])
+        let allowed: Set<String> = ["severity", "code", "message", "milestoneID", "subject"]
+        #expect(diagnostics.allSatisfy { Set($0.keys).isSubset(of: allowed) })
+        #expect(([root] + milestones).allSatisfy { value in
+            !value.keys.contains { $0.localizedCaseInsensitiveContains("action") && $0.hasPrefix("next") }
+        })
     }
 
     @Test func platformCapabilityTestEvidenceRejectsMissingRetainedArtifactList() async throws {
@@ -653,10 +663,10 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(report.actionDomainRunID == "pretty-capabilities")
         #expect(report.summary.failedCount == 5)
         #expect(report.status == .failed)
-        #expect(report.nextActions.contains("implement-operation:lvs.waiver-review"))
-        #expect(!report.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
-        #expect(!report.nextActions.contains("complete-operation:drc.import-foundry-rule-seed"))
-        #expect(report.nextActions.contains("run-test-evidence:xci-runtime-local-signoff-flow"))
+        #expect(report.diagnostics.contains { $0.code == "required-operation-planned" && $0.subject == "lvs.waiver-review" })
+        #expect(!report.diagnostics.contains { $0.subject == "pex.metric-recovery-objective" })
+        #expect(!report.diagnostics.contains { $0.code == "required-operation-partial" && $0.subject == "drc.import-foundry-rule-seed" })
+        #expect(report.diagnostics.contains { $0.code == "test-evidence-execution-unverified" && $0.subject == "xci-runtime-local-signoff-flow" })
     }
 
     @Test func platformCapabilityCLIAtomicallyRetainsReadinessReport() async throws {
@@ -730,7 +740,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
                 #expect(milestone.requiredVerificationGates.missing == ["electrical-signoff"])
             }
         }
-        #expect(report.nextActions.contains("add-operation:electrical-signoff"))
+        #expect(report.diagnostics.contains { $0.code == "required-operation-missing" && $0.subject == "electrical-signoff" })
     }
 
     @Test func assessorReportsMissingDomainOperationArtifactAndGate() async throws {
@@ -769,11 +779,11 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(report.diagnostics.contains {
             $0.code == "required-domain-missing"
                 && $0.milestoneID == "standalone-local-signoff"
-                && $0.nextActions.contains("add-domain:layout-edit")
+                && $0.subject == "layout-edit"
         })
-        #expect(report.nextActions.contains("add-operation:simulation.run-analysis"))
-        #expect(report.nextActions.contains("add-artifact:simulation-summary"))
-        #expect(report.nextActions.contains("add-verification-gate:simulation-summary"))
+        #expect(report.diagnostics.contains { $0.code == "required-operation-missing" && $0.subject == "simulation.run-analysis" })
+        #expect(report.diagnostics.contains { $0.code == "required-artifact-missing" && $0.subject == "simulation-summary" })
+        #expect(report.diagnostics.contains { $0.code == "required-verification-gate-missing" && $0.subject == "simulation-summary" })
     }
 
     @Test func actionDomainSnapshotExposesSimulationContractsUsedByReadiness() async throws {

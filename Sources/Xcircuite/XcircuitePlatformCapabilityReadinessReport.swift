@@ -53,7 +53,7 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
 
     }
 
-    public static let currentSchemaVersion = 5
+    public static let currentSchemaVersion = 6
 
     public let schemaVersion: Int
     public var reportID: String
@@ -65,7 +65,6 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
     public var testEvidence: [XcircuitePlatformCapabilityTestEvidence]
     public var agentLoopLineages: [XcircuitePlatformCapabilityAgentLoopLineageEvidence]
     public var diagnostics: [XcircuitePlatformCapabilityDiagnostic]
-    public var nextActions: [String]
 
     public init(
         reportID: String = "xcircuite-platform-capability-readiness",
@@ -76,8 +75,7 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
         milestones: [XcircuitePlatformCapabilityMilestoneReadiness],
         testEvidence: [XcircuitePlatformCapabilityTestEvidence],
         agentLoopLineages: [XcircuitePlatformCapabilityAgentLoopLineageEvidence] = [],
-        diagnostics: [XcircuitePlatformCapabilityDiagnostic],
-        nextActions: [String]
+        diagnostics: [XcircuitePlatformCapabilityDiagnostic]
     ) {
         self.schemaVersion = Self.currentSchemaVersion
         self.reportID = reportID
@@ -89,7 +87,6 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
         self.testEvidence = testEvidence
         self.agentLoopLineages = agentLoopLineages
         self.diagnostics = diagnostics
-        self.nextActions = nextActions
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -103,7 +100,6 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
         case testEvidence
         case agentLoopLineages
         case diagnostics
-        case nextActions
     }
 
     public init(from decoder: Decoder) throws {
@@ -131,7 +127,6 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
             forKey: .agentLoopLineages
         )
         diagnostics = try container.decode([XcircuitePlatformCapabilityDiagnostic].self, forKey: .diagnostics)
-        nextActions = try container.decode([String].self, forKey: .nextActions)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -146,6 +141,5 @@ public struct XcircuitePlatformCapabilityReadinessReport: Codable, Sendable, Has
         try container.encode(testEvidence, forKey: .testEvidence)
         try container.encode(agentLoopLineages, forKey: .agentLoopLineages)
         try container.encode(diagnostics, forKey: .diagnostics)
-        try container.encode(nextActions, forKey: .nextActions)
     }
 }

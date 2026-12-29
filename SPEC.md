@@ -264,13 +264,17 @@ the receipt contract only.
 
 ## Platform readiness operation identity
 
-The schema 5 assessor must require the exact electrical-signoff operation ID
+The schema 6 assessor must require the exact electrical-signoff operation ID
 exported by the electrical domain in standalone, Agent and post-layout coverage.
 The standalone verification gate uses that same key. Removal of the operation
 must expose missing coverage, including its gate, even if the domain remains.
 With an empty registry no operation is executable. The API and CLI must report
 the missing registration and test evidence, and must not infer readiness,
 execution authority or qualification from declarations.
+
+A readiness diagnostic states its severity, code, message, milestone and the
+identifier it describes. It must not name a task to perform. The Agent or a human
+decides how to close the reported gap. Reports with an earlier schema are rejected.
 
 ## Pole-zero flow evidence
 

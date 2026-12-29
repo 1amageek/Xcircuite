@@ -83,8 +83,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             milestones: milestones,
             testEvidence: effectiveTestEvidence,
             agentLoopLineages: lineageAudit.evidence,
-            diagnostics: diagnostics,
-            nextActions: stableUnique(diagnostics.flatMap(\.nextActions))
+            diagnostics: diagnostics
         )
     }
 
@@ -157,8 +156,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             requiredTestEvidence: testEvidenceCoverage,
             plannedOperations: plannedOperations,
             partialOperations: partialOperations,
-            diagnostics: diagnostics,
-            nextActions: stableUnique(diagnostics.flatMap(\.nextActions))
+            diagnostics: diagnostics
         )
     }
 
@@ -216,7 +214,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 code: "required-operation-planned",
                 message: "Required operation is declared but still planned: \(operation).",
                 milestoneID: spec.milestoneID,
-                nextActions: ["implement-operation:\(operation)", "add-regression-test:\(operation)"]
+                subject: operation
             ))
         }
         for operation in partialOperations {
@@ -225,7 +223,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 code: "required-operation-partial",
                 message: "Required operation is declared but only partially implemented: \(operation).",
                 milestoneID: spec.milestoneID,
-                nextActions: ["complete-operation:\(operation)", "validate-operation:\(operation)"]
+                subject: operation
             ))
         }
         return values
@@ -244,7 +242,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 code: code,
                 message: "Required \(kind) is missing: \(missing).",
                 milestoneID: milestoneID,
-                nextActions: ["add-\(kind):\(missing)", "add-regression-test:\(missing)"]
+                subject: missing
             ))
         }
     }
@@ -287,8 +285,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     severity: "error",
                     code: "agent-loop-lineage-missing",
                     message: "Agent-operable readiness requires at least one fully audited change-to-release lineage.",
-                    milestoneID: "agent-operable-design-loop",
-                    nextActions: ["audit-agent-loop-lineage"]
+                    milestoneID: "agent-operable-design-loop"
                 )]
             )
         }
@@ -319,7 +316,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     code: "agent-loop-lineage-duplicate",
                     message: "Agent loop lineage \(lineage.lineageID) is duplicated by identity or artifact binding.",
                     milestoneID: "agent-operable-design-loop",
-                    nextActions: ["deduplicate-agent-loop-lineage:\(lineage.lineageID)"]
+                    subject: lineage.lineageID
                 ))
                 continue
             }
@@ -329,7 +326,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     code: "agent-loop-lineage-verification-incomplete",
                     message: "Agent loop lineage \(lineage.lineageID) does not verify every retained edge artifact.",
                     milestoneID: "agent-operable-design-loop",
-                    nextActions: ["reaudit-agent-loop-lineage:\(lineage.lineageID)"]
+                    subject: lineage.lineageID
                 ))
                 continue
             }
@@ -346,10 +343,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     code: "agent-loop-lineage-registry-projection-mismatch",
                     message: "Agent loop lineage \(lineage.lineageID) does not match the executable action-domain registry projection.",
                     milestoneID: "agent-operable-design-loop",
-                    nextActions: [
-                        "rebuild-action-domain-snapshot:\(operationLookupKey)",
-                        "reaudit-agent-loop-lineage:\(lineage.lineageID)",
-                    ]
+                    subject: lineage.lineageID
                 ))
                 continue
             }
@@ -370,8 +364,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 severity: "error",
                 code: "agent-loop-lineage-unverified",
                 message: "No agent loop lineage completed artifact and semantic verification.",
-                milestoneID: "agent-operable-design-loop",
-                nextActions: ["audit-agent-loop-lineage"]
+                milestoneID: "agent-operable-design-loop"
             ))
         }
         diagnostics.append(contentsOf: acceptanceCorpusDiagnostics(
@@ -398,9 +391,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                         code: "agent-loop-acceptance-corpus-missing",
                         message: "Required agent loop acceptance corpus is missing: \(requirement.corpusID).",
                         milestoneID: "agent-operable-design-loop",
-                        nextActions: [
-                            "run-agent-loop-acceptance-corpus:\(requirement.corpusID)",
-                        ]
+                        subject: requirement.corpusID
                     ))
                 } else {
                     diagnostics.append(XcircuitePlatformCapabilityDiagnostic(
@@ -408,9 +399,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                         code: "agent-loop-acceptance-corpus-ambiguous",
                         message: "Required agent loop acceptance corpus has multiple accepted lineages: \(requirement.corpusID).",
                         milestoneID: "agent-operable-design-loop",
-                        nextActions: [
-                            "deduplicate-agent-loop-acceptance-corpus:\(requirement.corpusID)",
-                        ]
+                        subject: requirement.corpusID
                     ))
                 }
                 continue
@@ -433,9 +422,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 code: "agent-loop-acceptance-stage-coverage-incomplete",
                 message: "Agent loop acceptance corpus \(requirement.corpusID) is missing required verified stages: \(missingStageIDs.joined(separator: ", ")).",
                 milestoneID: "agent-operable-design-loop",
-                nextActions: missingStageIDs.map {
-                    "add-agent-loop-acceptance-stage:\(requirement.corpusID):\($0)"
-                }
+                subject: requirement.corpusID
             ))
         }
         return diagnostics
@@ -515,7 +502,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     code: code,
                     message: message,
                     milestoneID: nil,
-                    nextActions: ["fix-test-evidence:\(subject)"]
+                    subject: subject
                 ))
             }
 
@@ -614,7 +601,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     severity: "warning",
                     code: "test-evidence-execution-unverified",
                     message: "Test evidence execution is unverified: \(subject).",
-                    nextActions: ["run-test-evidence:\(subject)"],
+                    subject: subject,
                     evidence: evidence,
                     milestoneIDs: milestoneIDs,
                     diagnosticsByMilestone: &milestoneDiagnosticsByMilestone,
@@ -626,7 +613,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     severity: "error",
                     code: "test-evidence-execution-failed",
                     message: "Test evidence execution failed: \(subject).",
-                    nextActions: ["rerun-test-evidence:\(subject)", "fix-regression:\(subject)"],
+                    subject: subject,
                     evidence: evidence,
                     milestoneIDs: milestoneIDs,
                     diagnosticsByMilestone: &milestoneDiagnosticsByMilestone,
@@ -864,7 +851,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
         severity: String,
         code: String,
         message: String,
-        nextActions: [String],
+        subject: String,
         evidence: XcircuitePlatformCapabilityTestEvidence,
         milestoneIDs: Set<String>,
         diagnosticsByMilestone: inout [String: [XcircuitePlatformCapabilityDiagnostic]],
@@ -878,7 +865,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 code: code,
                 message: message,
                 milestoneID: milestoneID,
-                nextActions: nextActions
+                subject: subject
             ))
         }
     }
