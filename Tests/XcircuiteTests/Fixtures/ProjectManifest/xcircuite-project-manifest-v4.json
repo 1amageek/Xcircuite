@@ -108,14 +108,13 @@
         }
       },
       "availability": {
-        "local": {
-          "artifactID": "43697263756974654172746966616374436f6e74656e7400000100067368613235360020aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000000080",
-          "rootID": "xcircuite-project",
-          "relativePath": [
-            "netlists",
-            "top.spice"
-          ]
-        }
+        "kind": "local",
+        "artifactID": "43697263756974654172746966616374436f6e74656e7400000100067368613235360020aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000000080",
+        "rootID": "xcircuite-project",
+        "relativePath": [
+          "netlists",
+          "top.spice"
+        ]
       }
     }
   ],
