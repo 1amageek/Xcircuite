@@ -1,3 +1,4 @@
+/// Declares the simulation operations that Xcircuite implements on top of the CoreSpice catalog.
 struct XcircuiteSimulationActionDomainSupplement: Sendable {
     func applying(to domain: XcircuiteActionDomain) -> XcircuiteActionDomain {
         XcircuiteActionDomain(
@@ -5,11 +6,41 @@ struct XcircuiteSimulationActionDomainSupplement: Sendable {
             domainID: domain.domainID,
             ownerPackages: stableUnique(domain.ownerPackages + ["Xcircuite"]),
             operations: replacingOperations(in: domain.operations, with: [
+                setNetlistParametersOperation(),
+                summarizeRunOperation(),
                 metricImprovementObjectiveOperation(),
                 comparePostLayoutOperation(),
                 compareGoldenOperation(),
                 assessGoldenCorpusOperation(),
             ])
+        )
+    }
+
+    /// Entry point: `XcircuiteSPICENumericParameterPatcher`.
+    private func setNetlistParametersOperation() -> XcircuiteActionDomainOperation {
+        XcircuiteActionDomainOperation(
+            operationID: "simulation.set-netlist-parameters",
+            maturity: "implemented",
+            inputRefs: ["spice-netlist-ref", "parameter-candidate-ref"],
+            preconditions: ["spice-netlist-readable", "parameter-candidate-bounded", "target-parameters-resolvable"],
+            effects: ["edited-spice-netlist-produced", "parameter-edit-report-produced"],
+            producedArtifacts: ["spice-netlist", "parameter-edit-report"],
+            verificationGates: ["parser-diagnostics", "simulation-metric-gate", "artifact-integrity"],
+            reversible: true
+        )
+    }
+
+    /// Entry point: `SimulationFlowStageExecutor`.
+    private func summarizeRunOperation() -> XcircuiteActionDomainOperation {
+        XcircuiteActionDomainOperation(
+            operationID: "simulation.summarize-run",
+            maturity: "implemented",
+            inputRefs: ["simulation-run-directory"],
+            preconditions: ["simulation-artifacts-readable", "measurement-report-readable"],
+            effects: ["simulation-summary-produced", "review-envelope-produced"],
+            producedArtifacts: ["simulation-summary"],
+            verificationGates: ["simulation-summary", "human-review", "artifact-integrity"],
+            reversible: true
         )
     }
 

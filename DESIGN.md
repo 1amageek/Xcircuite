@@ -76,6 +76,13 @@ are separate inputs. Runtime specs and direct stage execution use its same
 coverage/ambiguity validation; invalid mappings cannot invoke the domain engine
 or produce successful timing observations.
 
+XcircuiteSimulationActionDomainSupplement owns every simulation operation that
+Xcircuite implements: netlist parameter edits, run summaries, metric improvement
+planning and golden or post-layout comparison. CoreSpice declares only the
+operations it executes itself, so an ID absent from its catalog must still appear
+in the domain snapshot. XcircuiteSimulationActionDomainOwnershipTests checks this
+without a tool catalog and with the linked one.
+
 ## Runtime Flows
 
 [PEX](Sources/Xcircuite/PEX/DESIGN.md) owns explicit native reference-document and configuration identities, bounded immutable capture, and preservation of Core native/calibration contracts. Runtime composition supplies the selected backend explicitly and cannot silently select an external extractor.
