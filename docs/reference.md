@@ -178,13 +178,12 @@ logical ID, output set, status, and evidence type before building
 commit-execution reference and retains that binding as a separate immutable artifact;
 it does not own or duplicate `FlowRunResult` lifecycle.
 
-The database-backed numeric-repair fixture now covers both common-verification outcomes:
-one candidate uses an independently persisted matching layout netlist and requires exact
-CoreSpice/LVS evidence binding, while another uses an independently persisted mismatched
-layout netlist and requires a typed failed-flow rejection artifact. These fixture bodies
-execute behaviorally together with the missing-parameter terminalization path. The
-accepted path publishes an exact candidate while leaving `main` unchanged; the rejected
-path retains a typed common-verification failure.
+`XcircuiteParameterSweepRunnerTests` covers both common-verification outcomes. The
+caller lists the points, and each runs against the same exact base. A point whose
+value differs from the layout netlist retains an LVS rejection artifact. A matching
+point retains its CoreSpice/LVS evidence. Both keep distinct candidate revisions and
+leave `main` unchanged. A point equal to the base creates no candidate, and an invalid
+request fails before the first child run.
 
 ```mermaid
 flowchart LR
