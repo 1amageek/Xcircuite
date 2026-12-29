@@ -199,7 +199,6 @@ public struct XcircuiteToolCapabilityDeclarationBuilder: Sendable {
                 operation("electrical-signoff.standard-layout-import", artifacts: ["electrical-standard-physical-snapshot"]),
                 operation("electrical-signoff", artifacts: ["electrical-signoff-report"]),
                 operation("electrical-signoff.corpus", artifacts: ["electrical-corpus-report"]),
-                operation("electrical-signoff.repair-revision", artifacts: ["electrical-repair-revision"]),
             ]
         )
     }

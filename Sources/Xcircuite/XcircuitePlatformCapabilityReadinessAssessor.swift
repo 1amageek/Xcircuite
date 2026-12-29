@@ -1069,7 +1069,6 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "simulation-analysis",
                 ],
                 requiredOperations: [
-                    "drc.waiver-review",
                     "layout-command-replay",
                     "lvs.waiver-review",
                     "pex.summarize-run",

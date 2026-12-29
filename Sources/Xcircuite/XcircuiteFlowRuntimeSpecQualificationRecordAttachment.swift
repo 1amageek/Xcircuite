@@ -60,7 +60,6 @@ public extension XcircuiteFlowStageExecutorSpec {
         case .electricalStandardLayoutImport(let spec): spec.stageID
         case .electricalSignoff(let spec): spec.stageID
         case .electricalSignoffCorpus(let spec): spec.stageID
-        case .electricalRepairRevision(let spec): spec.stageID
         }
     }
 
@@ -101,7 +100,6 @@ public extension XcircuiteFlowStageExecutorSpec {
         case .electricalStandardLayoutImport(var spec): spec.tool.qualificationRecord = reference; return .electricalStandardLayoutImport(spec)
         case .electricalSignoff(var spec): spec.tool.qualificationRecord = reference; return .electricalSignoff(spec)
         case .electricalSignoffCorpus(var spec): spec.tool.qualificationRecord = reference; return .electricalSignoffCorpus(spec)
-        case .electricalRepairRevision(var spec): spec.tool.qualificationRecord = reference; return .electricalRepairRevision(spec)
         }
     }
 }

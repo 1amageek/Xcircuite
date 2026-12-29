@@ -149,31 +149,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(runtime.healthResults[oracleToolID]?.status == .notChecked)
     }
 
-    @Test func runtimeSpecRoundTripsElectricalRepairRevisionStage() async throws {
-        let spec = XcircuiteFlowRuntimeSpec(
-            executors: [
-                .electricalRepairRevision(
-                    XcircuiteFlowStageExecutorSpec.ElectricalRepairRevision(
-                        requestPath: ".xcircuite/runs/run-1/electrical-signoff/repair-revision-request.json",
-                        tool: qualifiedToolSpec(level: .smokeChecked)
-                    )
-                ),
-            ]
-        )
-
-        let data = try JSONEncoder().encode(spec)
-        let decoded = try JSONDecoder().decode(XcircuiteFlowRuntimeSpec.self, from: data)
-        try decoded.validate()
-
-        guard case .electricalRepairRevision(let repair) = try #require(decoded.executors.first) else {
-            Issue.record("Expected electrical repair revision executor")
-            return
-        }
-        #expect(repair.stageID == "electrical-signoff.repair-revision")
-        #expect(repair.requestPath == ".xcircuite/runs/run-1/electrical-signoff/repair-revision-request.json")
-        #expect(decoded.executors[0].makeDescriptor().toolID == "native-electrical-signoff-repair-revision")
-    }
-
     @Test func runtimeSpecRoundTripsElectricalSignoffStages() async throws {
         let spec = XcircuiteFlowRuntimeSpec(
             executors: [

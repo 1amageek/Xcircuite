@@ -25,6 +25,7 @@ Diagnostic actions are limited to correcting an input that violates a contract.
 |---|---|
 | No planning surface | The command list, public API and operation catalog contain no planning, proposal, ranking, learning or sizing operation. A removed command fails as unknown. |
 | Failure stays a fact | A failed DRC, LVS, PEX or simulation stage reports location, measurement and limit without an edit proposal. |
+| No authored repair | No stage turns electrical findings into a repair plan or candidate revision. A runtime spec containing the removed `electricalRepairRevision` kind fails as an unknown executor kind. A caller-authored `PhysicalDesignRequest` is the entry point for a physical change. |
 | Catalog is truthful | Every listed operation has a registered executable handler. |
 
 ## Design change admission

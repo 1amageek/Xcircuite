@@ -393,8 +393,6 @@ private extension XcircuiteFlowStageExecutorSpec {
                 )
             }
             try spec.oracleProcess?.validate()
-        case .electricalRepairRevision(let spec):
-            try validateRequestPath(spec.requestPath, stageID: spec.stageID)
         }
     }
 
@@ -673,8 +671,6 @@ private extension XcircuiteFlowStageExecutorSpec {
         case .electricalSignoff(let spec):
             spec.tool
         case .electricalSignoffCorpus(let spec):
-            spec.tool
-        case .electricalRepairRevision(let spec):
             spec.tool
         }
     }

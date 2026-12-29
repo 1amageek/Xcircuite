@@ -214,25 +214,4 @@ public enum SignoffToolDescriptors {
             )
         )
     }
-
-    public static func nativeElectricalRepairRevision() -> ToolDescriptor {
-        ToolDescriptor(
-            toolID: "native-electrical-signoff-repair-revision",
-            displayName: "Native Electrical Signoff Repair Revision",
-            kind: .layout,
-            version: "1.0.0",
-            capabilities: [
-                ToolCapability(
-                    operationID: "apply-electrical-repair-revision",
-                    inputFormats: [.json],
-                    outputFormats: [.json, .def]
-                ),
-            ],
-            trustProfile: ToolTrustProfile(level: .unknown),
-            environment: ToolEnvironment(
-                executablePath: "in-process",
-                platform: "macOS"
-            )
-        )
-    }
 }

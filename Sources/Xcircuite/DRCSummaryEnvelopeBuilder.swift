@@ -326,14 +326,6 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
                     confidence: confidence,
                     context: context
                 ),
-                FlowObservationChannel(
-                    channelID: "\(baseID)-suggested-fix-count",
-                    status: .observed,
-                    value: .scalar(Double(bucket.suggestedFixes.count)),
-                    sourceArtifactIDs: [artifactID],
-                    confidence: confidence,
-                    context: context
-                ),
             ]
         }
     }

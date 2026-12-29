@@ -54,7 +54,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
     case electricalStandardLayoutImport(ElectricalStandardLayoutImport)
     case electricalSignoff(ElectricalSignoff)
     case electricalSignoffCorpus(ElectricalSignoffCorpus)
-    case electricalRepairRevision(ElectricalRepairRevision)
 
     public struct LogicElaboration: Sendable, Hashable, Codable {
         public var stageID: String
@@ -431,22 +430,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             self.stageID = stageID
             self.manifestInput = manifestInput
             self.reviewScope = reviewScope
-            self.tool = tool
-        }
-    }
-
-    public struct ElectricalRepairRevision: Sendable, Hashable, Codable {
-        public var stageID: String
-        public var requestPath: String
-        public var tool: XcircuiteFlowToolSpec
-
-        public init(
-            stageID: String = "electrical-signoff.repair-revision",
-            requestPath: String,
-            tool: XcircuiteFlowToolSpec = XcircuiteFlowToolSpec()
-        ) {
-            self.stageID = stageID
-            self.requestPath = requestPath
             self.tool = tool
         }
     }
@@ -1000,7 +983,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         case electricalStandardLayoutImport
         case electricalSignoff
         case electricalSignoffCorpus
-        case electricalRepairRevision
     }
 
     public init(from decoder: Decoder) throws {
@@ -1080,8 +1062,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             self = .electricalSignoff(try container.decode(ElectricalSignoff.self, forKey: .value))
         case .electricalSignoffCorpus:
             self = .electricalSignoffCorpus(try container.decode(ElectricalSignoffCorpus.self, forKey: .value))
-        case .electricalRepairRevision:
-            self = .electricalRepairRevision(try container.decode(ElectricalRepairRevision.self, forKey: .value))
         }
     }
 
@@ -1192,9 +1172,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             try container.encode(value, forKey: .value)
         case .electricalSignoffCorpus(let value):
             try container.encode(Kind.electricalSignoffCorpus, forKey: .kind)
-            try container.encode(value, forKey: .value)
-        case .electricalRepairRevision(let value):
-            try container.encode(Kind.electricalRepairRevision, forKey: .kind)
             try container.encode(value, forKey: .value)
         }
     }
@@ -1528,29 +1505,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
                     oracle: oracle
                 )
             )
-        case .electricalRepairRevision(let spec):
-            let requestURL = try XcircuiteFlowRuntimeSpec.resolvePath(spec.requestPath, projectRoot: projectRoot)
-            let data: Data
-            do {
-                data = try Data(contentsOf: requestURL)
-            } catch {
-                throw XcircuiteFlowRuntimeSpecError.invalidPath(
-                    "\(spec.stageID).requestPath: \(error.localizedDescription)"
-                )
-            }
-            let request: XcircuiteElectricalRepairRevisionRequest
-            do {
-                request = try JSONDecoder().decode(XcircuiteElectricalRepairRevisionRequest.self, from: data)
-            } catch {
-                throw XcircuiteFlowRuntimeSpecError.invalidPath(
-                    "\(spec.stageID).requestPath: \(error.localizedDescription)"
-                )
-            }
-            return ElectricalSignoffRepairRevisionFlowStageExecutor(
-                stageID: spec.stageID,
-                toolID: "native-electrical-signoff-repair-revision",
-                request: request
-            )
         }
     }
 
@@ -1660,8 +1614,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
             SignoffToolDescriptors.nativeElectricalSignoff()
         case .electricalSignoffCorpus:
             SignoffToolDescriptors.nativeElectricalCorpus()
-        case .electricalRepairRevision:
-            SignoffToolDescriptors.nativeElectricalRepairRevision()
         }
     }
 
@@ -1770,8 +1722,6 @@ public enum XcircuiteFlowStageExecutorSpec: Sendable, Hashable, Codable {
         case .electricalSignoff(let spec):
             spec.tool
         case .electricalSignoffCorpus(let spec):
-            spec.tool
-        case .electricalRepairRevision(let spec):
             spec.tool
         }
     }

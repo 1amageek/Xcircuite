@@ -38,9 +38,9 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
         let decoded = try JSONDecoder().decode(XcircuiteFlowRuntimeSpec.self, from: data)
 
         #expect(decoded.schemaVersion == 8)
-        #expect(decoded.executors.count == 34)
-        #expect(discriminators.executors.count == 34)
-        #expect(Set(discriminators.executors.map(\.kind)).count == 34)
+        #expect(decoded.executors.count == 33)
+        #expect(discriminators.executors.count == 33)
+        #expect(Set(discriminators.executors.map(\.kind)).count == 33)
         #expect(decoded == original)
         try decoded.validate(projectRoot: root)
 
@@ -65,17 +65,20 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
         }
     }
 
-    @Test("unknown executor discriminator fails with a typed error")
-    func unknownExecutorKindIsTypedFailure() throws {
+    @Test("unknown executor discriminator fails with a typed error", arguments: [
+        "unregisteredExecutor",
+        "electricalRepairRevision",
+    ])
+    func unknownExecutorKindIsTypedFailure(kind: String) throws {
         let data = Data("""
-        {"executors":[{"kind":"unregisteredExecutor","value":{}}],"schemaVersion":8}
+        {"executors":[{"kind":"\(kind)","value":{}}],"schemaVersion":8}
         """.utf8)
 
         do {
             _ = try JSONDecoder().decode(XcircuiteFlowRuntimeSpec.self, from: data)
             Issue.record("Unknown executor kind must not decode.")
         } catch let error as XcircuiteFlowRuntimeSpecError {
-            #expect(error == .unknownExecutorKind("unregisteredExecutor"))
+            #expect(error == .unknownExecutorKind(kind))
         } catch {
             Issue.record("Unexpected error type: \(String(reflecting: type(of: error)))")
         }
@@ -287,10 +290,6 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
                 stageID: "electrical-signoff.corpus",
                 specPath: "requests/electrical-corpus.json"
             )),
-            .electricalRepairRevision(.init(
-                stageID: "electrical-signoff.repair-revision",
-                requestPath: "requests/electrical-repair.json"
-            )),
         ]
     }
 
@@ -328,13 +327,6 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
                 format: .json,
                 producer: producer,
                 projectRoot: projectRoot
-            ),
-            repairPlan: try artifact(
-                path: "fixtures/repair-plan.json",
-                kind: .report,
-                format: .json,
-                producer: producer,
-                projectRoot: projectRoot
             )
         )
     }
@@ -348,9 +340,7 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
             topDesignName: "TOP",
             designDigest: artifacts.design.reference.digest.hexadecimalValue
         )
-        let physicalConstraints = try PhysicalDesignArtifactBinding(flowBinding: artifacts.constraints)
         let physicalLayout = try PhysicalDesignArtifactBinding(flowBinding: artifacts.layout)
-        let physicalPDK = try PhysicalDesignArtifactBinding(flowBinding: artifacts.pdk)
         let physicalDesign = PhysicalDesignReference(
             layoutArtifact: physicalLayout,
             topCell: "TOP",
@@ -378,27 +368,6 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
         try writeJSON(
             electricalRequest,
             path: "requests/electrical-signoff.json",
-            projectRoot: projectRoot
-        )
-        let physicalRequest = PhysicalDesignRequest(
-            runID: "runtime-coverage",
-            inputBindings: [physicalConstraints, physicalPDK, physicalLayout],
-            design: design,
-            constraints: physicalConstraints,
-            requestedModeIDs: ["functional"],
-            pdk: pdk,
-            inputLayout: physicalDesign,
-            stage: .floorplan
-        )
-        let repairRequest = XcircuiteElectricalRepairRevisionRequest(
-            runID: "runtime-coverage",
-            repairPlanArtifact: artifacts.repairPlan,
-            selectedCandidateID: "candidate-1",
-            physicalDesignRequest: physicalRequest
-        )
-        try writeJSON(
-            repairRequest,
-            path: "requests/electrical-repair.json",
             projectRoot: projectRoot
         )
     }
@@ -478,7 +447,6 @@ struct XcircuiteFlowRuntimeExecutorCoverageTests {
             "electrical-signoff.standard-layout-import": "ElectricalStandardLayoutImportFlowStageExecutor",
             "electrical-signoff": "ElectricalSignoffFlowStageExecutor",
             "electrical-signoff.corpus": "ElectricalSignoffCorpusFlowStageExecutor",
-            "electrical-signoff.repair-revision": "ElectricalSignoffRepairRevisionFlowStageExecutor",
         ]
     }
 }
@@ -496,5 +464,4 @@ private struct RequestArtifacts {
     let constraints: FlowArtifactBinding
     let layout: FlowArtifactBinding
     let pdk: FlowArtifactBinding
-    let repairPlan: FlowArtifactBinding
 }

@@ -23,6 +23,8 @@ struct XcircuiteCandidateApprovalForwardingTests {
         #expect(diagnostics == expected)
         #expect(diagnostics.map(\.code) == ["PHYSICAL_DESIGN_REVIEW_PACKET_MISSING"])
         #expect(diagnostics.first?.severity == .error)
+        #expect(diagnostics.first?.message
+            == "The approved stage result does not contain an immutable physical-design review packet.")
     }
 
     @Test

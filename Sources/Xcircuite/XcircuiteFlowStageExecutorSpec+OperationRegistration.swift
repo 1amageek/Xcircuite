@@ -33,7 +33,7 @@ public extension XcircuiteFlowStageExecutorSpec {
              .releaseTapeout:
             "release"
         case .electricalStandardLayoutImport, .electricalSignoff,
-             .electricalSignoffCorpus, .electricalRepairRevision:
+             .electricalSignoffCorpus:
             "electrical-signoff"
         }
     }
@@ -77,7 +77,6 @@ public extension XcircuiteFlowStageExecutorSpec {
             "Xcircuite.ElectricalStandardLayoutImportFlowStageExecutor"
         case .electricalSignoff: "Xcircuite.ElectricalSignoffFlowStageExecutor"
         case .electricalSignoffCorpus: "Xcircuite.ElectricalSignoffCorpusFlowStageExecutor"
-        case .electricalRepairRevision: "Xcircuite.ElectricalRepairRevisionFlowStageExecutor"
         }
     }
 }

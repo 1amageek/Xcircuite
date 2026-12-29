@@ -101,15 +101,13 @@ public struct PhysicalDesignReviewFlowStageExecutor: FlowStageExecutor, FlowStag
         guard approval.runID == context.runID, approval.stageID == stageID else {
             return [diagnostic(
                 code: "PHYSICAL_DESIGN_REVIEW_APPROVAL_SCOPE_MISMATCH",
-                message: "Physical-design approval does not match the reviewed run and stage.",
-                actions: ["record_approval_for_the_reviewed_physical_design_stage"]
+                message: "Physical-design approval does not match the reviewed run and stage."
             )]
         }
         guard let packetReference = reviewedResult.artifacts.first(where: { $0.artifactID == "physical-design-review-packet" }) else {
             return [diagnostic(
                 code: "PHYSICAL_DESIGN_REVIEW_PACKET_MISSING",
-                message: "The approved stage result does not contain an immutable physical-design review packet.",
-                actions: ["rerun_physical_design_review_stage"]
+                message: "The approved stage result does not contain an immutable physical-design review packet."
             )]
         }
         let packetURL = try XcircuiteWorkspaceLayout(projectRoot: try context.xcircuiteProjectRoot())
@@ -181,13 +179,12 @@ public struct PhysicalDesignReviewFlowStageExecutor: FlowStageExecutor, FlowStag
 
     private func diagnostic(
         code: String,
-        message: String,
-        actions: [String]
+        message: String
     ) -> FlowDiagnostic {
         FlowDiagnostic(
             severity: .error,
             code: code,
-            message: message + " Suggested actions: " + actions.joined(separator: ", ") + "."
+            message: message
         )
     }
 

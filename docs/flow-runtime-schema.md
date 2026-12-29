@@ -483,7 +483,6 @@ Supported `kind` values:
 | `electricalStandardLayoutImport` | `ElectricalStandardLayoutImportFlowStageExecutor` | `stageID`, digest-bound `layoutInput`, `layoutFormat`, digest-bound `technologyInput`, `technologyFormat`, `tool`; conditional layer map and connectivity inputs |
 | `electricalSignoff` | `ElectricalSignoffFlowStageExecutor` | `stageID`, `requestPath`, non-empty unique non-aggregate `axes`, `tool` |
 | `electricalSignoffCorpus` | `ElectricalSignoffCorpusFlowStageExecutor` | `stageID`, `specPath`, `tool`; at most one of `oraclePath` and `oracleProcess` |
-| `electricalRepairRevision` | `ElectricalSignoffRepairRevisionFlowStageExecutor` | `stageID`, `requestPath`, `tool` |
 
 For `pdkValidation`, `requiredCornerIDs` names every process corner locked by
 the selected profile and `requireAssetIdentity` requires PDKKit to verify

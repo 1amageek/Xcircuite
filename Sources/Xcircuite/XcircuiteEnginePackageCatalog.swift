@@ -124,17 +124,16 @@ public enum XcircuiteEnginePackageCatalog {
           stageIDs: [
             "electrical.power-integrity", "electrical.erc", "electrical.esd", "electrical.latch-up",
             "electrical.aging", "electrical-signoff.standard-layout-import", "electrical-signoff",
-            "electrical-signoff.corpus", "electrical-signoff.repair-revision",
+            "electrical-signoff.corpus",
           ],
           inputArtifactRoles: try roles([
             "logic-design", "physical-design", "power-intent", "parasitics", "pdk-reference",
             "standard-layout", "layout-technology", "electrical-corpus-spec",
-            "electrical-oracle-observations", "electrical-repair-plan",
+            "electrical-oracle-observations",
           ]),
           outputArtifactRoles: try roles([
             "electrical-standard-physical-snapshot", "electrical-signoff-report",
             "electrical-signoff-run-result", "electrical-corpus-report",
-            "electrical-repair-revision",
           ])
         ),
         XcircuiteEnginePackageDescriptor(
