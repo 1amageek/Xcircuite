@@ -168,13 +168,15 @@ struct XcircuiteWorkspaceRuntimeTests {
             rootDirectory: root
         )
         let registration = try XcircuiteDesignDatabaseRegistrationBuilder().build()
-        #expect(registration.designSchemaBundle.members.count == 10)
-        #expect(registration.mutationAdapters.count == 10)
-        #expect(
-            registration.designSchemaBundle.members.contains {
-                $0.schemaID.rawValue == "lsi.interoperability.opendb"
-            }
-        )
+        let expectedSchemaIDs: Set<String> = [
+            "lsi.circuit-design", "lsi.dft", "lsi.interoperability.opendb", "lsi.layout",
+            "lsi.logic-design", "lsi.parasitic", "lsi.pdk-design", "lsi.pdk-profile",
+            "lsi.physical", "lsi.standard-cell-library", "lsi.timing",
+        ]
+        let schemaIDs = registration.designSchemaBundle.members.map(\.schemaID.rawValue)
+        #expect(Set(schemaIDs) == expectedSchemaIDs && schemaIDs.count == expectedSchemaIDs.count)
+        let adapterIDs = registration.mutationAdapters.keys.map(\.rawValue)
+        #expect(Set(adapterIDs) == expectedSchemaIDs)
         let subjectScopeID = try DesignAuthorizationSubjectScopeID(high: 1, low: 1)
         let authorizer = WorkspaceRuntimeTestAuthorizer()
         let locator = try DesignDatabaseLocator(
