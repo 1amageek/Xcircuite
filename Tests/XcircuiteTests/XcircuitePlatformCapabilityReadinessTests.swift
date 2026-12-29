@@ -89,7 +89,6 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(postLayout.requiredOperations.present.contains("simulation.compare-post-layout"))
         #expect(postLayout.requiredArtifacts.present.contains("post-layout-comparison"))
         #expect(postLayout.plannedOperations == postLayout.requiredOperations.present.sorted())
-        #expect(!postLayout.diagnostics.contains { $0.subject == "pex.metric-recovery-objective" })
 
         let data = try JSONEncoder().encode(report)
         let decoded = try JSONDecoder().decode(XcircuitePlatformCapabilityReadinessReport.self, from: data)
@@ -282,7 +281,6 @@ struct XcircuitePlatformCapabilityReadinessTests {
                 && $0.code == "required-operation-planned"
                 && $0.subject == "simulation.compare-post-layout"
         })
-        #expect(!report.diagnostics.contains { $0.subject == "pex.metric-recovery-objective" })
     }
 
     @Test func assessorFailsMilestoneWhenRequiredTestEvidenceIsMissing() async throws {
@@ -664,7 +662,6 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(report.summary.failedCount == 5)
         #expect(report.status == .failed)
         #expect(report.diagnostics.contains { $0.code == "required-operation-planned" && $0.subject == "lvs.waiver-review" })
-        #expect(!report.diagnostics.contains { $0.subject == "pex.metric-recovery-objective" })
         #expect(!report.diagnostics.contains { $0.code == "required-operation-partial" && $0.subject == "drc.import-foundry-rule-seed" })
         #expect(report.diagnostics.contains { $0.code == "test-evidence-execution-unverified" && $0.subject == "xci-runtime-local-signoff-flow" })
     }

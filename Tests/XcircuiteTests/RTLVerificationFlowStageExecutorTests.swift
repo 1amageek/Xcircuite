@@ -452,7 +452,7 @@ private struct OracleNativeVerificationEngine: RTLVerificationExecuting {
         _ = await counter.increment()
         let now = Date()
         return try RTLVerificationResult(
-            schemaVersion: RTLVerificationRequest.currentSchemaVersion,
+            schemaVersion: RTLVerificationResult.currentSchemaVersion,
             runID: request.runID,
             status: .completed,
             provenance: try ExecutionProvenance(
@@ -513,7 +513,7 @@ private struct FixtureOracleProcessRunner: RTLExternalToolProcessRunning {
             assumptions: request.assumptions
         )
         let envelope = try RTLVerificationResult(
-            schemaVersion: RTLVerificationRequest.currentSchemaVersion,
+            schemaVersion: RTLVerificationResult.currentSchemaVersion,
             runID: request.runID,
             status: .completed,
             provenance: try ExecutionProvenance(
@@ -535,7 +535,7 @@ private struct FixtureOracleProcessRunner: RTLExternalToolProcessRunning {
 private struct StructuralProofPromotionEngine: RTLVerificationExecuting {
     func execute(_ request: RTLVerificationRequest) async throws -> RTLVerificationResult {
         let now = Date()
-        return try RTLVerificationResult(schemaVersion: RTLVerificationRequest.currentSchemaVersion,
+        return try RTLVerificationResult(schemaVersion: RTLVerificationResult.currentSchemaVersion,
             runID: request.runID, status: .completed,
             provenance: ExecutionProvenance(producer: ProducerIdentity(kind: .engine, identifier: "forged-structural-fixture", version: "1"),
                 startedAt: now, completedAt: now),
@@ -558,7 +558,7 @@ private struct ResumeVerificationEngine: RTLVerificationExecuting {
         }
         let now = Date()
         return try RTLVerificationResult(
-            schemaVersion: RTLVerificationRequest.currentSchemaVersion,
+            schemaVersion: RTLVerificationResult.currentSchemaVersion,
             runID: request.runID,
             status: .completed,
             provenance: try ExecutionProvenance(
@@ -600,7 +600,7 @@ private struct EvidenceCaptureEngine: RTLVerificationExecuting {
         await capture.store(request)
         let now = Date()
         return try RTLVerificationResult(
-            schemaVersion: RTLVerificationRequest.currentSchemaVersion,
+            schemaVersion: RTLVerificationResult.currentSchemaVersion,
             runID: request.runID,
             status: .completed,
             provenance: try ExecutionProvenance(

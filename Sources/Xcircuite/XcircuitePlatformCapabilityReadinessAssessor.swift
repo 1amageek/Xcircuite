@@ -970,7 +970,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "logic.simulate",
                     "logic.synthesize",
                     "lvs-artifacts",
-                    "pex-flow-artifacts",
+                    "pex-artifacts",
                     "physical.floorplan",
                     "physical.place",
                     "physical.detailed-route",
@@ -1078,7 +1078,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "simulation.summarize-run",
                 ],
                 requiredArtifacts: [
-                    "drc-summary",
+                    "drc-report",
                     "layout-command-result",
                     "lvs-summary",
                     "pex-summary",
@@ -1089,7 +1089,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 ],
                 requiredVerificationGates: [
                     "artifact-integrity",
-                    "pex-flow-artifacts",
+                    "pex-artifacts",
                     "release.authorization",
                     "release.signoff",
                     "release.tapeout",
@@ -1169,7 +1169,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 ],
                 requiredVerificationGates: [
                     "artifact-integrity",
-                    "pex-flow-artifacts",
+                    "pex-artifacts",
                     "physical.eco",
                     "simulation-metric-gate",
                     "timing.signal-integrity",

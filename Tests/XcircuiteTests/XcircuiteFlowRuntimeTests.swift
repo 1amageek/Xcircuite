@@ -631,7 +631,6 @@ extension XcircuiteFlowRuntimeTests {
         ]) == true)
         #expect(operationsByDomain["drc-signoff"]?.isSuperset(of: [
             "drc.run-native",
-            "drc.export-repair-hints",
         ]) == true)
         #expect(operationsByDomain["lvs-signoff"]?.isSuperset(of: [
             "lvs.run-native",
@@ -646,18 +645,17 @@ extension XcircuiteFlowRuntimeTests {
         #expect(operationsByDomain["pex-extraction"]?.isSuperset(of: [
             "pex.extract",
             "pex.summarize-run",
-            "pex.metric-recovery-objective",
         ]) == true)
+        #expect(snapshot.domains.filter {
+            ["drc-signoff", "lvs-signoff", "pex-extraction"].contains($0.domainID)
+        }.flatMap(\.operations).allSatisfy {
+            !$0.operationID.hasSuffix("export-repair-hints")
+                && $0.operationID != "pex.metric-recovery-objective"
+                && !$0.producedArtifacts.contains("planning-problem")
+        })
         let pexDomain = try #require(snapshot.domains.first { $0.domainID == "pex-extraction" })
         #expect(pexDomain.ownerPackages.contains("PEXEngine"))
         #expect(!pexDomain.ownerPackages.contains("Xcircuite"))
-        let pexRecovery = try #require(pexDomain.operations.first {
-            $0.operationID == "pex.metric-recovery-objective"
-        })
-        #expect(pexRecovery.maturity == .planned)
-        #expect(pexRecovery.readinessState == .declared)
-        #expect(!pexRecovery.candidateMutationExecutable)
-        #expect(pexRecovery.producedArtifacts.contains("planning-problem"))
         #expect(operationsByDomain["simulation-analysis"]?.isSuperset(of: [
             "simulation.import-spice",
             "simulation.load-netlist",
