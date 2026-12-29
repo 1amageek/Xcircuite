@@ -38,7 +38,7 @@ struct XcircuiteSimulationActionDomainSupplement: Sendable {
             preconditions: ["simulation-artifacts-readable", "measurement-report-readable"],
             effects: ["simulation-summary-produced", "review-envelope-produced"],
             producedArtifacts: ["simulation-summary"],
-            verificationGates: ["simulation-summary", "human-review", "artifact-integrity"],
+            verificationGates: ["simulation-summary", "artifact-integrity"],
             reversible: true
         )
     }

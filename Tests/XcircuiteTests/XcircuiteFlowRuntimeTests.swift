@@ -635,7 +635,10 @@ extension XcircuiteFlowRuntimeTests {
         ]) == true)
         #expect(operationsByDomain["lvs-signoff"]?.isSuperset(of: [
             "lvs.run-native",
+        ]) == true)
+        #expect(operationsByDomain["lvs-signoff"]?.isDisjoint(with: [
             "lvs.export-repair-hints",
+            "lvs.policy-repair",
         ]) == true)
         #expect(snapshot.domains.flatMap(\.operations).contains {
             $0.operationID.contains("export-tool-evidence")

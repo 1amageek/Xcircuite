@@ -804,7 +804,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             "simulation.compare-post-layout",
         ]))
         #expect(simulation.operations.flatMap(\.producedArtifacts).contains("post-layout-comparison"))
-        #expect(simulation.operations.flatMap(\.verificationGates).contains("human-review"))
+        #expect(!simulation.operations.flatMap(\.verificationGates).contains("human-review"))
         let pex = try #require(snapshot.domains.first { $0.domainID == "pex-extraction" })
         #expect(pex.ownerPackages.contains("PEXEngine"))
         #expect(!pex.ownerPackages.contains("Xcircuite"))
@@ -850,6 +850,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         "xci-runtime-local-signoff-flow",
         "xci-signoff-stage-artifact-gates",
         "xci-design-change-verification-contract",
+        "xci-approval-lifecycle",
         "drc-foundry-rule-import-agent-envelope",
         "xci-platform-readiness-contract",
         "xci-post-layout-comparison-gate",
@@ -909,6 +910,11 @@ struct XcircuitePlatformCapabilityReadinessTests {
             "XcircuiteDesignChangeCLITests",
             "XcircuiteTests/XcircuiteDesignChangeCLITests"
         ),
+        "xci-approval-lifecycle": (
+            "Xcircuite-Package",
+            "XcircuiteFlowLifecycleCLITests",
+            "XcircuiteTests/XcircuiteFlowLifecycleCLITests"
+        ),
         "drc-foundry-rule-import-agent-envelope": (
             "DRCEngine-Package",
             "DRCCLIOptionsTests/foundryRuleImportCLIEmitsDecodableAgentEnvelope()",
@@ -931,7 +937,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         ),
     ]
 
-    private static let expectedDefaultUnverifiedDiagnosticCount = 25
+    private static let expectedDefaultUnverifiedDiagnosticCount = 26
 
     private func unverifiedDefaultTestEvidence() throws -> [XcircuitePlatformCapabilityTestEvidence] {
         let baseline = try XcircuitePlatformCapabilityReadinessAssessor().assess(

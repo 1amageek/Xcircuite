@@ -58,16 +58,16 @@ struct ElectricalSignoffFlowStageExecutorTests {
         })
     }
 
-    @Test("failed electrical axes report findings without a repair plan", .timeLimit(.minutes(1)))
+    @Test("failed electrical axes report findings only", .timeLimit(.minutes(1)))
     func failedAxisReportsFindingsOnly() async throws {
-        let runID = "electrical-repair-plan-run"
+        let runID = "electrical-failed-axis-run"
         let (store, context) = try await makeContext(runID: runID)
         let request = try await makeRequest(runID: runID, store: store)
         let executor = ElectricalSignoffFlowStageExecutor(
             stageID: "electrical-signoff",
             request: request,
             axes: [.erc],
-            engine: RepairCandidateElectricalSignoffEngine()
+            engine: FailingElectricalSignoffEngine()
         )
         let result = try await executor.execute(
             stage: FlowStageDefinition(stageID: "electrical-signoff", displayName: "Electrical signoff"),
@@ -582,13 +582,13 @@ private struct StubElectricalSignoffEngine: ElectricalSignoffExecuting {
     }
 }
 
-private struct RepairCandidateElectricalSignoffEngine: ElectricalSignoffExecuting {
+private struct FailingElectricalSignoffEngine: ElectricalSignoffExecuting {
     func execute(
         _ request: ElectricalSignoffRequest,
         axes: [ElectricalSignoffAnalysisAxis]
     ) async throws -> ElectricalSignoffRunResult {
         let metadata = try makeElectricalProvenance(
-            identifier: "repair-stub",
+            identifier: "failing-stub",
             inputs: request.executionInputArtifacts,
             startedAt: 1,
             completedAt: 1
@@ -598,15 +598,7 @@ private struct RepairCandidateElectricalSignoffEngine: ElectricalSignoffExecutin
                 request: request,
                 axis: axis,
                 findings: [.init(code: "fixture.erc.domain-isolation", severity: .error,
-                    message: "Domain isolation is missing.", entity: "U1:VDD",
-                    suggestedActions: ["insert_domain_isolation"])],
-                repairCandidates: [ElectricalSignoffPayload.RepairCandidate(
-                    candidateID: "repair-erc-1",
-                    kind: "connect-domain-isolation",
-                    entity: "U1:VDD",
-                    rationale: "The failing domain connection requires an explicit isolation repair.",
-                    actions: ["insert_domain_isolation"]
-                )]
+                    message: "Domain isolation is missing.", entity: "U1:VDD")]
             )
             let artifact = try makeStubElectricalArtifact(
                 request: request,
@@ -626,7 +618,7 @@ private struct RepairCandidateElectricalSignoffEngine: ElectricalSignoffExecutin
             status: .completed,
             axisResults: results,
             provenance: try makeElectricalProvenance(
-                identifier: "repair-stub-run",
+                identifier: "failing-stub-run",
                 inputs: request.executionInputArtifacts,
                 supportingTools: [metadata.producer],
                 startedAt: 1,
@@ -639,15 +631,13 @@ private struct RepairCandidateElectricalSignoffEngine: ElectricalSignoffExecutin
 private func makeCompletedPayload(
     request: ElectricalSignoffRequest,
     axis: ElectricalSignoffAnalysisAxis,
-    findings: [ElectricalSignoffPayload.Finding],
-    repairCandidates: [ElectricalSignoffPayload.RepairCandidate] = []
+    findings: [ElectricalSignoffPayload.Finding]
 ) -> ElectricalSignoffPayload {
     let coverageEntityID = "fixture:\(axis.rawValue)"
     return ElectricalSignoffPayload(
         violationCount: findings.count,
         axis: axis,
         findings: findings,
-        repairCandidates: repairCandidates,
         provenance: ElectricalSignoffPayload.Provenance(
             designDigest: request.design.designDigest,
             layoutDigest: request.physicalDesign.layoutDigest,

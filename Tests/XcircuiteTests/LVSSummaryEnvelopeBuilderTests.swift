@@ -34,8 +34,7 @@ struct LVSSummaryEnvelopeBuilderTests {
             layoutCount: nil,
             schematicCount: nil,
             layoutPorts: [],
-            schematicPorts: [],
-            suggestedFixes: ["repair-layout-or-schematic-mapping"]
+            schematicPorts: []
         )
         let summary = LVSRunSummaryReport(
             reportURL: nil,

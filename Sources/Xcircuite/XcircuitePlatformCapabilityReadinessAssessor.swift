@@ -1088,9 +1088,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "tapeout-release",
                 ],
                 requiredVerificationGates: [
-                    "approval-gate",
                     "artifact-integrity",
-                    "human-review",
                     "pex-flow-artifacts",
                     "release.authorization",
                     "release.signoff",
@@ -1098,6 +1096,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "simulation-summary",
                 ],
                 requiredTestEvidence: [
+                    "xci-approval-lifecycle",
                     "xci-design-change-verification-contract",
                     "xci-release-stage-evidence",
                     "production-qualified-release-flow",
@@ -1308,6 +1307,18 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 coveredMilestoneIDs: ["agent-operable-design-loop", "human-review-audit"],
                 coveredRequirementKinds: ["operation", "artifact", "verification-gate", "human-review"],
                 coveredArtifactKinds: ["design-change", "actions.jsonl"]
+            ),
+            XcircuitePlatformCapabilityTestEvidence(
+                evidenceID: "xci-approval-lifecycle",
+                packagePath: "Xcircuite",
+                invocation: xcodebuildTestInvocation(
+                    scheme: "Xcircuite-Package",
+                    onlyTesting: "XcircuiteTests/XcircuiteFlowLifecycleCLITests"
+                ),
+                testFilter: "XcircuiteFlowLifecycleCLITests",
+                coveredMilestoneIDs: ["human-review-audit"],
+                coveredRequirementKinds: ["operation", "human-review"],
+                coveredArtifactKinds: ["approval-record"]
             ),
             XcircuitePlatformCapabilityTestEvidence(
                 evidenceID: "drc-foundry-rule-import-agent-envelope",
