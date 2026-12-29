@@ -126,13 +126,15 @@ tests cannot establish the unexecuted production profile.
 
 `ElectricalNativeHostConsumptionTests.nativePowerIntegrityThroughAPIAndBuiltCLI`
 executes the existing power-integrity factory through the public runtime and the
-built `xcircuite-flow run` command in separate workspaces. Its four retained lower
-fixtures preserve exact input bytes, content identities and numerical settings;
-only run identity and local availability root are bound to the Host. Independent
+built `xcircuite-flow run` command in separate workspaces. The test generates its
+four lower fixtures from the synthetic sheet law. Both paths consume copies that
+preserve exact input bytes, content identities and numerical settings; only run
+identity and local availability root are bound to the Host. Independent
 sheet-resistance/current-density laws distinguish the two route widths. Unknown
 corner and numerical overflow remain blocked/failed, and each path reloads the
-attested ledger, retained request, run result and axis artifacts. The fixture and
-output roots and built executable are explicit test environment inputs. This is
+attested ledger, retained request, run result and axis artifacts. The command is
+the product built beside the test bundle. `LSI_ELECTRICAL_HOST_OUTPUT_ROOT`
+optionally retains the generated inputs and both workspaces. This is
 synthetic characterization consumption, not process qualification or release.
 
 ### Test compilation ownership

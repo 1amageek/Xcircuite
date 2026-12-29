@@ -375,14 +375,15 @@ struct ElectricalRouteWidthTests {
         #expect(request.topologyArtifact == nil)
     }
 
-    private func writeElectrical(_ data: Data, name: String, kind: ArtifactKind, root: URL, store: XcircuiteWorkspaceStore) async throws -> ElectricalArtifactBinding {
+    func writeElectrical(_ data: Data, name: String, kind: ArtifactKind, root: URL, store: XcircuiteWorkspaceStore) async throws -> ElectricalArtifactBinding {
         try data.write(to: root.appending(path: "\(name).json"))
         let binding = try await store.makeArtifactBinding(forProjectRelativePath: "\(name).json", logicalID: name, role: .input, kind: kind, format: .json)
         if name == "physical" { Attachment.record(Array(data), named: "host-physical-input.json") }
         return try .init(logicalID: binding.logicalID, reference: binding.reference, availability: binding.availability)
     }
 
-    private func electricalRequest(widthDBU: Int64?, root: URL, store: XcircuiteWorkspaceStore, runID: String) async throws -> ElectricalSignoffRequest {
+    /// Writes one synthetic sheet-law project into `root` and returns the request that binds it.
+    func electricalRequest(widthDBU: Int64?, root: URL, store: XcircuiteWorkspaceStore, runID: String) async throws -> ElectricalSignoffRequest {
         let layer = LayoutLayerID(name: "M1", purpose: "drawing"), net = LayoutNet(name: "VDD")
         // The synthetic source explicitly declares material and current. It is
         // a uniform-sheet law fixture, not foundry or production qualification.

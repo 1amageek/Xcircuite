@@ -5,26 +5,28 @@ import ElectricalSignoffEngine
 import Foundation
 import SignoffToolSupport
 import Testing
-import Xcircuite
+@testable import Xcircuite
 
 @Suite(.serialized, .timeLimit(.minutes(3)))
 struct ElectricalNativeHostConsumptionTests {
     @Test func nativePowerIntegrityThroughAPIAndBuiltCLI() async throws {
-        let environment = ProcessInfo.processInfo.environment
-        let fixtures = URL(filePath: try #require(environment["LSI_ELECTRICAL_HOST_FIXTURES"]))
-        let output = URL(filePath: try #require(environment["LSI_ELECTRICAL_HOST_OUTPUT_ROOT"]))
-            .appending(path: "native-host-\(UUID())")
-        let executable = URL(filePath: try #require(environment["LSI_ELECTRICAL_HOST_CLI"]))
+        let retained = ProcessInfo.processInfo.environment["LSI_ELECTRICAL_HOST_OUTPUT_ROOT"].map { URL(filePath: $0) }
+        let output = (retained ?? FileManager.default.temporaryDirectory).appending(path: "native-host-\(UUID())")
+        let executable = Bundle(for: NativeHostTestBundleLocator.self).bundleURL
+            .deletingLastPathComponent().appending(path: "xcircuite-flow")
+        try #require(FileManager.default.isExecutableFile(atPath: executable.path),
+            "Build the xcircuite-flow product beside this test bundle")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        defer {
+            if retained == nil { do { try FileManager.default.removeItem(at: output) } catch { Issue.record(error) } }
+        }
         for scenario in ["source-width-1000", "source-width-2000", "unknown-corner", "numeric-overflow"] {
+            let source = output.appending(path: "inputs").appending(path: scenario)
+            let original = try await lowerRequest(scenario: scenario, root: source)
             for mode in ["api", "cli"] {
                 let root = output.appending(path: scenario).appending(path: mode)
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
                 let store = try XcircuiteWorkspaceStore(projectRoot: root)
-                let source = fixtures.appending(path: scenario)
-                let requestName = scenario.hasPrefix("source-width") ? "analysis-request.json" : "request.json"
-                let original = try JSONDecoder().decode(ElectricalSignoffRequest.self,
-                    from: Data(contentsOf: source.appending(path: requestName)))
                 var request = original
                 request.runID = "host-\(scenario)-\(mode)"
                 request.inputBindings = try original.inputBindings.map { binding in
@@ -89,6 +91,34 @@ struct ElectricalNativeHostConsumptionTests {
         }
     }
 
+    /// Writes the lower-level inputs of one scenario and returns their request.
+    private func lowerRequest(scenario: String, root: URL) async throws -> ElectricalSignoffRequest {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let store = try XcircuiteWorkspaceStore(projectRoot: root)
+        try await store.createWorkspace()
+        let fixtures = ElectricalRouteWidthTests()
+        let runID = "lower-\(scenario)"
+        var request = try await fixtures.electricalRequest(widthDBU: scenario == "source-width-2000" ? 2_000 : 1_000,
+            root: root, store: store, runID: runID)
+        var topology = try await ElectricalTopologyExtractionService(sourceLoader: LocalElectricalTopologySourceLoader(
+            artifactReader: FileSystemElectricalArtifactReader(rootURL: root,
+                rootID: XcircuiteWorkspaceStore.workspaceArtifactRootID))).extract(request: request)
+        switch scenario {
+        case "unknown-corner":
+            request.configuration.operatingConditions[0].pdkCornerID = "undeclared"
+        case "numeric-overflow":
+            // Each value is finite. Only their product overflows during analysis.
+            topology.sources[0].voltageV = 1e308
+            request.configuration.operatingConditions[0].supplyVoltageScale = 2
+        default: break
+        }
+        let binding = try await fixtures.writeElectrical(JSONEncoder().encode(topology), name: "topology",
+            kind: .other, root: root, store: store)
+        request.topologyArtifact = binding.reference
+        request.inputBindings.append(binding)
+        return request
+    }
+
     private func assertRetainedTruth(flow: FlowRunResult, request: ElectricalSignoffRequest,
         scenario: String, root: URL) async throws {
         let reopened = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -140,3 +170,5 @@ struct ElectricalNativeHostConsumptionTests {
         }
     }
 }
+
+private final class NativeHostTestBundleLocator: NSObject {}
