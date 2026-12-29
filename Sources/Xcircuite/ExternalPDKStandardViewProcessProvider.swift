@@ -40,8 +40,7 @@ public struct ExternalPDKStandardViewProcessProvider: PDKExternalStandardViewRes
                     severity: .error,
                     code: "pdk.external.process-execution-failed",
                     message: failure.localizedDescription,
-                    entity: request.assetID,
-                    suggestedActions: ["inspect_external_process_artifacts", "repair_external_process"]
+                    entity: request.assetID
                 )
             )
         }
@@ -61,8 +60,7 @@ public struct ExternalPDKStandardViewProcessProvider: PDKExternalStandardViewRes
                     severity: .error,
                     code: "pdk.external.process-result-invalid",
                     message: "External process result could not be decoded: " + error.localizedDescription,
-                    entity: request.assetID,
-                    suggestedActions: ["inspect_external_process_artifacts", "repair_external_result"]
+                    entity: request.assetID
                 )
             )
         }

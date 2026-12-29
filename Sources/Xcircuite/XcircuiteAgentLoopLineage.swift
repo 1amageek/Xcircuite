@@ -11,8 +11,7 @@ public struct XcircuiteAgentLoopLineage: Codable, Sendable, Hashable {
         public let dependencyResolutionEvidence: FlowArtifactBinding
         public let dependencyContentArtifacts: [FlowArtifactBinding]
         public let dependencyVerificationArtifacts: [FlowArtifactBinding]
-        public let planningProblem: FlowArtifactBinding
-        public let candidatePlan: FlowArtifactBinding
+        public let designChange: FlowArtifactBinding
         public let mutationPlan: FlowArtifactBinding
         public let commitExecution: FlowArtifactBinding
         public let revisionDiff: FlowArtifactBinding
@@ -41,8 +40,7 @@ public struct XcircuiteAgentLoopLineage: Codable, Sendable, Hashable {
             dependencyResolutionEvidence: FlowArtifactBinding,
             dependencyContentArtifacts: [FlowArtifactBinding],
             dependencyVerificationArtifacts: [FlowArtifactBinding],
-            planningProblem: FlowArtifactBinding,
-            candidatePlan: FlowArtifactBinding,
+            designChange: FlowArtifactBinding,
             mutationPlan: FlowArtifactBinding,
             commitExecution: FlowArtifactBinding,
             revisionDiff: FlowArtifactBinding,
@@ -65,8 +63,7 @@ public struct XcircuiteAgentLoopLineage: Codable, Sendable, Hashable {
             self.dependencyResolutionEvidence = dependencyResolutionEvidence
             self.dependencyContentArtifacts = dependencyContentArtifacts
             self.dependencyVerificationArtifacts = dependencyVerificationArtifacts
-            self.planningProblem = planningProblem
-            self.candidatePlan = candidatePlan
+            self.designChange = designChange
             self.mutationPlan = mutationPlan
             self.commitExecution = commitExecution
             self.revisionDiff = revisionDiff
@@ -90,8 +87,7 @@ public struct XcircuiteAgentLoopLineage: Codable, Sendable, Hashable {
                 source,
                 dependencyGraph,
                 dependencyResolutionEvidence,
-                planningProblem,
-                candidatePlan,
+                designChange,
                 mutationPlan,
                 commitExecution,
                 revisionDiff,
@@ -119,8 +115,7 @@ public struct XcircuiteAgentLoopLineage: Codable, Sendable, Hashable {
     public let runID: String
     public let dependencyGraph: ResolvedDesignDependencyGraph
     public let dependencyResolutionEvidence: DesignDependencyResolutionEvidence
-    public let planningProblem: XcircuiteCircuitPlanningProblem
-    public let candidatePlan: XcircuiteCandidatePlan
+    public let designChange: XcircuiteDesignChange
     public let operationRegistration: XcircuiteOperationRegistration
     public let mutationPlan: DesignMutationPlan
     public let commitExecution: XcircuiteCandidateCommitExecution
@@ -138,8 +133,7 @@ public struct XcircuiteAgentLoopLineage: Codable, Sendable, Hashable {
         runID: String,
         dependencyGraph: ResolvedDesignDependencyGraph,
         dependencyResolutionEvidence: DesignDependencyResolutionEvidence,
-        planningProblem: XcircuiteCircuitPlanningProblem,
-        candidatePlan: XcircuiteCandidatePlan,
+        designChange: XcircuiteDesignChange,
         operationRegistration: XcircuiteOperationRegistration,
         mutationPlan: DesignMutationPlan,
         commitExecution: XcircuiteCandidateCommitExecution,
@@ -157,8 +151,7 @@ public struct XcircuiteAgentLoopLineage: Codable, Sendable, Hashable {
         self.runID = runID
         self.dependencyGraph = dependencyGraph
         self.dependencyResolutionEvidence = dependencyResolutionEvidence
-        self.planningProblem = planningProblem
-        self.candidatePlan = candidatePlan
+        self.designChange = designChange
         self.operationRegistration = operationRegistration
         self.mutationPlan = mutationPlan
         self.commitExecution = commitExecution
@@ -178,8 +171,7 @@ public struct XcircuiteAgentLoopLineage: Codable, Sendable, Hashable {
         case runID
         case dependencyGraph
         case dependencyResolutionEvidence
-        case planningProblem
-        case candidatePlan
+        case designChange
         case operationRegistration
         case mutationPlan
         case commitExecution
@@ -214,13 +206,9 @@ public struct XcircuiteAgentLoopLineage: Codable, Sendable, Hashable {
             DesignDependencyResolutionEvidence.self,
             forKey: .dependencyResolutionEvidence
         )
-        planningProblem = try container.decode(
-            XcircuiteCircuitPlanningProblem.self,
-            forKey: .planningProblem
-        )
-        candidatePlan = try container.decode(
-            XcircuiteCandidatePlan.self,
-            forKey: .candidatePlan
+        designChange = try container.decode(
+            XcircuiteDesignChange.self,
+            forKey: .designChange
         )
         operationRegistration = try container.decode(
             XcircuiteOperationRegistration.self,

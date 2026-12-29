@@ -8,7 +8,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderReport: Codable, Sendable, Ha
     public var runStatus: FlowRunStatus
     public var summary: Summary
     public var stageNodes: [StageNode]
-    public var suggestedActions: [SuggestedAction]
     /// Manifest reference for the persisted report file. Persisted report JSON omits this self-reference to keep the file digest acyclic.
     public var reportArtifact: FlowArtifactBinding?
 
@@ -19,7 +18,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderReport: Codable, Sendable, Ha
         runStatus: FlowRunStatus,
         summary: Summary,
         stageNodes: [StageNode],
-        suggestedActions: [SuggestedAction],
         reportArtifact: FlowArtifactBinding? = nil
     ) {
         self.schemaVersion = schemaVersion
@@ -28,7 +26,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderReport: Codable, Sendable, Ha
         self.runStatus = runStatus
         self.summary = summary
         self.stageNodes = stageNodes
-        self.suggestedActions = suggestedActions
         self.reportArtifact = reportArtifact
     }
 
@@ -43,7 +40,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderReport: Codable, Sendable, Ha
         public var firstFailingGateID: String?
         public var firstFailingFamily: XcircuiteGeneratedLayoutSignoffStageFamily?
         public var affectedDownstreamStageIDs: [String]
-        public var suggestedActionCount: Int
         public var reviewItemCount: Int
         public var approvalCount: Int
 
@@ -58,7 +54,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderReport: Codable, Sendable, Ha
             firstFailingGateID: String?,
             firstFailingFamily: XcircuiteGeneratedLayoutSignoffStageFamily?,
             affectedDownstreamStageIDs: [String],
-            suggestedActionCount: Int,
             reviewItemCount: Int,
             approvalCount: Int
         ) {
@@ -72,7 +67,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderReport: Codable, Sendable, Ha
             self.firstFailingGateID = firstFailingGateID
             self.firstFailingFamily = firstFailingFamily
             self.affectedDownstreamStageIDs = affectedDownstreamStageIDs
-            self.suggestedActionCount = suggestedActionCount
             self.reviewItemCount = reviewItemCount
             self.approvalCount = approvalCount
         }
@@ -221,36 +215,16 @@ public struct XcircuiteGeneratedLayoutFailureLadderReport: Codable, Sendable, Ha
             self.matchedDiagnosticCodes = matchedDiagnosticCodes
         }
     }
-
-    public struct SuggestedAction: Codable, Sendable, Hashable {
-        public var actionID: String
-        public var stageID: String
-        public var family: XcircuiteGeneratedLayoutSignoffStageFamily
-        public var priority: Int
-        public var actionKind: String
-        public var rationale: String
-        public var evidenceArtifactIDs: [String]
-        public var diagnosticCodes: [String]
-
-        public init(
-            actionID: String,
-            stageID: String,
-            family: XcircuiteGeneratedLayoutSignoffStageFamily,
-            priority: Int,
-            actionKind: String,
-            rationale: String,
-            evidenceArtifactIDs: [String],
-            diagnosticCodes: [String]
-        ) {
-            self.actionID = actionID
-            self.stageID = stageID
-            self.family = family
-            self.priority = priority
-            self.actionKind = actionKind
-            self.rationale = rationale
-            self.evidenceArtifactIDs = evidenceArtifactIDs
-            self.diagnosticCodes = diagnosticCodes
-        }
-    }
 }
 import CircuiteFoundation
+
+extension XcircuiteGeneratedLayoutFailureLadderReport.StageNode {
+    /// The distinct diagnostic codes of the stage, its gates, and its attempts, in order.
+    var allDiagnosticCodes: [String] {
+        Set(
+            diagnostics.map(\.code)
+                + gates.flatMap { $0.diagnostics.map(\.code) }
+                + attempts.flatMap(\.diagnosticCodes)
+        ).sorted()
+    }
+}

@@ -73,7 +73,7 @@ The suite has one lifecycle method and a bounded time limit. It shares no mutabl
 ## Verification and Change Impact
 
 `prepareFreshCandidateForStudioResume` reuses the CLI fixture's public candidate
-setup, with fresh operation, candidate-plan and run identities in a retained
+setup, with fresh operation, design-change and run identities in a retained
 workspace selected by `LSI_SAME_CANDIDATE_OUTPUT_ROOT`. It requires an attested
 `created` ledger with no flow plan or executed stages, validates every declared
 verification input, preserves original master digests and verified Liberty bytes,

@@ -583,8 +583,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
             diagnostics.append(RTLDiagnostic(
                 severity: .error,
                 code: "RTL_ORACLE_CORRELATION_FAILED",
-                message: "The independent RTL oracle did not match the native verification result.",
-                suggestedActions: ["inspect_oracle_evidence", "fix_backend_divergence", "rerun_qualified_oracle"]
+                message: "The independent RTL oracle did not match the native verification result."
             ))
         }
         let status = correlationPassed
@@ -624,8 +623,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
         diagnostics.append(RTLDiagnostic(
             severity: .error,
             code: "RTL_ORACLE_CORRELATION_EXECUTION_FAILED",
-            message: error.localizedDescription,
-            suggestedActions: ["inspect_external_tool_log", "verify_oracle_artifacts", "retry_run"]
+            message: error.localizedDescription
         ))
         return try RTLVerificationResult(
             schemaVersion: native.schemaVersion,
@@ -738,8 +736,7 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
             status: envelope.status,
             evidenceMaturity: envelope.payload.record.maturity,
             artifactIDs: auditArtifactIDs,
-            resumable: envelope.status == .completed || envelope.status == .blocked,
-            nextActions: suggestedActions(for: envelope)
+            resumable: envelope.status == .completed || envelope.status == .blocked
         )
         let auditReference = try await context.persistJSONArtifact(
             auditRecord,
@@ -880,14 +877,6 @@ public struct RTLVerificationFlowStageExecutor: FlowStageExecutor {
                 )
             )
         }
-    }
-
-    private func suggestedActions(
-        for envelope: RTLVerificationResult
-    ) -> [String] {
-        let findingActions = envelope.payload.findings.flatMap(\.suggestedActions)
-        let diagnosticActions = envelope.rtlDiagnostics.flatMap(\.suggestedActions)
-        return Array(Set(findingActions + diagnosticActions)).sorted()
     }
 
     private func digest(for request: RTLVerificationRequest) throws -> String {

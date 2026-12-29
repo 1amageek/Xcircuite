@@ -186,12 +186,7 @@ public enum XcircuiteCanonicalMutationRegistrations {
             inputSchemaID: inputSchemaID,
             targetFacetIDs: [facet],
             requiredVerification: verificationRequirements,
-            compiler: compiler,
-            proposer: XcircuiteCanonicalMutationActionProposer(
-                operationKey: key,
-                inputSchemaID: inputSchemaID,
-                verificationGateIDs: verificationRequirements.map(\.requirementID)
-            )
+            compiler: compiler
         )
     }
 }

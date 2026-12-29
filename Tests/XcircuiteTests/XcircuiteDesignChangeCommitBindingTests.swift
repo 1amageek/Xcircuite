@@ -7,7 +7,7 @@ import Testing
 @testable import Xcircuite
 
 @Suite("Candidate commit outcome binding")
-struct XcircuiteCandidatePlanCommitBindingTests {
+struct XcircuiteDesignChangeCommitBindingTests {
     @Test("exact commit receipt is accepted")
     func acceptsExactCommitReceipt() async throws {
         let fixture = try CandidateCommitBindingFixture()
@@ -16,9 +16,9 @@ struct XcircuiteCandidatePlanCommitBindingTests {
             submitResult: .committed(fixture.receipt())
         )
 
-        let execution = try await XcircuiteCandidatePlanExecutor(
+        let execution = try await XcircuiteDesignChangeExecutor(
             operationRegistry: fixture.registry
-        ).execute(fixture.candidatePlan, using: handle)
+        ).execute(fixture.designChange, using: handle)
 
         guard case .committed(let receipt) = execution.commitExecution.commitResult else {
             Issue.record("Expected an exact committed result.")
@@ -51,9 +51,9 @@ struct XcircuiteCandidatePlanCommitBindingTests {
         )
 
         do {
-            _ = try await XcircuiteCandidatePlanExecutor(
+            _ = try await XcircuiteDesignChangeExecutor(
                 operationRegistry: fixture.registry
-            ).execute(fixture.candidatePlan, using: handle)
+            ).execute(fixture.designChange, using: handle)
             Issue.record("Expected the foreign operation scope to be rejected.")
         } catch let error {
             #expect(error == .commitOutcomeScopeMismatch(field: "operation"))
@@ -74,9 +74,9 @@ struct XcircuiteCandidatePlanCommitBindingTests {
         )
 
         do {
-            _ = try await XcircuiteCandidatePlanExecutor(
+            _ = try await XcircuiteDesignChangeExecutor(
                 operationRegistry: fixture.registry
-            ).execute(fixture.candidatePlan, using: handle)
+            ).execute(fixture.designChange, using: handle)
             Issue.record("Expected a foreign revision diff to be rejected.")
         } catch let error {
             #expect(error == .revisionDiffScopeMismatch(
@@ -96,9 +96,9 @@ struct XcircuiteCandidatePlanCommitBindingTests {
         )
 
         do {
-            _ = try await XcircuiteCandidatePlanExecutor(
+            _ = try await XcircuiteDesignChangeExecutor(
                 operationRegistry: fixture.registry
-            ).execute(fixture.candidatePlan, using: handle)
+            ).execute(fixture.designChange, using: handle)
             Issue.record("Expected the post-commit diff failure to be reported.")
         } catch let error {
             #expect(error == .revisionDiffFailed(
@@ -123,9 +123,9 @@ struct XcircuiteCandidatePlanCommitBindingTests {
         )
 
         do {
-            _ = try await XcircuiteCandidatePlanExecutor(
+            _ = try await XcircuiteDesignChangeExecutor(
                 operationRegistry: fixture.registry
-            ).execute(fixture.candidatePlan, using: handle)
+            ).execute(fixture.designChange, using: handle)
             Issue.record("Expected the foreign schema digest to be rejected.")
         } catch let error {
             #expect(
@@ -150,9 +150,9 @@ struct XcircuiteCandidatePlanCommitBindingTests {
         )
 
         do {
-            _ = try await XcircuiteCandidatePlanExecutor(
+            _ = try await XcircuiteDesignChangeExecutor(
                 operationRegistry: fixture.registry
-            ).execute(fixture.candidatePlan, using: handle)
+            ).execute(fixture.designChange, using: handle)
             Issue.record("Expected the foreign request digest to be rejected.")
         } catch let error {
             #expect(error == .commitOutcomeScopeMismatch(field: "requestDigest"))
@@ -184,9 +184,9 @@ struct XcircuiteCandidatePlanCommitBindingTests {
         )
 
         do {
-            _ = try await XcircuiteCandidatePlanExecutor(
+            _ = try await XcircuiteDesignChangeExecutor(
                 operationRegistry: fixture.registry
-            ).execute(fixture.candidatePlan, using: handle)
+            ).execute(fixture.designChange, using: handle)
             Issue.record("Expected the reconciled foreign operation to be rejected.")
         } catch let error {
             #expect(error == .commitOutcomeScopeMismatch(field: "operation"))
@@ -270,10 +270,10 @@ struct XcircuiteCandidatePlanCommitBindingTests {
             submitResult: .committed(fixture.receipt())
         )
 
-        let execution = try await XcircuiteCandidatePlanExecutor(
+        let execution = try await XcircuiteDesignChangeExecutor(
             operationRegistry: fixture.registry
         ).execute(
-            fixture.candidatePlan,
+            fixture.designChange,
             importing: verified,
             using: handle
         )
@@ -304,7 +304,7 @@ private struct CandidateCommitBindingFixture: Sendable {
     let outcomeDigest: ContentDigest
     let capabilities: DesignCapabilitySet
     let mutationPlan: DesignMutationPlan
-    let candidatePlan: XcircuiteCandidatePlan
+    let designChange: XcircuiteDesignChange
     let registry: XcircuiteOperationRegistry
 
     init(importStageResult: FlowStageResult? = nil) throws {
@@ -401,8 +401,7 @@ private struct CandidateCommitBindingFixture: Sendable {
                 importPlanner: CandidateCommitBindingImportPlanner(
                     expectedResult: importStageResult,
                     plan: mutationPlan
-                ),
-                proposer: CandidateCommitBindingProposer()
+                )
             )
             operationKey = importRegistration.registration.key
             operationRegistration = importRegistration.registration
@@ -422,30 +421,17 @@ private struct CandidateCommitBindingFixture: Sendable {
                 inputSchemaID: inputSchemaID,
                 targetFacetIDs: [try DesignFacetID(rawValue: "logic.rtl")],
                 requiredVerification: [],
-                compiler: CandidateCommitBindingCompiler(plan: mutationPlan),
-                proposer: CandidateCommitBindingProposer()
+                compiler: CandidateCommitBindingCompiler(plan: mutationPlan)
             )
             operationRegistration = mutationRegistration.registration
             registry = try XcircuiteOperationRegistry(
                 mutationRegistrations: [mutationRegistration]
             )
         }
-        let problemReference = XcircuitePlanningReference(
-            refID: "planning-problem",
-            kind: "planning-problem",
-            artifactID: inputReference.id.description
-        )
-        let mutationReference = XcircuitePlanningReference(
-            refID: "mutation-input",
-            kind: inputSchemaID,
-            artifactID: inputReference.id.description
-        )
-        candidatePlan = XcircuiteCandidatePlan(
-            planID: "candidate-commit-plan",
-            problemID: "candidate-commit-problem",
+        designChange = XcircuiteDesignChange(
+            changeID: "candidate-commit-change",
             runID: "candidate-commit-run",
-            sourceProblemRef: problemReference,
-            sourceReferences: [problemReference, mutationReference],
+            author: FlowRunActor(kind: .agent, identifier: "test-agent"),
             mutationInputArtifact: inputBinding,
             editScope: try XcircuiteDesignEditScope(
                 targetMountID: XcircuiteDatabaseMountID(rawValue: "design"),
@@ -464,7 +450,6 @@ private struct CandidateCommitBindingFixture: Sendable {
             operationKey: operationKey,
             handlerVersion: operationRegistration.handlerVersion,
             inputSchemaID: inputSchemaID,
-            parameterHints: [:],
             verificationRequirements: []
         )
     }
@@ -525,17 +510,6 @@ private struct CandidateCommitBindingCompiler: XcircuiteMutationPlanCompiling {
             throw CandidateCommitBindingTestError.snapshotMismatch
         }
         return plan
-    }
-}
-
-private struct CandidateCommitBindingProposer: XcircuiteCandidateActionProposalMaking {
-    func proposeCandidateActions(
-        for draft: XcircuitePlanningProblemDraft,
-        operation: XcircuiteOperationRegistration
-    ) async throws -> [XcircuitePlanningCandidateAction] {
-        _ = draft
-        _ = operation
-        return []
     }
 }
 

@@ -81,9 +81,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
                 .invalidMinimumReportCount(policy.minimumReportCount)
         }
         try identifierValidator.validate(policy.auditID, kind: .artifactID)
-        for actionKind in policy.requiredSuggestedActionKinds {
-            try identifierValidator.validate(actionKind, kind: .artifactID)
-        }
         for artifactID in policy.requiredEvidenceArtifactIDs {
             try identifierValidator.validate(artifactID, kind: .artifactID)
         }
@@ -110,7 +107,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
             return left.runID < right.runID
         }
         let observedFamilies = sortedStageFamilies(unique(reportCases.compactMap(\.firstFailingFamily)))
-        let observedActionKinds = unique(reportCases.flatMap(\.suggestedActionKinds)).sorted()
         let observedEvidenceArtifactIDs = unique(reportCases.flatMap(\.evidenceArtifactIDs)).sorted()
         let diagnosticCodeCount = unique(reportCases.flatMap(\.diagnosticCodes)).count
         let reportIdentities = reportCases.map(reportIdentity)
@@ -121,9 +117,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
             observed: observedFamilies,
             required: policy.requiredFirstFailingFamilies
         )
-        let missingActionKinds = policy.requiredSuggestedActionKinds.filter {
-            !observedActionKinds.contains($0)
-        }
         let missingEvidenceArtifactIDs = policy.requiredEvidenceArtifactIDs.filter {
             !observedEvidenceArtifactIDs.contains($0)
         }
@@ -148,13 +141,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
                 kind: "first-failing-family",
                 identifier: $0.rawValue,
                 message: "Required first failing family \($0.rawValue) is not covered."
-            )
-        })
-        missingRequirements.append(contentsOf: missingActionKinds.map {
-            missingRequirement(
-                kind: "suggested-action-kind",
-                identifier: $0,
-                message: "Required suggested action \($0) is not covered."
             )
         })
         missingRequirements.append(contentsOf: missingEvidenceArtifactIDs.map {
@@ -183,8 +169,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
                 minimumReportCount: policy.minimumReportCount,
                 observedFirstFailingFamilies: observedFamilies,
                 missingFirstFailingFamilies: missingFamilies,
-                observedSuggestedActionKinds: observedActionKinds,
-                missingSuggestedActionKinds: missingActionKinds,
                 observedEvidenceArtifactIDs: observedEvidenceArtifactIDs,
                 missingEvidenceArtifactIDs: missingEvidenceArtifactIDs,
                 reportArtifactRefCount: reports.filter { $0.reportArtifact != nil }.count,
@@ -193,7 +177,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
             ),
             reportCases: reportCases,
             missingRequirements: sortedMissingRequirements,
-            suggestedActions: suggestedActions(missingRequirements: sortedMissingRequirements),
             policyArtifact: policyArtifact,
             auditArtifact: auditArtifact
         )
@@ -202,62 +185,17 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
     private func reportCase(
         _ report: XcircuiteGeneratedLayoutFailureLadderReport
     ) -> XcircuiteGeneratedLayoutFailureLadderCoverageAudit.ReportCase {
-        XcircuiteGeneratedLayoutFailureLadderCoverageAudit.ReportCase(
+        let firstFailure = report.stageNodes.first(where: \.isFirstFailure)
+        return XcircuiteGeneratedLayoutFailureLadderCoverageAudit.ReportCase(
             ladderID: report.ladderID,
             runID: report.runID,
             firstFailingStageID: report.summary.firstFailingStageID,
             firstFailingGateID: report.summary.firstFailingGateID,
             firstFailingFamily: report.summary.firstFailingFamily,
-            suggestedActionKinds: unique(report.suggestedActions.map(\.actionKind)).sorted(),
-            evidenceArtifactIDs: unique(report.suggestedActions.flatMap(\.evidenceArtifactIDs)).sorted(),
-            diagnosticCodes: unique(report.suggestedActions.flatMap(\.diagnosticCodes)).sorted(),
+            evidenceArtifactIDs: unique(firstFailure?.artifactRefs.compactMap(\.artifactID) ?? []).sorted(),
+            diagnosticCodes: unique(firstFailure?.allDiagnosticCodes ?? []).sorted(),
             reportArtifactPath: report.reportArtifact?.path
         )
-    }
-
-    private func suggestedActions(
-        missingRequirements: [XcircuiteGeneratedLayoutFailureLadderCoverageAudit.MissingRequirement]
-    ) -> [XcircuiteGeneratedLayoutFailureLadderCoverageAudit.SuggestedAction] {
-        missingRequirements.map { requirement in
-            switch requirement.kind {
-            case "first-failing-family":
-                return suggestedAction(
-                    actionKind: "add-generated-layout-failure-case",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "suggested-action-kind":
-                return suggestedAction(
-                    actionKind: "extend-failure-ladder-action-classification",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "evidence-artifact-id":
-                return suggestedAction(
-                    actionKind: "retain-failure-evidence-artifact",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "diagnostic-code":
-                return suggestedAction(
-                    actionKind: "retain-failure-diagnostic-codes",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "duplicate-report":
-                return suggestedAction(
-                    actionKind: "remove-duplicate-failure-ladder-report",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            default:
-                return suggestedAction(
-                    actionKind: "expand-generated-layout-failure-ladder-coverage",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            }
-        }
     }
 
     private func normalize(
@@ -265,7 +203,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
     ) -> XcircuiteGeneratedLayoutFailureLadderCoverageAuditPolicy {
         var normalized = policy
         normalized.requiredFirstFailingFamilies = sortedStageFamilies(unique(policy.requiredFirstFailingFamilies))
-        normalized.requiredSuggestedActionKinds = unique(policy.requiredSuggestedActionKinds).sorted()
         normalized.requiredEvidenceArtifactIDs = unique(policy.requiredEvidenceArtifactIDs).sorted()
         return normalized
     }
@@ -291,18 +228,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditor: Sendable {
             kind: kind,
             identifier: identifier,
             message: message
-        )
-    }
-
-    private func suggestedAction(
-        actionKind: String,
-        reason: String,
-        targetIdentifier: String?
-    ) -> XcircuiteGeneratedLayoutFailureLadderCoverageAudit.SuggestedAction {
-        XcircuiteGeneratedLayoutFailureLadderCoverageAudit.SuggestedAction(
-            actionKind: actionKind,
-            reason: reason,
-            targetIdentifier: targetIdentifier
         )
     }
 

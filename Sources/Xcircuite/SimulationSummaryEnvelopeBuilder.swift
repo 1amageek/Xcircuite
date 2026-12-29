@@ -361,7 +361,6 @@ struct SimulationSummaryEnvelopeBuilder: Sendable {
                     severity: .info,
                     summary: "Simulation summary is usable as downstream evidence.",
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["continue-flow"],
                     confidence: confidence
                 ),
             ]
@@ -383,9 +382,6 @@ struct SimulationSummaryEnvelopeBuilder: Sendable {
                         : "Simulation measurement \(expectation.name) is outside tolerance.",
                     residual: normalizedResidual(for: expectation),
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: isMissing
-                        ? ["inspect-measurement-definition", "update-simulation-observation"]
-                        : ["inspect-simulation-measurement", "adjust-design-parameters"],
                     confidence: confidence
                 )
             }

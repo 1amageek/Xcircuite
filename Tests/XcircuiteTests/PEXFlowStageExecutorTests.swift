@@ -142,11 +142,9 @@ struct PEXFlowStageExecutorTests {
         #expect(evaluation.feedbackSignals.first?.routingLevel == .localSurface)
         #expect(evaluation.feedbackSignals.contains {
             $0.channelID?.contains("top-net") == true
-                && $0.suggestedActions.contains("compare-post-layout-metrics")
         })
         #expect(evaluation.feedbackSignals.contains {
             $0.channelID == "pex-multi-corner-total-capacitance-spread-f"
-                && $0.suggestedActions.contains("compare-post-layout-metrics")
         })
         #expect(evaluation.feedbackSignals.contains {
             $0.channelID == "pex-multi-corner-comparison-basis"
@@ -659,7 +657,6 @@ struct PEXFlowStageExecutorTests {
         #expect(channelResult("pex-corner-0-tt-parasitic-ir-present", in: evaluation)?.status == .rejected)
         #expect(evaluation.feedbackSignals.contains {
             $0.channelID == "pex-artifact-completeness-status"
-                && $0.suggestedActions.contains("repair-pex-artifact-production")
         })
     }
 

@@ -85,7 +85,7 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
             dependencies: dependencies(from: stageArtifacts, excluding: summaryArtifact),
             evaluationSpec: FlowEvaluationSpec(
                 specID: "\(artifactID)-evaluation-spec",
-                objective: "Evaluate PEX parasitic evidence for stage readiness and post-layout planning.",
+                objective: "Evaluate PEX parasitic evidence for stage readiness and post-layout evaluation.",
                 criteria: criteria,
                 requiredArtifactRoles: ["pex-summary", "parasitic"],
                 confidence: FlowEvidenceConfidence(value: 0.5, posteriorVariance: 0.5, calibrated: false)
@@ -809,7 +809,6 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                     severity: .info,
                     summary: "PEX summary is usable as downstream post-layout evidence.",
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["continue-flow", "compare-post-layout-metrics"],
                     confidence: confidence
                 )
             )
@@ -823,10 +822,9 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                     channelID: "pex-artifact-completeness-status",
                     routingLevel: .structureMapping,
                     severity: summary.completeness.status == .invalid ? .error : .warning,
-                    summary: "PEX artifacts are not complete enough for reliable post-layout planning.",
+                    summary: "PEX artifacts are not complete enough for a reliable post-layout evaluation.",
                     residual: Double(summary.completeness.issues.count),
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-pex-manifest", "repair-pex-artifact-production"],
                     confidence: confidence
                 )
             )
@@ -856,15 +854,14 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
         if gateStatus != .passed && signals.isEmpty {
             signals.append(
                 FlowFeedbackSignal(
-                    signalID: "\(artifactID)-repair-routing",
+                    signalID: "\(artifactID)-detail-missing",
                     sourceEvaluationID: "\(artifactID)-evaluation",
                     channelID: "pex-gate-status",
                     routingLevel: .structureMapping,
                     severity: gateStatus == .failed ? .error : .warning,
-                    summary: "PEX summary did not provide enough structured detail for localized repair.",
+                    summary: "PEX summary did not provide enough structured detail to localize parasitics.",
                     residual: residual(summary: summary, aggregate: aggregate, gateStatus: gateStatus),
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-pex-summary", "inspect-pex-run-log"],
                     confidence: confidence
                 )
             )
@@ -878,9 +875,8 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                     channelID: "pex-gate-status",
                     routingLevel: .localSurface,
                     severity: .info,
-                    summary: "PEX summary has no active repair feedback.",
+                    summary: "PEX summary has no active finding.",
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-pex-summary"],
                     confidence: confidence
                 )
             )
@@ -908,7 +904,6 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                     summary: "PEX corner spread is process-specific; foundry correlation evidence is required before PVT signoff promotion.",
                     residual: 1,
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-pex-summary", "compare-post-layout-metrics"],
                     confidence: confidence
                 ),
             ]
@@ -923,7 +918,6 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                     summary: "PEX comparison basis is unknown; do not promote the retained spread to a PVT signoff claim.",
                     residual: 1,
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-pex-summary"],
                     confidence: confidence
                 ),
             ]
@@ -941,7 +935,7 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
             }
             let baseID = cornerChannelBase(index: index, corner: corner)
             return FlowFeedbackSignal(
-                signalID: "\(baseID)-repair-feedback",
+                signalID: "\(baseID)-finding",
                 sourceEvaluationID: "\(artifactID)-evaluation",
                 channelID: "\(baseID)-status",
                 routingLevel: .structureMapping,
@@ -949,7 +943,6 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                 summary: "PEX corner \(corner.cornerID) ended with status \(corner.status).",
                 residual: corner.status == PEXRunStatus.success.rawValue ? 0 : 1,
                 affectedArtifactIDs: [artifactID],
-                suggestedActions: ["inspect-pex-corner", "repair-pex-extraction-inputs"],
                 confidence: confidence
             )
         }
@@ -978,7 +971,6 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                     summary: "PEX corner \(cornerID) has the highest total capacitance across retained corners.",
                     residual: multiCorner.totalCapacitance.spread,
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-worst-pex-corner", "compare-post-layout-metrics"],
                     confidence: confidence
                 )
             )
@@ -995,7 +987,6 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                     summary: "PEX corner \(cornerID) has the highest total resistance across retained corners.",
                     residual: multiCorner.totalResistance.spread,
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-worst-pex-corner", "compare-post-layout-metrics"],
                     confidence: confidence
                 )
             )
@@ -1011,7 +1002,6 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                     summary: "PEX net \(spread.netName) has the largest retained corner capacitance spread.",
                     residual: spread.totalCapacitance.spread,
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-parasitic-net-spread", "compare-post-layout-metrics"],
                     confidence: confidence
                 )
             )
@@ -1038,7 +1028,6 @@ struct PEXSummaryEnvelopeBuilder: Sendable {
                 severity: .info,
                 summary: "PEX corner \(corner.cornerID) is dominated by net \(net.name) by capacitance.",
                 affectedArtifactIDs: [artifactID],
-                suggestedActions: ["inspect-dominant-parasitic-net", "compare-post-layout-metrics"],
                 confidence: confidence
             )
         }

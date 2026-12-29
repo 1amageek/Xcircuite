@@ -197,11 +197,6 @@ public struct XcircuiteGeneratedLayoutSignoffPromotionAssessor: Sendable {
                 blockerCount: blockers.filter { $0.severity == .error }.count
             ),
             blockers: blockers,
-            suggestedActions: suggestedActions(
-                validation: validation,
-                generatedOracleReady: generatedOracleReady,
-                externalSummary: externalSummary
-            ),
             validationArtifact: try validation.validationArtifact.map(artifactFingerprint),
             retainedSignoffReportArtifact: retainedSignoffReportArtifact,
             assessmentArtifact: try assessmentArtifact.map(artifactFingerprint)
@@ -364,48 +359,6 @@ public struct XcircuiteGeneratedLayoutSignoffPromotionAssessor: Sendable {
             && validation.summary.readyOracleEvidenceWithoutHashCount == 0
             && validation.summary.readyOracleEvidenceWithoutByteCount == 0
             && validation.summary.readyOracleEvidenceRefCount > 0
-    }
-
-    private func suggestedActions(
-        validation: XcircuiteGeneratedLayoutSignoffCorpusValidationResult,
-        generatedOracleReady: Bool,
-        externalSummary: ExternalOracleSummary
-    ) -> [XcircuiteGeneratedLayoutSignoffPromotionAssessment.SuggestedAction] {
-        var actions: [XcircuiteGeneratedLayoutSignoffPromotionAssessment.SuggestedAction] = []
-        if validation.status != .passed {
-            actions.append(
-                XcircuiteGeneratedLayoutSignoffPromotionAssessment.SuggestedAction(
-                    actionKind: "repair-generated-layout-corpus",
-                    reason: "The generated-layout corpus validation did not pass."
-                )
-            )
-        }
-        if !externalSummary.ready {
-            actions.append(
-                XcircuiteGeneratedLayoutSignoffPromotionAssessment.SuggestedAction(
-                    actionKind: "run-retained-signoff-qualification",
-                    reason: "The retained signoff suite does not yet prove external oracle infrastructure readiness."
-                )
-            )
-        }
-        if externalSummary.ready && !generatedOracleReady {
-            actions.append(
-                XcircuiteGeneratedLayoutSignoffPromotionAssessment.SuggestedAction(
-                    actionKind: "run-generated-layout-external-oracle-cases",
-                    reason: "External oracle infrastructure is ready, but generated-layout cases have not been promoted with ready oracle evidence."
-                )
-            )
-        }
-        for domain in externalSummary.missingDomains {
-            actions.append(
-                XcircuiteGeneratedLayoutSignoffPromotionAssessment.SuggestedAction(
-                    actionKind: "extend-retained-signoff-suite",
-                    reason: "A retained external oracle lane is missing.",
-                    targetDomain: domain
-                )
-            )
-        }
-        return actions
     }
 
     private func artifactReference(

@@ -55,7 +55,7 @@ struct LVSSummaryEnvelopeBuilder: Sendable {
             dependencies: dependencies(from: stageArtifacts, excluding: summaryArtifact),
             evaluationSpec: FlowEvaluationSpec(
                 specID: "\(artifactID)-evaluation-spec",
-                objective: "Evaluate LVS mismatch evidence for stage readiness and repair planning.",
+                objective: "Evaluate LVS mismatch evidence for stage readiness.",
                 criteria: criteria,
                 requiredArtifactRoles: ["lvs-summary"],
                 confidence: FlowEvidenceConfidence(value: 0.5, posteriorVariance: 0.5, calibrated: false)
@@ -467,7 +467,6 @@ struct LVSSummaryEnvelopeBuilder: Sendable {
                     severity: .info,
                     summary: "LVS summary is usable as downstream evidence.",
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["continue-flow"],
                     confidence: confidence
                 )
             )
@@ -478,7 +477,7 @@ struct LVSSummaryEnvelopeBuilder: Sendable {
             let bucket = indexedBucket.element
             let baseID = bucketChannelBase(index: originalIndex, bucket: bucket)
             return FlowFeedbackSignal(
-                signalID: "\(baseID)-repair-feedback",
+                signalID: "\(baseID)-finding",
                 sourceEvaluationID: "\(artifactID)-evaluation",
                 channelID: "\(baseID)-active-count",
                 routingLevel: routingLevel(for: bucket),
@@ -486,7 +485,6 @@ struct LVSSummaryEnvelopeBuilder: Sendable {
                 summary: "LVS mismatch \(bucketLabel(bucket)) has \(bucket.activeCount) active mismatch(es).",
                 residual: Double(bucket.activeCount),
                 affectedArtifactIDs: [artifactID],
-                suggestedActions: suggestedActions(for: bucket),
                 confidence: confidence
             )
         })
@@ -502,7 +500,6 @@ struct LVSSummaryEnvelopeBuilder: Sendable {
                     summary: "LVS summary contains unused waiver IDs.",
                     residual: Double(summary.summary.unusedWaiverIDs.count),
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-lvs-waivers", "remove-stale-waivers"],
                     confidence: confidence
                 )
             )
@@ -516,10 +513,9 @@ struct LVSSummaryEnvelopeBuilder: Sendable {
                     channelID: "lvs-gate-status",
                     routingLevel: .structureMapping,
                     severity: gateStatus == .failed ? .error : .warning,
-                    summary: "LVS result did not provide active mismatch buckets for repair planning.",
+                    summary: "LVS result did not provide active mismatch buckets.",
                     residual: residual(summary: summary, gateStatus: gateStatus),
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-lvs-summary", "inspect-lvs-run-log"],
                     confidence: confidence
                 )
             )
@@ -533,9 +529,8 @@ struct LVSSummaryEnvelopeBuilder: Sendable {
                     channelID: "lvs-gate-status",
                     routingLevel: .localSurface,
                     severity: .info,
-                    summary: "LVS summary has no active repair feedback.",
+                    summary: "LVS summary has no active finding.",
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-lvs-summary"],
                     confidence: confidence
                 )
             )
@@ -697,27 +692,13 @@ struct LVSSummaryEnvelopeBuilder: Sendable {
     }
 
     private func routingLevel(for bucket: LVSMismatchBucketSummary) -> FlowFeedbackRoutingLevel {
-        if requiresPolicyRepair(bucket) {
+        if concernsMappingPolicy(bucket) {
             return .structureMapping
         }
         return .localSurface
     }
 
-    private func suggestedActions(for bucket: LVSMismatchBucketSummary) -> [String] {
-        var actions = bucket.suggestedFixes
-        actions.append("inspect-lvs-mismatch")
-        actions.append("generate-planning-problem")
-        if requiresPolicyRepair(bucket) {
-            actions.append("formulate-lvs-policy-repair")
-        } else if bucket.parameterName != nil {
-            actions.append("edit-netlist-parameter")
-        } else {
-            actions.append("repair-layout-or-schematic-mapping")
-        }
-        return Array(Set(actions)).sorted()
-    }
-
-    private func requiresPolicyRepair(_ bucket: LVSMismatchBucketSummary) -> Bool {
+    private func concernsMappingPolicy(_ bucket: LVSMismatchBucketSummary) -> Bool {
         let rule = bucket.ruleID?.lowercased() ?? ""
         let category = bucket.category?.lowercased() ?? ""
         return rule.contains("equivalence")
@@ -761,8 +742,7 @@ struct LVSSummaryEnvelopeBuilder: Sendable {
             activeCount: bucket.activeCount,
             waivedCount: bucket.waivedCount,
             layoutPorts: bucket.layoutPorts,
-            schematicPorts: bucket.schematicPorts,
-            suggestedActions: bucket.suggestedFixes
+            schematicPorts: bucket.schematicPorts
         )
     }
 

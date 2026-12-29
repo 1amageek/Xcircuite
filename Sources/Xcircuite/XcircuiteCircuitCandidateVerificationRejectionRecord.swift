@@ -6,7 +6,7 @@ struct XcircuiteCircuitCandidateVerificationRejectionRecord:
     Codable
 {
     let runID: String
-    let candidatePlanID: String
+    let designChangeID: String
     let status: FlowRunStatus
     let stageResults: [FlowStageResult]
     let dispatcherError: String

@@ -7,7 +7,7 @@ public enum XcircuiteAgentLoopLineageValidationError: Error, Sendable, Hashable 
     case duplicateArtifactAvailability(String)
     case operationNotBehaviorallyVerified(XcircuiteOperationKey)
     case dependencyResolutionInvalid(String)
-    case candidatePlanInvalid(String)
+    case designChangeInvalid(String)
     case mismatch(String)
     case commitNotCommitted
     case verificationInvalid(String)

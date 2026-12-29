@@ -33,7 +33,7 @@ struct XcircuiteOperationRegistryTests {
         #expect(registry.stageRegistration(for: key) != nil)
         #expect(!registry.isCandidateMutationExecutable(key))
 
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder(
             operationRegistry: registry
         ).snapshot(runID: "registry-stage", generatedAt: "2026-08-09T00:00:00Z")
         let domain = try #require(snapshot.domains.first { $0.domainID == key.domainID })
@@ -64,8 +64,7 @@ struct XcircuiteOperationRegistryTests {
                     attestationLogicalID: "drc-candidate-attestation"
                 ),
             ],
-            compiler: EmptyMutationCompiler(),
-            proposer: EmptyActionProposer()
+            compiler: EmptyMutationCompiler()
         )
         return try XcircuiteOperationRegistry(
             mutationRegistrations: [registration]
@@ -90,7 +89,7 @@ struct XcircuiteOperationRegistryTests {
         #expect(extractor.canonicalResultLogicalID == "drc-stage-result")
         #expect(extractor.attestationLogicalID == "drc-candidate-attestation")
 
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder(
             operationRegistry: registry
         ).snapshot(runID: "registry-mutation", generatedAt: "2026-08-09T00:00:00Z")
         let domain = try #require(snapshot.domains.first { $0.domainID == key.domainID })
@@ -225,8 +224,7 @@ struct XcircuiteOperationRegistryTests {
                         attestationLogicalID: "drc-candidate-attestation"
                     ),
                 ],
-                compiler: EmptyMutationCompiler(),
-                proposer: EmptyActionProposer()
+                compiler: EmptyMutationCompiler()
             )
         }
 
@@ -318,16 +316,9 @@ struct XcircuiteOperationRegistryTests {
         )
         let request = XcircuiteMutationPlanCompilationRequest(
             editScope: editScope,
-            sourceReferences: [
-                XcircuitePlanningReference(
-                    refID: "logic-rtl-source",
-                    kind: registration.inputSchemaID,
-                    artifactID: binding.reference.id.description
-                ),
-            ],
             mutationInputArtifact: binding,
-            designSchemaBundleDigest: schemaDigest,
-            parameterHints: [:]
+            inputSchemaID: registration.inputSchemaID,
+            designSchemaBundleDigest: schemaDigest
         )
 
         let plan = try await registration.compiler.compileMutationPlan(
@@ -388,7 +379,7 @@ struct XcircuiteOperationRegistryTests {
             mutationRegistrations: registrations,
             blockers: admittedBlockers
         )
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder(
             operationRegistry: admittedRegistry
         ).snapshot(
             runID: "canonical-mutation-registry",
@@ -492,7 +483,7 @@ struct XcircuiteOperationRegistryTests {
         #expect(registrations.allSatisfy {
             admittedRegistry.isCandidateMutationExecutable($0.registration.key)
         })
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder(
             operationRegistry: admittedRegistry
         ).snapshot(
             runID: "stage-import-registry-projection",
@@ -526,17 +517,6 @@ private struct EmptyMutationCompiler: XcircuiteMutationPlanCompiling {
 
 private enum EmptyMutationCompilerError: Error {
     case notInvokedByRegistryTests
-}
-
-private struct EmptyActionProposer: XcircuiteCandidateActionProposalMaking {
-    func proposeCandidateActions(
-        for draft: XcircuitePlanningProblemDraft,
-        operation: XcircuiteOperationRegistration
-    ) async throws -> [XcircuitePlanningCandidateAction] {
-        _ = draft
-        _ = operation
-        return []
-    }
 }
 
 private struct EmptyMutationInputReader: XcircuiteMutationInputReading {

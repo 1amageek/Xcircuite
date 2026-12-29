@@ -79,37 +79,6 @@ extension XcircuiteFlowCLICommand {
         return try encode(result, pretty: options.pretty)
     }
 
-    static func writeOpAmpEvaluationProfile(arguments: [String]) throws -> String {
-        if arguments.contains("--help") || arguments.contains("-h") {
-            return writeOpAmpEvaluationProfileHelpText
-        }
-        var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
-        var outURL: URL?
-        var profileID = "opamp-evaluation-profile"
-        var pretty = false
-
-        while let argument = parser.next() {
-            switch argument {
-            case "--out":
-                outURL = URL(filePath: try parser.requiredValue(after: argument))
-            case "--profile-id":
-                profileID = try parser.requiredValue(after: argument)
-            case "--pretty":
-                pretty = true
-            default:
-                throw XcircuiteFlowCLIError.unknownOption(argument)
-            }
-        }
-
-        guard let outURL else {
-            throw XcircuiteFlowCLIError.missingOption("--out")
-        }
-
-        let profile = OpAmpEvaluationProfileFactory().makeProfile(profileID: profileID)
-        try write(profile, to: outURL, pretty: pretty)
-        return try encode(profile, pretty: pretty)
-    }
-
     private static func parseAgentLoopOptions(arguments: [String]) throws -> AgentLoopCLIOptions {
         var parser = XcircuiteFlowCLIArgumentParser(arguments: arguments)
         var projectRoot: URL?

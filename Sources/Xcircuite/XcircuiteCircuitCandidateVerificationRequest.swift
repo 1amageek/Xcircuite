@@ -4,7 +4,7 @@ public struct XcircuiteCircuitCandidateVerificationRequest:
     Sendable,
     Hashable
 {
-    public let candidate: XcircuiteDatabaseNumericRepairCandidateResult
+    public let candidate: XcircuiteCircuitCandidate
     public let runtimeSpec: XcircuiteFlowRuntimeSpec
     public let workspaceID: FlowWorkspaceID
     public let actor: FlowRunActor
@@ -12,7 +12,7 @@ public struct XcircuiteCircuitCandidateVerificationRequest:
     public let allowExistingRun: Bool
 
     public init(
-        candidate: XcircuiteDatabaseNumericRepairCandidateResult,
+        candidate: XcircuiteCircuitCandidate,
         runtimeSpec: XcircuiteFlowRuntimeSpec,
         workspaceID: FlowWorkspaceID,
         actor: FlowRunActor,

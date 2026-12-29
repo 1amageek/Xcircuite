@@ -28,7 +28,7 @@ public struct XcircuiteAgentLoopLineageValidator: Sendable {
         }
         try validateArtifactInventory(lineage.artifacts)
         try validateDependencyResolution(lineage)
-        try validatePlanning(lineage)
+        try validateDesignChange(lineage)
         try validateMutation(lineage)
         try validateVerification(lineage)
         try validatePromotion(lineage)
@@ -40,7 +40,7 @@ public struct XcircuiteAgentLoopLineageValidator: Sendable {
     ) throws {
         let graph = lineage.dependencyGraph
         let evidence = lineage.dependencyResolutionEvidence
-        let scope = lineage.candidatePlan.editScope
+        let scope = lineage.designChange.editScope
         let validatedGraph: ResolvedDesignDependencyGraph
         do {
             validatedGraph = try ResolvedDesignDependencyGraph(
@@ -420,63 +420,46 @@ public struct XcircuiteAgentLoopLineageValidator: Sendable {
         }
     }
 
-    private func validatePlanning(
+    private func validateDesignChange(
         _ lineage: XcircuiteAgentLoopLineage
     ) throws {
-        guard lineage.planningProblem.runID == lineage.runID,
-              lineage.candidatePlan.runID == lineage.runID else {
+        guard lineage.designChange.runID == lineage.runID else {
             throw XcircuiteAgentLoopLineageValidationError.mismatch("runID")
         }
-        guard lineage.candidatePlan.problemID == lineage.planningProblem.problemID else {
-            throw XcircuiteAgentLoopLineageValidationError.mismatch("problemID")
-        }
-        guard lineage.planningProblem.sourceRefs.contains(where: {
-            $0.artifactID == lineage.artifacts.source.reference.id.description
-        }) else {
-            throw XcircuiteAgentLoopLineageValidationError.mismatch(
-                "planningProblem.sourceRefs"
-            )
-        }
-        guard lineage.candidatePlan.sourceProblemRef.artifactID
-            == lineage.artifacts.planningProblem.reference.id.description else {
-            throw XcircuiteAgentLoopLineageValidationError.mismatch(
-                "candidatePlan.sourceProblemRef"
-            )
-        }
-        guard lineage.candidatePlan.mutationInputArtifact
+        guard lineage.designChange.mutationInputArtifact
             == lineage.artifacts.source else {
             throw XcircuiteAgentLoopLineageValidationError.mismatch(
-                "candidatePlan.mutationInputArtifact"
+                "designChange.mutationInputArtifact"
             )
         }
-        guard lineage.operationRegistration.key == lineage.candidatePlan.operationKey else {
+        guard lineage.operationRegistration.key == lineage.designChange.operationKey else {
             throw XcircuiteAgentLoopLineageValidationError.mismatch("operationKey")
         }
         guard lineage.operationRegistration.handlerVersion
-            == lineage.candidatePlan.handlerVersion else {
+            == lineage.designChange.handlerVersion else {
             throw XcircuiteAgentLoopLineageValidationError.mismatch("handlerVersion")
         }
         guard operationRegistry.registration(
-            for: lineage.candidatePlan.operationKey
+            for: lineage.designChange.operationKey
         ) == lineage.operationRegistration else {
             throw XcircuiteAgentLoopLineageValidationError.mismatch(
                 "operationRegistration"
             )
         }
         let readiness = operationRegistry.readiness(
-            for: lineage.candidatePlan.operationKey
+            for: lineage.designChange.operationKey
         )
         guard readiness == .behaviorallyVerified
             || readiness == .productionQualified else {
             throw XcircuiteAgentLoopLineageValidationError
-                .operationNotBehaviorallyVerified(lineage.candidatePlan.operationKey)
+                .operationNotBehaviorallyVerified(lineage.designChange.operationKey)
         }
         do {
-            try XcircuiteCandidatePlanValidator(
+            try XcircuiteDesignChangeValidator(
                 operationRegistry: operationRegistry
-            ).validate(lineage.candidatePlan)
+            ).validate(lineage.designChange)
         } catch {
-            throw XcircuiteAgentLoopLineageValidationError.candidatePlanInvalid(
+            throw XcircuiteAgentLoopLineageValidationError.designChangeInvalid(
                 String(describing: error)
             )
         }
@@ -485,7 +468,7 @@ public struct XcircuiteAgentLoopLineageValidator: Sendable {
     private func validateMutation(
         _ lineage: XcircuiteAgentLoopLineage
     ) throws {
-        let scope = lineage.candidatePlan.editScope
+        let scope = lineage.designChange.editScope
         let mutationPlan = lineage.mutationPlan
         guard mutationPlan.databaseID == scope.databaseID else {
             throw XcircuiteAgentLoopLineageValidationError.mismatch(
@@ -511,13 +494,13 @@ public struct XcircuiteAgentLoopLineageValidator: Sendable {
 
         let execution = lineage.commitExecution
         guard execution.runID == lineage.runID,
-              execution.candidatePlanID == lineage.candidatePlan.planID,
-              execution.operationKey == lineage.candidatePlan.operationKey,
-              execution.handlerVersion == lineage.candidatePlan.handlerVersion,
+              execution.designChangeID == lineage.designChange.changeID,
+              execution.operationKey == lineage.designChange.operationKey,
+              execution.handlerVersion == lineage.designChange.handlerVersion,
               execution.editScope == scope,
               execution.mutationPlanDigest == mutationPlan.planDigest,
               execution.verificationRequirements
-                == lineage.candidatePlan.verificationRequirements else {
+                == lineage.designChange.verificationRequirements else {
             throw XcircuiteAgentLoopLineageValidationError.mismatch(
                 "commitExecution"
             )
@@ -588,7 +571,7 @@ public struct XcircuiteAgentLoopLineageValidator: Sendable {
                 )
             }
             guard lineage.mutationPlan.sourceEvidenceDigest
-                    == lineage.candidatePlan.mutationInputArtifact
+                    == lineage.designChange.mutationInputArtifact
                         .reference.digest else {
                 throw XcircuiteAgentLoopLineageValidationError.mismatch(
                     "mutationPlan.sourceEvidenceDigest"
@@ -611,7 +594,7 @@ public struct XcircuiteAgentLoopLineageValidator: Sendable {
                     == lineage.operationRegistration,
                   result.stageID == registration.spec.stageID,
                   result.stageID
-                    == lineage.candidatePlan.operationKey.operationID,
+                    == lineage.designChange.operationKey.operationID,
                   retained.artifact == artifact,
                   result.artifacts
                     == lineage.artifacts.importStageArtifacts else {
@@ -654,19 +637,19 @@ public struct XcircuiteAgentLoopLineageValidator: Sendable {
         }
         let evidence = lineage.verificationEvidence
         guard evidence.runID == lineage.runID,
-              evidence.baseRevision == lineage.candidatePlan.editScope.baseRevision,
+              evidence.baseRevision == lineage.designChange.editScope.baseRevision,
               evidence.candidateRevision == receipt.candidateRevision,
               evidence.semanticGraphDigest
-                == lineage.candidatePlan.editScope.semanticGraphDigest,
+                == lineage.designChange.editScope.semanticGraphDigest,
               evidence.resolutionEvidenceDigest
-                == lineage.candidatePlan.editScope.resolutionEvidenceDigest,
+                == lineage.designChange.editScope.resolutionEvidenceDigest,
               evidence.mutationPlanDigest == lineage.mutationPlan.planDigest else {
             throw XcircuiteAgentLoopLineageValidationError.mismatch(
                 "verificationEvidence"
             )
         }
         let requiredStageIDs = Set(
-            lineage.candidatePlan.verificationRequirements.compactMap { requirement in
+            lineage.designChange.verificationRequirements.compactMap { requirement in
                 requirement.kind == .flowStage ? requirement.stageID : nil
             }
         )

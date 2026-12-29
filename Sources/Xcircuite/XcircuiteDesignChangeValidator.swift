@@ -1,6 +1,6 @@
 import CircuiteFoundation
 
-public struct XcircuiteCandidatePlanValidator: Sendable {
+public struct XcircuiteDesignChangeValidator: Sendable {
     private let operationRegistry: XcircuiteOperationRegistry
 
     public init(operationRegistry: XcircuiteOperationRegistry) {
@@ -8,57 +8,39 @@ public struct XcircuiteCandidatePlanValidator: Sendable {
     }
 
     public func validate(
-        _ plan: XcircuiteCandidatePlan
-    ) throws(XcircuiteCandidatePlanValidationError) {
-        guard plan.schemaVersion == XcircuiteCandidatePlan.currentSchemaVersion else {
-            throw .unsupportedSchemaVersion(plan.schemaVersion)
+        _ change: XcircuiteDesignChange
+    ) throws(XcircuiteDesignChangeValidationError) {
+        guard change.schemaVersion == XcircuiteDesignChange.currentSchemaVersion else {
+            throw .unsupportedSchemaVersion(change.schemaVersion)
         }
         for (field, value) in [
-            ("planID", plan.planID),
-            ("problemID", plan.problemID),
-            ("runID", plan.runID),
-            ("operation.domainID", plan.operationKey.domainID),
-            ("operation.operationID", plan.operationKey.operationID),
-            ("handlerVersion", plan.handlerVersion),
-            ("inputSchemaID", plan.inputSchemaID),
+            ("changeID", change.changeID),
+            ("runID", change.runID),
+            ("author.identifier", change.author.identifier),
+            ("operation.domainID", change.operationKey.domainID),
+            ("operation.operationID", change.operationKey.operationID),
+            ("handlerVersion", change.handlerVersion),
+            ("inputSchemaID", change.inputSchemaID),
         ] where value.isEmpty {
             throw .emptyIdentity(field: field)
         }
         for (field, digest) in [
-            ("dependencyRootDigest", plan.editScope.dependencyRootDigest),
-            ("semanticGraphDigest", plan.editScope.semanticGraphDigest),
-            ("resolutionEvidenceDigest", plan.editScope.resolutionEvidenceDigest),
+            ("dependencyRootDigest", change.editScope.dependencyRootDigest),
+            ("semanticGraphDigest", change.editScope.semanticGraphDigest),
+            ("resolutionEvidenceDigest", change.editScope.resolutionEvidenceDigest),
         ] where digest.algorithm != .sha256 {
             throw .invalidDigest(field: field)
         }
-        guard plan.sourceReferences.contains(plan.sourceProblemRef) else {
-            throw .missingSourceProblemReference
-        }
-        let mutationInputArtifactID = plan.mutationInputArtifact.reference.id.description
-        guard plan.sourceReferences.contains(where: {
-            $0.artifactID == mutationInputArtifactID
-        }) else {
-            throw .missingMutationInputReference
-        }
-        guard plan.sourceReferences.contains(where: {
-            $0.artifactID == mutationInputArtifactID
-                && $0.kind == plan.inputSchemaID
-        }) else {
-            throw .mutationInputReferenceSchemaMismatch(
-                artifactID: mutationInputArtifactID,
-                expectedSchemaID: plan.inputSchemaID
-            )
-        }
-        guard plan.mutationInputArtifact.reference.byteCount
-            <= plan.editScope.budget.maximumPayloadByteCount else {
+        guard change.mutationInputArtifact.reference.byteCount
+            <= change.editScope.budget.maximumPayloadByteCount else {
             throw .mutationInputExceedsBudget(
-                actual: plan.mutationInputArtifact.reference.byteCount,
-                maximum: plan.editScope.budget.maximumPayloadByteCount
+                actual: change.mutationInputArtifact.reference.byteCount,
+                maximum: change.editScope.budget.maximumPayloadByteCount
             )
         }
 
         var requirementIDs = Set<String>()
-        for requirement in plan.verificationRequirements {
+        for requirement in change.verificationRequirements {
             guard !requirement.requirementID.isEmpty,
                   !requirement.requiredEvidenceType.isEmpty else {
                 throw .invalidVerificationRequirement(requirement.requirementID)
@@ -86,16 +68,16 @@ public struct XcircuiteCandidatePlanValidator: Sendable {
             }
         }
 
-        guard let registration = operationRegistry.registration(for: plan.operationKey) else {
-            throw .operationNotRegistered(plan.operationKey)
+        guard let registration = operationRegistry.registration(for: change.operationKey) else {
+            throw .operationNotRegistered(change.operationKey)
         }
-        guard operationRegistry.isCandidateMutationExecutable(plan.operationKey) else {
-            throw .operationNotExecutable(plan.operationKey)
+        guard operationRegistry.isCandidateMutationExecutable(change.operationKey) else {
+            throw .operationNotExecutable(change.operationKey)
         }
-        guard registration.handlerVersion == plan.handlerVersion else {
+        guard registration.handlerVersion == change.handlerVersion else {
             throw .handlerVersionMismatch(
                 expected: registration.handlerVersion,
-                actual: plan.handlerVersion
+                actual: change.handlerVersion
             )
         }
 
@@ -104,31 +86,36 @@ public struct XcircuiteCandidatePlanValidator: Sendable {
         switch registration.kind {
         case .mutation:
             guard let mutation = operationRegistry.mutationRegistration(
-                for: plan.operationKey
+                for: change.operationKey
             ) else {
-                throw .operationNotExecutable(plan.operationKey)
+                throw .operationNotExecutable(change.operationKey)
             }
             inputSchemaID = mutation.inputSchemaID
             requiredVerification = mutation.requiredVerification
         case .stageThenImport:
             guard let stageThenImport = operationRegistry.stageThenImportRegistration(
-                for: plan.operationKey
+                for: change.operationKey
             ) else {
-                throw .operationNotExecutable(plan.operationKey)
+                throw .operationNotExecutable(change.operationKey)
             }
             inputSchemaID = stageThenImport.inputSchemaID
             requiredVerification = stageThenImport.requiredVerification
         case .stage:
-            throw .operationNotExecutable(plan.operationKey)
+            throw .operationNotExecutable(change.operationKey)
         }
-        guard inputSchemaID == plan.inputSchemaID else {
+        guard inputSchemaID == change.inputSchemaID else {
             throw .inputSchemaMismatch(
                 expected: inputSchemaID,
-                actual: plan.inputSchemaID
+                actual: change.inputSchemaID
             )
         }
-        guard Set(requiredVerification) == Set(plan.verificationRequirements) else {
-            throw .verificationRequirementsMismatch
+        let required = Set(requiredVerification)
+        let supplied = Set(change.verificationRequirements)
+        guard required == supplied else {
+            throw .verificationRequirementsMismatch(
+                missing: required.subtracting(supplied).map(\.requirementID).sorted(),
+                unexpected: supplied.subtracting(required).map(\.requirementID).sorted()
+            )
         }
     }
 }

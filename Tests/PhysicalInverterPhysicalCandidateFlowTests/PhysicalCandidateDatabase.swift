@@ -27,8 +27,8 @@ struct PhysicalCandidateDatabase: Sendable {
     let scope: DesignAuthorizationSubjectScopeID
 
     struct Candidate: Sendable {
-        let plan: XcircuiteCandidatePlan
-        let planArtifact: FlowArtifactBinding
+        let change: XcircuiteDesignChange
+        let changeArtifact: FlowArtifactBinding
         let execution: XcircuiteCandidateMutationExecution
         let artifacts: XcircuiteCandidateMutationExecutionArtifacts
         let revision: DesignRevisionReference
@@ -197,22 +197,20 @@ struct PhysicalCandidateDatabase: Sendable {
         let manifest = try FlowRunManifest(runID: runID, status: .created,
             actor: .init(kind: .agent, identifier: "same-inverter-agent"), createdAt: now, updatedAt: now)
         _ = try await fixture.store.createRunLedger(.init(runID: runID, runManifest: manifest, stages: []))
-        let input = try await fixture.store.persistProjectArtifact(content: PhysicalInverterCharacterizationFixture.encode(context),
-            logicalID: name + "-import-context", relativePath: ArtifactRelativePath(segments: [name + "-import-context.json"]),
-            descriptor: .init(role: .input, kind: .request, format: .json), mode: .immutable)
-        let problem = try await fixture.store.persistProjectArtifact(content: PhysicalInverterCharacterizationFixture.encode(
+        let input = try await fixture.store.persistArtifact(content: PhysicalInverterCharacterizationFixture.encode(context),
+            logicalID: name + "-import-context", relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", runID, "inputs", "import-context.json"]),
+            descriptor: .init(role: .input, kind: .request, format: .json), runID: runID, producer: nil, mode: .immutable)
+        let intent = try await fixture.store.persistProjectArtifact(content: PhysicalInverterCharacterizationFixture.encode(
             Intent(runID: runID, base: base, sourceRunID: produced.runID, sourceDEF: produced.def.reference, originalMasterDigests: fixture.master.contentDigests)),
             logicalID: name + "-repair-intent", relativePath: ArtifactRelativePath(segments: [name + "-repair-intent.json"]),
             descriptor: .init(role: .input, kind: .request, format: .json), mode: .immutable)
-        let source = XcircuitePlanningReference(refID: name + "-repair-intent", kind: "physical-candidate-repair-intent", path: problem.path, artifactID: problem.reference.id.description)
         let registration = try #require(registry.stageThenImportRegistrations.first { $0.spec.stageID == "physical.global-route" })
-        let plan = XcircuiteCandidatePlan(planID: name + "-plan", problemID: name + "-repair", runID: runID,
-            sourceProblemRef: source, sourceReferences: [source, .init(refID: name + "-import-context", kind: registration.inputSchemaID,
-                path: input.path, artifactID: input.reference.id.description)], mutationInputArtifact: input, editScope: scope,
+        let change = XcircuiteDesignChange(changeID: name + "-change", runID: runID,
+            author: .init(kind: .agent, identifier: "same-inverter-agent"), basis: [intent], mutationInputArtifact: input, editScope: scope,
             operationKey: registration.registration.key, handlerVersion: registration.registration.handlerVersion,
-            inputSchemaID: registration.inputSchemaID, parameterHints: [:], verificationRequirements: registration.requiredVerification)
-        let planArtifact = try await XcircuiteCandidatePlanArtifactStore(workspaceStore: fixture.store, operationRegistry: registry).persist(plan)
-        let execution = try await XcircuiteCandidatePlanExecutor(operationRegistry: registry).execute(plan, importing: produced.verified, using: handle)
+            inputSchemaID: registration.inputSchemaID, verificationRequirements: registration.requiredVerification)
+        let changeArtifact = try await XcircuiteDesignChangeArtifactStore(workspaceStore: fixture.store, operationRegistry: registry).persist(change)
+        let execution = try await XcircuiteDesignChangeExecutor(operationRegistry: registry).execute(change, importing: produced.verified, using: handle)
         let artifacts = try await XcircuiteCandidateMutationExecutionStore(workspaceStore: fixture.store).persist(execution)
         guard case .committed(let receipt) = execution.commitExecution.commitResult else { throw Failure.commitRefused("Candidate import: \(execution.commitExecution.commitResult)") }
         #expect(receipt.baseRevision == base && receipt.candidateRevision != base)
@@ -228,7 +226,7 @@ struct PhysicalCandidateDatabase: Sendable {
         let mapping = try #require(state.metadata[XcircuitePhysicalDesignImportPlanner.purposeMappingMetadataKey])
         let purpose = try JSONDecoder().decode(XcircuitePhysicalPurposeBindingEvidence.self, from: Data(mapping.utf8))
         #expect(purpose.producerDEF == produced.def.reference && purpose.canonicalInputDEF == state.sourceArtifact)
-        return Candidate(plan: plan, planArtifact: planArtifact, execution: execution, artifacts: artifacts,
+        return Candidate(change: change, changeArtifact: changeArtifact, execution: execution, artifacts: artifacts,
             revision: receipt.candidateRevision, state: state)
     }
 
@@ -270,16 +268,16 @@ struct PhysicalCandidateDatabase: Sendable {
 
     func retainWithRequest(_ candidate: Candidate) async throws
         -> (receipt: DesignRevisionRetentionReceipt, request: DesignRevisionRetentionRequest) {
-        let intent = try XcircuitePhysicalCandidateRetentionIntent(targetMountID: candidate.plan.editScope.targetMountID,
-            operationID: DesignDatabaseOperationID(rawValue: "retain-" + candidate.plan.runID),
-            claimID: DesignRevisionRetentionID(rawValue: "claim-" + candidate.plan.runID),
-            reason: DesignRevisionRetentionReason(rawValue: "human-review"), evidenceDigest: candidate.planArtifact.reference.digest)
+        let intent = try XcircuitePhysicalCandidateRetentionIntent(targetMountID: candidate.change.editScope.targetMountID,
+            operationID: DesignDatabaseOperationID(rawValue: "retain-" + candidate.change.runID),
+            claimID: DesignRevisionRetentionID(rawValue: "claim-" + candidate.change.runID),
+            reason: DesignRevisionRetentionReason(rawValue: "human-review"), evidenceDigest: candidate.changeArtifact.reference.digest)
         let outcome = await XcircuitePhysicalCandidateRetentionHook().retain(commit: candidate.execution.commitExecution,
-            intent: intent, retainedPlanArtifact: candidate.planArtifact.reference, using: handle)
+            intent: intent, retainedPlanArtifact: candidate.changeArtifact.reference, using: handle)
         try #require(outcome.isProtected, "Actual retention failed: \(outcome)")
         _ = try await XcircuitePhysicalCandidateRetentionStore(workspaceStore: fixture.store).persist(outcome,
-            rawIntent: PhysicalInverterCharacterizationFixture.encode(intent), runID: candidate.plan.runID,
-            candidatePlanArtifact: candidate.planArtifact, commitExecutionArtifact: candidate.artifacts.commitExecution,
+            rawIntent: PhysicalInverterCharacterizationFixture.encode(intent), runID: candidate.change.runID,
+            designChangeArtifact: candidate.changeArtifact, commitExecutionArtifact: candidate.artifacts.commitExecution,
             actor: .init(kind: .agent, identifier: "same-inverter-agent"))
         guard case .applied(let receipt) = try #require(outcome.execution).status else { throw Failure.retentionRefused }
         return (receipt, try #require(outcome.request))

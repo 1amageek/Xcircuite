@@ -40,25 +40,23 @@ struct ProfileDatabaseFixture {
     }
     func registrationPlan(snapshot: any DesignReadSnapshotReading,
                           reader: any XcircuiteMutationInputReading,
-                          operationID: String = "retain-profile") throws -> (XcircuiteOperationRegistry, XcircuiteCandidatePlan) {
+                          operationID: String = "retain-profile") throws -> (XcircuiteOperationRegistry, XcircuiteDesignChange) {
         let registry = try XcircuiteFlowRuntimeSpec(executors: []).makeOperationRegistry(mutationInputReader: reader)
         let key = XcircuiteCanonicalMutationRegistrations.operationKey(for: try PDKDatabaseProfileSchema.facetID)
         let mutation = try #require(registry.mutationRegistration(for: key))
         let url = try fixture.write(ProfileRegistrationRequest(profile: fixture.profile), name: "registration.json")
         let binding = try StageArtifactReferenceBuilder().reference(for: url, projectRoot: fixture.root,
             role: .input, kind: .report, format: .json)
-        let source = XcircuitePlanningReference(refID: "registration", kind: mutation.inputSchemaID,
-            path: binding.path, artifactID: binding.reference.id.description)
         let scope = try XcircuiteDesignEditScope(targetMountID: mount.mountID, databaseID: mount.expectedDatabaseID,
             baseRevision: snapshot.revision, dependencyRootDigest: snapshot.dependencyRootDigest,
             semanticGraphDigest: snapshot.semanticDependencyGraphDigest,
             resolutionEvidenceDigest: binding.reference.digest, operationID: .init(rawValue: operationID),
             budget: .init(maximumPayloadByteCount: 1048576, maximumPrimitiveMutationCount: 1024,
                           maximumValidationWorkUnitCount: 4096))
-        return (registry, .init(planID: "profile-registration", problemID: "profile-input", runID: fixture.runID,
-            sourceProblemRef: source, sourceReferences: [source], mutationInputArtifact: binding, editScope: scope,
+        return (registry, .init(changeID: "profile-registration", runID: fixture.runID,
+            author: FlowRunActor(kind: .agent, identifier: "test-agent"), mutationInputArtifact: binding, editScope: scope,
             operationKey: key, handlerVersion: mutation.registration.handlerVersion, inputSchemaID: mutation.inputSchemaID,
-            parameterHints: [:], verificationRequirements: mutation.requiredVerification))
+            verificationRequirements: mutation.requiredVerification))
     }
     func register() async throws -> ProfileExecutionProfileRequest {
         let session = try await open()
@@ -68,7 +66,7 @@ struct ProfileDatabaseFixture {
             let (_, plan) = try registrationPlan(snapshot: snapshot, reader: fixture.store)
             #expect(await snapshot.close() == .closed)
             let registry = try XcircuiteFlowRuntimeSpec(executors: []).makeOperationRegistry(mutationInputReader: fixture.store)
-            let execution = try await XcircuiteCandidatePlanExecutor(operationRegistry: registry).execute(plan, using: handle)
+            let execution = try await XcircuiteDesignChangeExecutor(operationRegistry: registry).execute(plan, using: handle)
             #expect(Set(execution.commitExecution.verificationRequirements.map(\.kind)) == [.review, .approval])
             guard case .committed(let receipt) = execution.commitExecution.commitResult else {
                 throw ProfileDatabaseFixtureError.commit

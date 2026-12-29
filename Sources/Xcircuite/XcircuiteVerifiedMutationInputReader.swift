@@ -10,9 +10,7 @@ struct XcircuiteVerifiedMutationInputReader: Sendable {
     ) async throws -> [UInt8] {
         let input = request.mutationInputArtifact
         let inputArtifactID = input.reference.id.description
-        guard request.sourceReferences.contains(where: {
-            $0.artifactID == inputArtifactID && $0.kind == inputSchemaID
-        }) else {
+        guard request.inputSchemaID == inputSchemaID else {
             throw XcircuiteCanonicalFacetImportCompilerError
                 .mutationInputSchemaReferenceMissing(
                     artifactID: inputArtifactID,

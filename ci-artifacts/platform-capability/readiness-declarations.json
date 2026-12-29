@@ -1,6 +1,9 @@
 {
-  "actionDomainGeneratedAt" : "2026-07-26T13:10:00+09:00",
-  "actionDomainRunID" : "platform-readiness-2026-07-26",
+  "actionDomainGeneratedAt" : "2026-12-29T00:00:00Z",
+  "actionDomainRunID" : "platform-readiness-2026-12-29",
+  "agentLoopLineages" : [
+
+  ],
   "diagnostics" : [
     {
       "code" : "test-evidence-execution-unverified",
@@ -184,6 +187,196 @@
       "severity" : "error"
     },
     {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: dft.scan.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:dft.scan",
+        "add-regression-test:dft.scan"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: drc.run-native.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:drc.run-native",
+        "add-regression-test:drc.run-native"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: electrical-signoff.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:electrical-signoff",
+        "add-regression-test:electrical-signoff"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: layout-command-replay.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: logic.elaborate.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:logic.elaborate",
+        "add-regression-test:logic.elaborate"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: logic.simulate.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:logic.simulate",
+        "add-regression-test:logic.simulate"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: logic.synthesize.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:logic.synthesize",
+        "add-regression-test:logic.synthesize"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: lvs.run-native.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:lvs.run-native",
+        "add-regression-test:lvs.run-native"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: pex.extract.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:pex.extract",
+        "add-regression-test:pex.extract"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: physical.detailed-route.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:physical.detailed-route",
+        "add-regression-test:physical.detailed-route"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: physical.floorplan.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:physical.floorplan",
+        "add-regression-test:physical.floorplan"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: physical.place.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:physical.place",
+        "add-regression-test:physical.place"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: release.authorization.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:release.authorization",
+        "add-regression-test:release.authorization"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: release.signoff.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:release.signoff",
+        "add-regression-test:release.signoff"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: release.tapeout.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:release.tapeout",
+        "add-regression-test:release.tapeout"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: rtl.lint.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:rtl.lint",
+        "add-regression-test:rtl.lint"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: simulation.run-analysis.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:simulation.run-analysis",
+        "add-regression-test:simulation.run-analysis"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: timing.signal-integrity.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:timing.signal-integrity",
+        "add-regression-test:timing.signal-integrity"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: timing.sta.",
+      "milestoneID" : "standalone-local-signoff",
+      "nextActions" : [
+        "implement-operation:timing.sta",
+        "add-regression-test:timing.sta"
+      ],
+      "severity" : "warning"
+    },
+    {
       "code" : "test-evidence-execution-unverified",
       "message" : "Test evidence execution is unverified: xci-logic-stage-evidence.",
       "milestoneID" : "agent-operable-design-loop",
@@ -221,29 +414,38 @@
     },
     {
       "code" : "test-evidence-execution-unverified",
-      "message" : "Test evidence execution is unverified: xci-candidate-plan-verification-contract.",
+      "message" : "Test evidence execution is unverified: xci-design-change-verification-contract.",
       "milestoneID" : "agent-operable-design-loop",
       "nextActions" : [
-        "run-test-evidence:xci-candidate-plan-verification-contract"
+        "run-test-evidence:xci-design-change-verification-contract"
       ],
       "severity" : "warning"
     },
     {
       "code" : "test-evidence-execution-unverified",
-      "message" : "Test evidence execution is unverified: xci-numeric-repair-loop-feedback.",
+      "message" : "Test evidence execution is unverified: xci-parameter-sweep-outcomes.",
       "milestoneID" : "agent-operable-design-loop",
       "nextActions" : [
-        "run-test-evidence:xci-numeric-repair-loop-feedback"
+        "run-test-evidence:xci-parameter-sweep-outcomes"
       ],
       "severity" : "warning"
     },
     {
-      "code" : "required-test-evidence-missing",
-      "message" : "Required test-evidence is missing: xci-candidate-plan-verification-contract.",
+      "code" : "agent-loop-lineage-missing",
+      "message" : "Agent-operable readiness requires at least one fully audited change-to-release lineage.",
       "milestoneID" : "agent-operable-design-loop",
       "nextActions" : [
-        "add-test-evidence:xci-candidate-plan-verification-contract",
-        "add-regression-test:xci-candidate-plan-verification-contract"
+        "audit-agent-loop-lineage"
+      ],
+      "severity" : "error"
+    },
+    {
+      "code" : "required-test-evidence-missing",
+      "message" : "Required test-evidence is missing: xci-design-change-verification-contract.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "add-test-evidence:xci-design-change-verification-contract",
+        "add-regression-test:xci-design-change-verification-contract"
       ],
       "severity" : "error"
     },
@@ -259,11 +461,11 @@
     },
     {
       "code" : "required-test-evidence-missing",
-      "message" : "Required test-evidence is missing: xci-numeric-repair-loop-feedback.",
+      "message" : "Required test-evidence is missing: xci-parameter-sweep-outcomes.",
       "milestoneID" : "agent-operable-design-loop",
       "nextActions" : [
-        "add-test-evidence:xci-numeric-repair-loop-feedback",
-        "add-regression-test:xci-numeric-repair-loop-feedback"
+        "add-test-evidence:xci-parameter-sweep-outcomes",
+        "add-regression-test:xci-parameter-sweep-outcomes"
       ],
       "severity" : "error"
     },
@@ -298,6 +500,106 @@
       "severity" : "error"
     },
     {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: electrical-signoff.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:electrical-signoff",
+        "add-regression-test:electrical-signoff"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: layout-command-replay.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: logic.elaborate.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:logic.elaborate",
+        "add-regression-test:logic.elaborate"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: logic.simulate.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:logic.simulate",
+        "add-regression-test:logic.simulate"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: logic.synthesize.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:logic.synthesize",
+        "add-regression-test:logic.synthesize"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: pex.export-evidence-packet.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:pex.export-evidence-packet",
+        "add-regression-test:pex.export-evidence-packet"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: physical.eco.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:physical.eco",
+        "add-regression-test:physical.eco"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: rtl.lint.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:rtl.lint",
+        "add-regression-test:rtl.lint"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: simulation.export-metric-report.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:simulation.export-metric-report",
+        "add-regression-test:simulation.export-metric-report"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: timing.sta.",
+      "milestoneID" : "agent-operable-design-loop",
+      "nextActions" : [
+        "implement-operation:timing.sta",
+        "add-regression-test:timing.sta"
+      ],
+      "severity" : "warning"
+    },
+    {
       "code" : "test-evidence-execution-unverified",
       "message" : "Test evidence execution is unverified: xci-release-stage-evidence.",
       "milestoneID" : "human-review-audit",
@@ -308,19 +610,10 @@
     },
     {
       "code" : "test-evidence-execution-unverified",
-      "message" : "Test evidence execution is unverified: xci-candidate-plan-verification-contract.",
+      "message" : "Test evidence execution is unverified: xci-design-change-verification-contract.",
       "milestoneID" : "human-review-audit",
       "nextActions" : [
-        "run-test-evidence:xci-candidate-plan-verification-contract"
-      ],
-      "severity" : "warning"
-    },
-    {
-      "code" : "test-evidence-execution-unverified",
-      "message" : "Test evidence execution is unverified: xci-risk-approval-review-contract.",
-      "milestoneID" : "human-review-audit",
-      "nextActions" : [
-        "run-test-evidence:xci-risk-approval-review-contract"
+        "run-test-evidence:xci-design-change-verification-contract"
       ],
       "severity" : "warning"
     },
@@ -336,11 +629,11 @@
     },
     {
       "code" : "required-test-evidence-missing",
-      "message" : "Required test-evidence is missing: xci-candidate-plan-verification-contract.",
+      "message" : "Required test-evidence is missing: xci-design-change-verification-contract.",
       "milestoneID" : "human-review-audit",
       "nextActions" : [
-        "add-test-evidence:xci-candidate-plan-verification-contract",
-        "add-regression-test:xci-candidate-plan-verification-contract"
+        "add-test-evidence:xci-design-change-verification-contract",
+        "add-regression-test:xci-design-change-verification-contract"
       ],
       "severity" : "error"
     },
@@ -355,14 +648,84 @@
       "severity" : "error"
     },
     {
-      "code" : "required-test-evidence-missing",
-      "message" : "Required test-evidence is missing: xci-risk-approval-review-contract.",
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: drc.waiver-review.",
       "milestoneID" : "human-review-audit",
       "nextActions" : [
-        "add-test-evidence:xci-risk-approval-review-contract",
-        "add-regression-test:xci-risk-approval-review-contract"
+        "implement-operation:drc.waiver-review",
+        "add-regression-test:drc.waiver-review"
       ],
-      "severity" : "error"
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: layout-command-replay.",
+      "milestoneID" : "human-review-audit",
+      "nextActions" : [
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: lvs.waiver-review.",
+      "milestoneID" : "human-review-audit",
+      "nextActions" : [
+        "implement-operation:lvs.waiver-review",
+        "add-regression-test:lvs.waiver-review"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: pex.summarize-run.",
+      "milestoneID" : "human-review-audit",
+      "nextActions" : [
+        "implement-operation:pex.summarize-run",
+        "add-regression-test:pex.summarize-run"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: release.authorization.",
+      "milestoneID" : "human-review-audit",
+      "nextActions" : [
+        "implement-operation:release.authorization",
+        "add-regression-test:release.authorization"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: release.signoff.",
+      "milestoneID" : "human-review-audit",
+      "nextActions" : [
+        "implement-operation:release.signoff",
+        "add-regression-test:release.signoff"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: release.tapeout.",
+      "milestoneID" : "human-review-audit",
+      "nextActions" : [
+        "implement-operation:release.tapeout",
+        "add-regression-test:release.tapeout"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: simulation.summarize-run.",
+      "milestoneID" : "human-review-audit",
+      "nextActions" : [
+        "implement-operation:simulation.summarize-run",
+        "add-regression-test:simulation.summarize-run"
+      ],
+      "severity" : "warning"
     },
     {
       "code" : "test-evidence-execution-unverified",
@@ -422,6 +785,56 @@
       "severity" : "error"
     },
     {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: drc.import-foundry-rule-seed.",
+      "milestoneID" : "standard-format-grounding",
+      "nextActions" : [
+        "implement-operation:drc.import-foundry-rule-seed",
+        "add-regression-test:drc.import-foundry-rule-seed"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: layout-command-replay.",
+      "milestoneID" : "standard-format-grounding",
+      "nextActions" : [
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: pex.parse-spef.",
+      "milestoneID" : "standard-format-grounding",
+      "nextActions" : [
+        "implement-operation:pex.parse-spef",
+        "add-regression-test:pex.parse-spef"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: simulation.import-spice.",
+      "milestoneID" : "standard-format-grounding",
+      "nextActions" : [
+        "implement-operation:simulation.import-spice",
+        "add-regression-test:simulation.import-spice"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: timing.sta.",
+      "milestoneID" : "standard-format-grounding",
+      "nextActions" : [
+        "implement-operation:timing.sta",
+        "add-regression-test:timing.sta"
+      ],
+      "severity" : "warning"
+    },
+    {
       "code" : "test-evidence-execution-unverified",
       "message" : "Test evidence execution is unverified: xci-physical-stage-evidence.",
       "milestoneID" : "post-layout-improvement-loop",
@@ -459,10 +872,10 @@
     },
     {
       "code" : "test-evidence-execution-unverified",
-      "message" : "Test evidence execution is unverified: xci-numeric-repair-loop-feedback.",
+      "message" : "Test evidence execution is unverified: xci-parameter-sweep-outcomes.",
       "milestoneID" : "post-layout-improvement-loop",
       "nextActions" : [
-        "run-test-evidence:xci-numeric-repair-loop-feedback"
+        "run-test-evidence:xci-parameter-sweep-outcomes"
       ],
       "severity" : "warning"
     },
@@ -478,11 +891,11 @@
     },
     {
       "code" : "required-test-evidence-missing",
-      "message" : "Required test-evidence is missing: xci-numeric-repair-loop-feedback.",
+      "message" : "Required test-evidence is missing: xci-parameter-sweep-outcomes.",
       "milestoneID" : "post-layout-improvement-loop",
       "nextActions" : [
-        "add-test-evidence:xci-numeric-repair-loop-feedback",
-        "add-regression-test:xci-numeric-repair-loop-feedback"
+        "add-test-evidence:xci-parameter-sweep-outcomes",
+        "add-regression-test:xci-parameter-sweep-outcomes"
       ],
       "severity" : "error"
     },
@@ -515,6 +928,66 @@
         "add-regression-test:xci-timing-stage-evidence"
       ],
       "severity" : "error"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: electrical-signoff.",
+      "milestoneID" : "post-layout-improvement-loop",
+      "nextActions" : [
+        "implement-operation:electrical-signoff",
+        "add-regression-test:electrical-signoff"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: layout-command-replay.",
+      "milestoneID" : "post-layout-improvement-loop",
+      "nextActions" : [
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: physical.eco.",
+      "milestoneID" : "post-layout-improvement-loop",
+      "nextActions" : [
+        "implement-operation:physical.eco",
+        "add-regression-test:physical.eco"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: simulation.compare-post-layout.",
+      "milestoneID" : "post-layout-improvement-loop",
+      "nextActions" : [
+        "implement-operation:simulation.compare-post-layout",
+        "add-regression-test:simulation.compare-post-layout"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: timing.signal-integrity.",
+      "milestoneID" : "post-layout-improvement-loop",
+      "nextActions" : [
+        "implement-operation:timing.signal-integrity",
+        "add-regression-test:timing.signal-integrity"
+      ],
+      "severity" : "warning"
+    },
+    {
+      "code" : "required-operation-planned",
+      "message" : "Required operation is declared but still planned: timing.sta.",
+      "milestoneID" : "post-layout-improvement-loop",
+      "nextActions" : [
+        "implement-operation:timing.sta",
+        "add-regression-test:timing.sta"
+      ],
+      "severity" : "warning"
     }
   ],
   "milestones" : [
@@ -700,6 +1173,196 @@
             "add-regression-test:xci-timing-stage-evidence"
           ],
           "severity" : "error"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: dft.scan.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:dft.scan",
+            "add-regression-test:dft.scan"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: drc.run-native.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:drc.run-native",
+            "add-regression-test:drc.run-native"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: electrical-signoff.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:electrical-signoff",
+            "add-regression-test:electrical-signoff"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: layout-command-replay.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:layout-command-replay",
+            "add-regression-test:layout-command-replay"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: logic.elaborate.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:logic.elaborate",
+            "add-regression-test:logic.elaborate"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: logic.simulate.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:logic.simulate",
+            "add-regression-test:logic.simulate"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: logic.synthesize.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:logic.synthesize",
+            "add-regression-test:logic.synthesize"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: lvs.run-native.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:lvs.run-native",
+            "add-regression-test:lvs.run-native"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: pex.extract.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:pex.extract",
+            "add-regression-test:pex.extract"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: physical.detailed-route.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:physical.detailed-route",
+            "add-regression-test:physical.detailed-route"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: physical.floorplan.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:physical.floorplan",
+            "add-regression-test:physical.floorplan"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: physical.place.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:physical.place",
+            "add-regression-test:physical.place"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: release.authorization.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:release.authorization",
+            "add-regression-test:release.authorization"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: release.signoff.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:release.signoff",
+            "add-regression-test:release.signoff"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: release.tapeout.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:release.tapeout",
+            "add-regression-test:release.tapeout"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: rtl.lint.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:rtl.lint",
+            "add-regression-test:rtl.lint"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: simulation.run-analysis.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:simulation.run-analysis",
+            "add-regression-test:simulation.run-analysis"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: timing.signal-integrity.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:timing.signal-integrity",
+            "add-regression-test:timing.signal-integrity"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: timing.sta.",
+          "milestoneID" : "standalone-local-signoff",
+          "nextActions" : [
+            "implement-operation:timing.sta",
+            "add-regression-test:timing.sta"
+          ],
+          "severity" : "warning"
         }
       ],
       "milestoneID" : "standalone-local-signoff",
@@ -732,13 +1395,69 @@
         "add-test-evidence:xci-signoff-stage-artifact-gates",
         "add-regression-test:xci-signoff-stage-artifact-gates",
         "add-test-evidence:xci-timing-stage-evidence",
-        "add-regression-test:xci-timing-stage-evidence"
+        "add-regression-test:xci-timing-stage-evidence",
+        "implement-operation:dft.scan",
+        "add-regression-test:dft.scan",
+        "implement-operation:drc.run-native",
+        "add-regression-test:drc.run-native",
+        "implement-operation:electrical-signoff",
+        "add-regression-test:electrical-signoff",
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay",
+        "implement-operation:logic.elaborate",
+        "add-regression-test:logic.elaborate",
+        "implement-operation:logic.simulate",
+        "add-regression-test:logic.simulate",
+        "implement-operation:logic.synthesize",
+        "add-regression-test:logic.synthesize",
+        "implement-operation:lvs.run-native",
+        "add-regression-test:lvs.run-native",
+        "implement-operation:pex.extract",
+        "add-regression-test:pex.extract",
+        "implement-operation:physical.detailed-route",
+        "add-regression-test:physical.detailed-route",
+        "implement-operation:physical.floorplan",
+        "add-regression-test:physical.floorplan",
+        "implement-operation:physical.place",
+        "add-regression-test:physical.place",
+        "implement-operation:release.authorization",
+        "add-regression-test:release.authorization",
+        "implement-operation:release.signoff",
+        "add-regression-test:release.signoff",
+        "implement-operation:release.tapeout",
+        "add-regression-test:release.tapeout",
+        "implement-operation:rtl.lint",
+        "add-regression-test:rtl.lint",
+        "implement-operation:simulation.run-analysis",
+        "add-regression-test:simulation.run-analysis",
+        "implement-operation:timing.signal-integrity",
+        "add-regression-test:timing.signal-integrity",
+        "implement-operation:timing.sta",
+        "add-regression-test:timing.sta"
       ],
       "partialOperations" : [
 
       ],
       "plannedOperations" : [
-
+        "dft.scan",
+        "drc.run-native",
+        "electrical-signoff",
+        "layout-command-replay",
+        "logic.elaborate",
+        "logic.simulate",
+        "logic.synthesize",
+        "lvs.run-native",
+        "pex.extract",
+        "physical.detailed-route",
+        "physical.floorplan",
+        "physical.place",
+        "release.authorization",
+        "release.signoff",
+        "release.tapeout",
+        "rtl.lint",
+        "simulation.run-analysis",
+        "timing.signal-integrity",
+        "timing.sta"
       ],
       "requiredArtifacts" : {
         "missing" : [
@@ -748,8 +1467,7 @@
           "drc-artifact-manifest",
           "electrical-signoff-report",
           "layout-command-manifest",
-          "logic-execution-design",
-          "logic-simulation-report",
+          "logic-simulation-result",
           "lvs-artifact-manifest",
           "mapped-design",
           "parasitic-ir",
@@ -766,8 +1484,7 @@
           "drc-artifact-manifest",
           "electrical-signoff-report",
           "layout-command-manifest",
-          "logic-execution-design",
-          "logic-simulation-report",
+          "logic-simulation-result",
           "lvs-artifact-manifest",
           "mapped-design",
           "parasitic-ir",
@@ -823,10 +1540,9 @@
         "present" : [
           "dft.scan",
           "drc.run-native",
-          "electrical.signoff",
+          "electrical-signoff",
           "layout-command-replay",
           "logic.elaborate",
-          "logic.lower",
           "logic.simulate",
           "logic.synthesize",
           "lvs.run-native",
@@ -845,10 +1561,9 @@
         "required" : [
           "dft.scan",
           "drc.run-native",
-          "electrical.signoff",
+          "electrical-signoff",
           "layout-command-replay",
           "logic.elaborate",
-          "logic.lower",
           "logic.simulate",
           "logic.synthesize",
           "lvs.run-native",
@@ -901,10 +1616,9 @@
         "present" : [
           "artifact-integrity",
           "drc-artifacts",
-          "electrical.signoff",
+          "electrical-signoff",
           "execution-provenance",
           "logic.elaborate",
-          "logic.lower",
           "logic.simulate",
           "logic.synthesize",
           "lvs-artifacts",
@@ -923,10 +1637,9 @@
         "required" : [
           "artifact-integrity",
           "drc-artifacts",
-          "electrical.signoff",
+          "electrical-signoff",
           "execution-provenance",
           "logic.elaborate",
-          "logic.lower",
           "logic.simulate",
           "logic.synthesize",
           "lvs-artifacts",
@@ -986,29 +1699,38 @@
         },
         {
           "code" : "test-evidence-execution-unverified",
-          "message" : "Test evidence execution is unverified: xci-candidate-plan-verification-contract.",
+          "message" : "Test evidence execution is unverified: xci-design-change-verification-contract.",
           "milestoneID" : "agent-operable-design-loop",
           "nextActions" : [
-            "run-test-evidence:xci-candidate-plan-verification-contract"
+            "run-test-evidence:xci-design-change-verification-contract"
           ],
           "severity" : "warning"
         },
         {
           "code" : "test-evidence-execution-unverified",
-          "message" : "Test evidence execution is unverified: xci-numeric-repair-loop-feedback.",
+          "message" : "Test evidence execution is unverified: xci-parameter-sweep-outcomes.",
           "milestoneID" : "agent-operable-design-loop",
           "nextActions" : [
-            "run-test-evidence:xci-numeric-repair-loop-feedback"
+            "run-test-evidence:xci-parameter-sweep-outcomes"
           ],
           "severity" : "warning"
         },
         {
-          "code" : "required-test-evidence-missing",
-          "message" : "Required test-evidence is missing: xci-candidate-plan-verification-contract.",
+          "code" : "agent-loop-lineage-missing",
+          "message" : "Agent-operable readiness requires at least one fully audited change-to-release lineage.",
           "milestoneID" : "agent-operable-design-loop",
           "nextActions" : [
-            "add-test-evidence:xci-candidate-plan-verification-contract",
-            "add-regression-test:xci-candidate-plan-verification-contract"
+            "audit-agent-loop-lineage"
+          ],
+          "severity" : "error"
+        },
+        {
+          "code" : "required-test-evidence-missing",
+          "message" : "Required test-evidence is missing: xci-design-change-verification-contract.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "add-test-evidence:xci-design-change-verification-contract",
+            "add-regression-test:xci-design-change-verification-contract"
           ],
           "severity" : "error"
         },
@@ -1024,11 +1746,11 @@
         },
         {
           "code" : "required-test-evidence-missing",
-          "message" : "Required test-evidence is missing: xci-numeric-repair-loop-feedback.",
+          "message" : "Required test-evidence is missing: xci-parameter-sweep-outcomes.",
           "milestoneID" : "agent-operable-design-loop",
           "nextActions" : [
-            "add-test-evidence:xci-numeric-repair-loop-feedback",
-            "add-regression-test:xci-numeric-repair-loop-feedback"
+            "add-test-evidence:xci-parameter-sweep-outcomes",
+            "add-regression-test:xci-parameter-sweep-outcomes"
           ],
           "severity" : "error"
         },
@@ -1061,6 +1783,106 @@
             "add-regression-test:xci-timing-stage-evidence"
           ],
           "severity" : "error"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: electrical-signoff.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:electrical-signoff",
+            "add-regression-test:electrical-signoff"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: layout-command-replay.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:layout-command-replay",
+            "add-regression-test:layout-command-replay"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: logic.elaborate.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:logic.elaborate",
+            "add-regression-test:logic.elaborate"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: logic.simulate.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:logic.simulate",
+            "add-regression-test:logic.simulate"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: logic.synthesize.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:logic.synthesize",
+            "add-regression-test:logic.synthesize"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: pex.export-evidence-packet.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:pex.export-evidence-packet",
+            "add-regression-test:pex.export-evidence-packet"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: physical.eco.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:physical.eco",
+            "add-regression-test:physical.eco"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: rtl.lint.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:rtl.lint",
+            "add-regression-test:rtl.lint"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: simulation.export-metric-report.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:simulation.export-metric-report",
+            "add-regression-test:simulation.export-metric-report"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: timing.sta.",
+          "milestoneID" : "agent-operable-design-loop",
+          "nextActions" : [
+            "implement-operation:timing.sta",
+            "add-regression-test:timing.sta"
+          ],
+          "severity" : "warning"
         }
       ],
       "milestoneID" : "agent-operable-design-loop",
@@ -1069,38 +1891,65 @@
         "run-test-evidence:xci-rtl-verification-stage-evidence",
         "run-test-evidence:xci-physical-stage-evidence",
         "run-test-evidence:xci-timing-stage-evidence",
-        "run-test-evidence:xci-candidate-plan-verification-contract",
-        "run-test-evidence:xci-numeric-repair-loop-feedback",
-        "add-test-evidence:xci-candidate-plan-verification-contract",
-        "add-regression-test:xci-candidate-plan-verification-contract",
+        "run-test-evidence:xci-design-change-verification-contract",
+        "run-test-evidence:xci-parameter-sweep-outcomes",
+        "audit-agent-loop-lineage",
+        "add-test-evidence:xci-design-change-verification-contract",
+        "add-regression-test:xci-design-change-verification-contract",
         "add-test-evidence:xci-logic-stage-evidence",
         "add-regression-test:xci-logic-stage-evidence",
-        "add-test-evidence:xci-numeric-repair-loop-feedback",
-        "add-regression-test:xci-numeric-repair-loop-feedback",
+        "add-test-evidence:xci-parameter-sweep-outcomes",
+        "add-regression-test:xci-parameter-sweep-outcomes",
         "add-test-evidence:xci-physical-stage-evidence",
         "add-regression-test:xci-physical-stage-evidence",
         "add-test-evidence:xci-rtl-verification-stage-evidence",
         "add-regression-test:xci-rtl-verification-stage-evidence",
         "add-test-evidence:xci-timing-stage-evidence",
-        "add-regression-test:xci-timing-stage-evidence"
+        "add-regression-test:xci-timing-stage-evidence",
+        "implement-operation:electrical-signoff",
+        "add-regression-test:electrical-signoff",
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay",
+        "implement-operation:logic.elaborate",
+        "add-regression-test:logic.elaborate",
+        "implement-operation:logic.simulate",
+        "add-regression-test:logic.simulate",
+        "implement-operation:logic.synthesize",
+        "add-regression-test:logic.synthesize",
+        "implement-operation:pex.export-evidence-packet",
+        "add-regression-test:pex.export-evidence-packet",
+        "implement-operation:physical.eco",
+        "add-regression-test:physical.eco",
+        "implement-operation:rtl.lint",
+        "add-regression-test:rtl.lint",
+        "implement-operation:simulation.export-metric-report",
+        "add-regression-test:simulation.export-metric-report",
+        "implement-operation:timing.sta",
+        "add-regression-test:timing.sta"
       ],
       "partialOperations" : [
 
       ],
       "plannedOperations" : [
-
+        "electrical-signoff",
+        "layout-command-replay",
+        "logic.elaborate",
+        "logic.simulate",
+        "logic.synthesize",
+        "pex.export-evidence-packet",
+        "physical.eco",
+        "rtl.lint",
+        "simulation.export-metric-report",
+        "timing.sta"
       ],
       "requiredArtifacts" : {
         "missing" : [
 
         ],
         "present" : [
-          "drc-repair-hints",
           "electrical-signoff-report",
           "layout-command-result",
-          "logic-execution-design",
-          "logic-simulation-report",
-          "lvs-repair-hints",
+          "logic-simulation-result",
           "mapped-design",
           "pex-evidence-packet",
           "physical-design-diff",
@@ -1109,12 +1958,9 @@
           "timing-sta-result"
         ],
         "required" : [
-          "drc-repair-hints",
           "electrical-signoff-report",
           "layout-command-result",
-          "logic-execution-design",
-          "logic-simulation-report",
-          "lvs-repair-hints",
+          "logic-simulation-result",
           "mapped-design",
           "pex-evidence-packet",
           "physical-design-diff",
@@ -1159,14 +2005,11 @@
 
         ],
         "present" : [
-          "drc.export-repair-hints",
-          "electrical.signoff",
+          "electrical-signoff",
           "layout-command-replay",
           "logic.elaborate",
-          "logic.lower",
           "logic.simulate",
           "logic.synthesize",
-          "lvs.export-repair-hints",
           "pex.export-evidence-packet",
           "physical.eco",
           "rtl.lint",
@@ -1174,14 +2017,11 @@
           "timing.sta"
         ],
         "required" : [
-          "drc.export-repair-hints",
-          "electrical.signoff",
+          "electrical-signoff",
           "layout-command-replay",
           "logic.elaborate",
-          "logic.lower",
           "logic.simulate",
           "logic.synthesize",
-          "lvs.export-repair-hints",
           "pex.export-evidence-packet",
           "physical.eco",
           "rtl.lint",
@@ -1191,9 +2031,9 @@
       },
       "requiredTestEvidence" : {
         "missing" : [
-          "xci-candidate-plan-verification-contract",
+          "xci-design-change-verification-contract",
           "xci-logic-stage-evidence",
-          "xci-numeric-repair-loop-feedback",
+          "xci-parameter-sweep-outcomes",
           "xci-physical-stage-evidence",
           "xci-rtl-verification-stage-evidence",
           "xci-timing-stage-evidence"
@@ -1202,9 +2042,9 @@
 
         ],
         "required" : [
-          "xci-candidate-plan-verification-contract",
+          "xci-design-change-verification-contract",
           "xci-logic-stage-evidence",
-          "xci-numeric-repair-loop-feedback",
+          "xci-parameter-sweep-outcomes",
           "xci-physical-stage-evidence",
           "xci-rtl-verification-stage-evidence",
           "xci-timing-stage-evidence"
@@ -1218,7 +2058,6 @@
           "artifact-integrity",
           "execution-provenance",
           "logic.elaborate",
-          "logic.lower",
           "logic.simulate",
           "logic.synthesize",
           "native-drc",
@@ -1233,7 +2072,6 @@
           "artifact-integrity",
           "execution-provenance",
           "logic.elaborate",
-          "logic.lower",
           "logic.simulate",
           "logic.synthesize",
           "native-drc",
@@ -1246,7 +2084,7 @@
         ]
       },
       "status" : "failed",
-      "title" : "Agent-readable planning, command, evidence, and repair loop"
+      "title" : "Authored change, execution, evidence, and verification loop"
     },
     {
       "diagnostics" : [
@@ -1261,19 +2099,10 @@
         },
         {
           "code" : "test-evidence-execution-unverified",
-          "message" : "Test evidence execution is unverified: xci-candidate-plan-verification-contract.",
+          "message" : "Test evidence execution is unverified: xci-design-change-verification-contract.",
           "milestoneID" : "human-review-audit",
           "nextActions" : [
-            "run-test-evidence:xci-candidate-plan-verification-contract"
-          ],
-          "severity" : "warning"
-        },
-        {
-          "code" : "test-evidence-execution-unverified",
-          "message" : "Test evidence execution is unverified: xci-risk-approval-review-contract.",
-          "milestoneID" : "human-review-audit",
-          "nextActions" : [
-            "run-test-evidence:xci-risk-approval-review-contract"
+            "run-test-evidence:xci-design-change-verification-contract"
           ],
           "severity" : "warning"
         },
@@ -1289,11 +2118,11 @@
         },
         {
           "code" : "required-test-evidence-missing",
-          "message" : "Required test-evidence is missing: xci-candidate-plan-verification-contract.",
+          "message" : "Required test-evidence is missing: xci-design-change-verification-contract.",
           "milestoneID" : "human-review-audit",
           "nextActions" : [
-            "add-test-evidence:xci-candidate-plan-verification-contract",
-            "add-regression-test:xci-candidate-plan-verification-contract"
+            "add-test-evidence:xci-design-change-verification-contract",
+            "add-regression-test:xci-design-change-verification-contract"
           ],
           "severity" : "error"
         },
@@ -1308,35 +2137,125 @@
           "severity" : "error"
         },
         {
-          "code" : "required-test-evidence-missing",
-          "message" : "Required test-evidence is missing: xci-risk-approval-review-contract.",
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: drc.waiver-review.",
           "milestoneID" : "human-review-audit",
           "nextActions" : [
-            "add-test-evidence:xci-risk-approval-review-contract",
-            "add-regression-test:xci-risk-approval-review-contract"
+            "implement-operation:drc.waiver-review",
+            "add-regression-test:drc.waiver-review"
           ],
-          "severity" : "error"
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: layout-command-replay.",
+          "milestoneID" : "human-review-audit",
+          "nextActions" : [
+            "implement-operation:layout-command-replay",
+            "add-regression-test:layout-command-replay"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: lvs.waiver-review.",
+          "milestoneID" : "human-review-audit",
+          "nextActions" : [
+            "implement-operation:lvs.waiver-review",
+            "add-regression-test:lvs.waiver-review"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: pex.summarize-run.",
+          "milestoneID" : "human-review-audit",
+          "nextActions" : [
+            "implement-operation:pex.summarize-run",
+            "add-regression-test:pex.summarize-run"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: release.authorization.",
+          "milestoneID" : "human-review-audit",
+          "nextActions" : [
+            "implement-operation:release.authorization",
+            "add-regression-test:release.authorization"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: release.signoff.",
+          "milestoneID" : "human-review-audit",
+          "nextActions" : [
+            "implement-operation:release.signoff",
+            "add-regression-test:release.signoff"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: release.tapeout.",
+          "milestoneID" : "human-review-audit",
+          "nextActions" : [
+            "implement-operation:release.tapeout",
+            "add-regression-test:release.tapeout"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: simulation.summarize-run.",
+          "milestoneID" : "human-review-audit",
+          "nextActions" : [
+            "implement-operation:simulation.summarize-run",
+            "add-regression-test:simulation.summarize-run"
+          ],
+          "severity" : "warning"
         }
       ],
       "milestoneID" : "human-review-audit",
       "nextActions" : [
         "run-test-evidence:xci-release-stage-evidence",
-        "run-test-evidence:xci-candidate-plan-verification-contract",
-        "run-test-evidence:xci-risk-approval-review-contract",
+        "run-test-evidence:xci-design-change-verification-contract",
         "add-test-evidence:production-qualified-release-flow",
         "add-regression-test:production-qualified-release-flow",
-        "add-test-evidence:xci-candidate-plan-verification-contract",
-        "add-regression-test:xci-candidate-plan-verification-contract",
+        "add-test-evidence:xci-design-change-verification-contract",
+        "add-regression-test:xci-design-change-verification-contract",
         "add-test-evidence:xci-release-stage-evidence",
         "add-regression-test:xci-release-stage-evidence",
-        "add-test-evidence:xci-risk-approval-review-contract",
-        "add-regression-test:xci-risk-approval-review-contract"
+        "implement-operation:drc.waiver-review",
+        "add-regression-test:drc.waiver-review",
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay",
+        "implement-operation:lvs.waiver-review",
+        "add-regression-test:lvs.waiver-review",
+        "implement-operation:pex.summarize-run",
+        "add-regression-test:pex.summarize-run",
+        "implement-operation:release.authorization",
+        "add-regression-test:release.authorization",
+        "implement-operation:release.signoff",
+        "add-regression-test:release.signoff",
+        "implement-operation:release.tapeout",
+        "add-regression-test:release.tapeout",
+        "implement-operation:simulation.summarize-run",
+        "add-regression-test:simulation.summarize-run"
       ],
       "partialOperations" : [
 
       ],
       "plannedOperations" : [
-
+        "drc.waiver-review",
+        "layout-command-replay",
+        "lvs.waiver-review",
+        "pex.summarize-run",
+        "release.authorization",
+        "release.signoff",
+        "release.tapeout",
+        "simulation.summarize-run"
       ],
       "requiredArtifacts" : {
         "missing" : [
@@ -1412,18 +2331,16 @@
       "requiredTestEvidence" : {
         "missing" : [
           "production-qualified-release-flow",
-          "xci-candidate-plan-verification-contract",
-          "xci-release-stage-evidence",
-          "xci-risk-approval-review-contract"
+          "xci-design-change-verification-contract",
+          "xci-release-stage-evidence"
         ],
         "present" : [
 
         ],
         "required" : [
           "production-qualified-release-flow",
-          "xci-candidate-plan-verification-contract",
-          "xci-release-stage-evidence",
-          "xci-risk-approval-review-contract"
+          "xci-design-change-verification-contract",
+          "xci-release-stage-evidence"
         ]
       },
       "requiredVerificationGates" : {
@@ -1512,6 +2429,56 @@
             "add-regression-test:xci-timing-stage-evidence"
           ],
           "severity" : "error"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: drc.import-foundry-rule-seed.",
+          "milestoneID" : "standard-format-grounding",
+          "nextActions" : [
+            "implement-operation:drc.import-foundry-rule-seed",
+            "add-regression-test:drc.import-foundry-rule-seed"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: layout-command-replay.",
+          "milestoneID" : "standard-format-grounding",
+          "nextActions" : [
+            "implement-operation:layout-command-replay",
+            "add-regression-test:layout-command-replay"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: pex.parse-spef.",
+          "milestoneID" : "standard-format-grounding",
+          "nextActions" : [
+            "implement-operation:pex.parse-spef",
+            "add-regression-test:pex.parse-spef"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: simulation.import-spice.",
+          "milestoneID" : "standard-format-grounding",
+          "nextActions" : [
+            "implement-operation:simulation.import-spice",
+            "add-regression-test:simulation.import-spice"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: timing.sta.",
+          "milestoneID" : "standard-format-grounding",
+          "nextActions" : [
+            "implement-operation:timing.sta",
+            "add-regression-test:timing.sta"
+          ],
+          "severity" : "warning"
         }
       ],
       "milestoneID" : "standard-format-grounding",
@@ -1524,13 +2491,27 @@
         "add-test-evidence:xci-platform-readiness-contract",
         "add-regression-test:xci-platform-readiness-contract",
         "add-test-evidence:xci-timing-stage-evidence",
-        "add-regression-test:xci-timing-stage-evidence"
+        "add-regression-test:xci-timing-stage-evidence",
+        "implement-operation:drc.import-foundry-rule-seed",
+        "add-regression-test:drc.import-foundry-rule-seed",
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay",
+        "implement-operation:pex.parse-spef",
+        "add-regression-test:pex.parse-spef",
+        "implement-operation:simulation.import-spice",
+        "add-regression-test:simulation.import-spice",
+        "implement-operation:timing.sta",
+        "add-regression-test:timing.sta"
       ],
       "partialOperations" : [
 
       ],
       "plannedOperations" : [
-
+        "drc.import-foundry-rule-seed",
+        "layout-command-replay",
+        "pex.parse-spef",
+        "simulation.import-spice",
+        "timing.sta"
       ],
       "requiredArtifacts" : {
         "missing" : [
@@ -1666,10 +2647,10 @@
         },
         {
           "code" : "test-evidence-execution-unverified",
-          "message" : "Test evidence execution is unverified: xci-numeric-repair-loop-feedback.",
+          "message" : "Test evidence execution is unverified: xci-parameter-sweep-outcomes.",
           "milestoneID" : "post-layout-improvement-loop",
           "nextActions" : [
-            "run-test-evidence:xci-numeric-repair-loop-feedback"
+            "run-test-evidence:xci-parameter-sweep-outcomes"
           ],
           "severity" : "warning"
         },
@@ -1685,11 +2666,11 @@
         },
         {
           "code" : "required-test-evidence-missing",
-          "message" : "Required test-evidence is missing: xci-numeric-repair-loop-feedback.",
+          "message" : "Required test-evidence is missing: xci-parameter-sweep-outcomes.",
           "milestoneID" : "post-layout-improvement-loop",
           "nextActions" : [
-            "add-test-evidence:xci-numeric-repair-loop-feedback",
-            "add-regression-test:xci-numeric-repair-loop-feedback"
+            "add-test-evidence:xci-parameter-sweep-outcomes",
+            "add-regression-test:xci-parameter-sweep-outcomes"
           ],
           "severity" : "error"
         },
@@ -1722,6 +2703,66 @@
             "add-regression-test:xci-timing-stage-evidence"
           ],
           "severity" : "error"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: electrical-signoff.",
+          "milestoneID" : "post-layout-improvement-loop",
+          "nextActions" : [
+            "implement-operation:electrical-signoff",
+            "add-regression-test:electrical-signoff"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: layout-command-replay.",
+          "milestoneID" : "post-layout-improvement-loop",
+          "nextActions" : [
+            "implement-operation:layout-command-replay",
+            "add-regression-test:layout-command-replay"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: physical.eco.",
+          "milestoneID" : "post-layout-improvement-loop",
+          "nextActions" : [
+            "implement-operation:physical.eco",
+            "add-regression-test:physical.eco"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: simulation.compare-post-layout.",
+          "milestoneID" : "post-layout-improvement-loop",
+          "nextActions" : [
+            "implement-operation:simulation.compare-post-layout",
+            "add-regression-test:simulation.compare-post-layout"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: timing.signal-integrity.",
+          "milestoneID" : "post-layout-improvement-loop",
+          "nextActions" : [
+            "implement-operation:timing.signal-integrity",
+            "add-regression-test:timing.signal-integrity"
+          ],
+          "severity" : "warning"
+        },
+        {
+          "code" : "required-operation-planned",
+          "message" : "Required operation is declared but still planned: timing.sta.",
+          "milestoneID" : "post-layout-improvement-loop",
+          "nextActions" : [
+            "implement-operation:timing.sta",
+            "add-regression-test:timing.sta"
+          ],
+          "severity" : "warning"
         }
       ],
       "milestoneID" : "post-layout-improvement-loop",
@@ -1730,23 +2771,40 @@
         "run-test-evidence:xci-timing-stage-evidence",
         "run-test-evidence:xci-electrical-signoff-stage-evidence",
         "run-test-evidence:xci-post-layout-comparison-gate",
-        "run-test-evidence:xci-numeric-repair-loop-feedback",
+        "run-test-evidence:xci-parameter-sweep-outcomes",
         "add-test-evidence:xci-electrical-signoff-stage-evidence",
         "add-regression-test:xci-electrical-signoff-stage-evidence",
-        "add-test-evidence:xci-numeric-repair-loop-feedback",
-        "add-regression-test:xci-numeric-repair-loop-feedback",
+        "add-test-evidence:xci-parameter-sweep-outcomes",
+        "add-regression-test:xci-parameter-sweep-outcomes",
         "add-test-evidence:xci-physical-stage-evidence",
         "add-regression-test:xci-physical-stage-evidence",
         "add-test-evidence:xci-post-layout-comparison-gate",
         "add-regression-test:xci-post-layout-comparison-gate",
         "add-test-evidence:xci-timing-stage-evidence",
-        "add-regression-test:xci-timing-stage-evidence"
+        "add-regression-test:xci-timing-stage-evidence",
+        "implement-operation:electrical-signoff",
+        "add-regression-test:electrical-signoff",
+        "implement-operation:layout-command-replay",
+        "add-regression-test:layout-command-replay",
+        "implement-operation:physical.eco",
+        "add-regression-test:physical.eco",
+        "implement-operation:simulation.compare-post-layout",
+        "add-regression-test:simulation.compare-post-layout",
+        "implement-operation:timing.signal-integrity",
+        "add-regression-test:timing.signal-integrity",
+        "implement-operation:timing.sta",
+        "add-regression-test:timing.sta"
       ],
       "partialOperations" : [
 
       ],
       "plannedOperations" : [
-
+        "electrical-signoff",
+        "layout-command-replay",
+        "physical.eco",
+        "simulation.compare-post-layout",
+        "timing.signal-integrity",
+        "timing.sta"
       ],
       "requiredArtifacts" : {
         "missing" : [
@@ -1757,7 +2815,6 @@
           "layout-command-result",
           "parasitic-ir",
           "physical-design-diff",
-          "planning-problem",
           "post-layout-comparison",
           "timing-signal-integrity-result",
           "timing-sta-result"
@@ -1767,7 +2824,6 @@
           "layout-command-result",
           "parasitic-ir",
           "physical-design-diff",
-          "planning-problem",
           "post-layout-comparison",
           "timing-signal-integrity-result",
           "timing-sta-result"
@@ -1799,18 +2855,16 @@
 
         ],
         "present" : [
-          "electrical.signoff",
+          "electrical-signoff",
           "layout-command-replay",
-          "pex.metric-recovery-objective",
           "physical.eco",
           "simulation.compare-post-layout",
           "timing.signal-integrity",
           "timing.sta"
         ],
         "required" : [
-          "electrical.signoff",
+          "electrical-signoff",
           "layout-command-replay",
-          "pex.metric-recovery-objective",
           "physical.eco",
           "simulation.compare-post-layout",
           "timing.signal-integrity",
@@ -1820,7 +2874,7 @@
       "requiredTestEvidence" : {
         "missing" : [
           "xci-electrical-signoff-stage-evidence",
-          "xci-numeric-repair-loop-feedback",
+          "xci-parameter-sweep-outcomes",
           "xci-physical-stage-evidence",
           "xci-post-layout-comparison-gate",
           "xci-timing-stage-evidence"
@@ -1830,7 +2884,7 @@
         ],
         "required" : [
           "xci-electrical-signoff-stage-evidence",
-          "xci-numeric-repair-loop-feedback",
+          "xci-parameter-sweep-outcomes",
           "xci-physical-stage-evidence",
           "xci-post-layout-comparison-gate",
           "xci-timing-stage-evidence"
@@ -1858,7 +2912,7 @@
         ]
       },
       "status" : "failed",
-      "title" : "Post-layout degradation analysis and improvement planning"
+      "title" : "Post-layout degradation measurement and reverification"
     }
   ],
   "nextActions" : [
@@ -1891,49 +2945,107 @@
     "add-regression-test:xci-signoff-stage-artifact-gates",
     "add-test-evidence:xci-timing-stage-evidence",
     "add-regression-test:xci-timing-stage-evidence",
-    "run-test-evidence:xci-candidate-plan-verification-contract",
-    "run-test-evidence:xci-numeric-repair-loop-feedback",
-    "add-test-evidence:xci-candidate-plan-verification-contract",
-    "add-regression-test:xci-candidate-plan-verification-contract",
-    "add-test-evidence:xci-numeric-repair-loop-feedback",
-    "add-regression-test:xci-numeric-repair-loop-feedback",
-    "run-test-evidence:xci-risk-approval-review-contract",
-    "add-test-evidence:xci-risk-approval-review-contract",
-    "add-regression-test:xci-risk-approval-review-contract",
+    "implement-operation:dft.scan",
+    "add-regression-test:dft.scan",
+    "implement-operation:drc.run-native",
+    "add-regression-test:drc.run-native",
+    "implement-operation:electrical-signoff",
+    "add-regression-test:electrical-signoff",
+    "implement-operation:layout-command-replay",
+    "add-regression-test:layout-command-replay",
+    "implement-operation:logic.elaborate",
+    "add-regression-test:logic.elaborate",
+    "implement-operation:logic.simulate",
+    "add-regression-test:logic.simulate",
+    "implement-operation:logic.synthesize",
+    "add-regression-test:logic.synthesize",
+    "implement-operation:lvs.run-native",
+    "add-regression-test:lvs.run-native",
+    "implement-operation:pex.extract",
+    "add-regression-test:pex.extract",
+    "implement-operation:physical.detailed-route",
+    "add-regression-test:physical.detailed-route",
+    "implement-operation:physical.floorplan",
+    "add-regression-test:physical.floorplan",
+    "implement-operation:physical.place",
+    "add-regression-test:physical.place",
+    "implement-operation:release.authorization",
+    "add-regression-test:release.authorization",
+    "implement-operation:release.signoff",
+    "add-regression-test:release.signoff",
+    "implement-operation:release.tapeout",
+    "add-regression-test:release.tapeout",
+    "implement-operation:rtl.lint",
+    "add-regression-test:rtl.lint",
+    "implement-operation:simulation.run-analysis",
+    "add-regression-test:simulation.run-analysis",
+    "implement-operation:timing.signal-integrity",
+    "add-regression-test:timing.signal-integrity",
+    "implement-operation:timing.sta",
+    "add-regression-test:timing.sta",
+    "run-test-evidence:xci-design-change-verification-contract",
+    "run-test-evidence:xci-parameter-sweep-outcomes",
+    "audit-agent-loop-lineage",
+    "add-test-evidence:xci-design-change-verification-contract",
+    "add-regression-test:xci-design-change-verification-contract",
+    "add-test-evidence:xci-parameter-sweep-outcomes",
+    "add-regression-test:xci-parameter-sweep-outcomes",
+    "implement-operation:pex.export-evidence-packet",
+    "add-regression-test:pex.export-evidence-packet",
+    "implement-operation:physical.eco",
+    "add-regression-test:physical.eco",
+    "implement-operation:simulation.export-metric-report",
+    "add-regression-test:simulation.export-metric-report",
+    "implement-operation:drc.waiver-review",
+    "add-regression-test:drc.waiver-review",
+    "implement-operation:lvs.waiver-review",
+    "add-regression-test:lvs.waiver-review",
+    "implement-operation:pex.summarize-run",
+    "add-regression-test:pex.summarize-run",
+    "implement-operation:simulation.summarize-run",
+    "add-regression-test:simulation.summarize-run",
     "run-test-evidence:drc-foundry-rule-import-agent-envelope",
     "run-test-evidence:xci-platform-readiness-contract",
     "add-test-evidence:drc-foundry-rule-import-agent-envelope",
     "add-regression-test:drc-foundry-rule-import-agent-envelope",
     "add-test-evidence:xci-platform-readiness-contract",
     "add-regression-test:xci-platform-readiness-contract",
+    "implement-operation:drc.import-foundry-rule-seed",
+    "add-regression-test:drc.import-foundry-rule-seed",
+    "implement-operation:pex.parse-spef",
+    "add-regression-test:pex.parse-spef",
+    "implement-operation:simulation.import-spice",
+    "add-regression-test:simulation.import-spice",
     "run-test-evidence:xci-post-layout-comparison-gate",
     "add-test-evidence:xci-post-layout-comparison-gate",
-    "add-regression-test:xci-post-layout-comparison-gate"
+    "add-regression-test:xci-post-layout-comparison-gate",
+    "implement-operation:simulation.compare-post-layout",
+    "add-regression-test:simulation.compare-post-layout"
   ],
   "reportID" : "xcircuite-platform-capability-readiness",
-  "schemaVersion" : 3,
+  "schemaVersion" : 5,
   "status" : "failed",
   "summary" : {
-    "domainCount" : 13,
+    "domainCount" : 15,
     "failedCount" : 5,
     "failedTestEvidenceCount" : 0,
-    "implementedOperationCount" : 102,
-    "invalidTestEvidenceCount" : 15,
+    "implementedOperationCount" : 0,
+    "invalidTestEvidenceCount" : 14,
     "milestoneCount" : 5,
-    "operationCount" : 102,
+    "operationCount" : 114,
     "partialCount" : 0,
     "passedCount" : 0,
     "passedTestEvidenceCount" : 0,
-    "testEvidenceCount" : 15,
-    "testEvidenceDiagnosticCount" : 26,
-    "unverifiedTestEvidenceCount" : 15,
-    "validTestEvidenceCount" : 0
+    "testEvidenceCount" : 14,
+    "testEvidenceDiagnosticCount" : 25,
+    "unverifiedTestEvidenceCount" : 14,
+    "validTestEvidenceCount" : 0,
+    "verifiedAgentLoopLineageCount" : 0
   },
   "testEvidence" : [
     {
       "coveredArtifactKinds" : [
-        "logic-execution-design",
-        "logic-simulation-report",
+        "logic-simulation-result",
         "mapped-design",
         "logic-equivalence-evidence"
       ],
@@ -2198,7 +3310,7 @@
     },
     {
       "coveredArtifactKinds" : [
-        "planning\/plan-verification\/<sha256>.json",
+        "design-change",
         "actions.jsonl"
       ],
       "coveredMilestoneIDs" : [
@@ -2211,10 +3323,10 @@
         "verification-gate",
         "human-review"
       ],
-      "evidenceID" : "xci-candidate-plan-verification-contract",
+      "evidenceID" : "xci-design-change-verification-contract",
       "invocation" : {
         "destination" : "platform=macOS",
-        "onlyTesting" : "XcircuiteTests\/XcircuiteCandidatePlanVerifierTests\/verifyCandidatePlanCLIWritesPlanVerificationAndActionRecord()",
+        "onlyTesting" : "XcircuiteTests\/XcircuiteDesignChangeCLITests",
         "scheme" : "Xcircuite-Package",
         "timeoutSeconds" : 120,
         "xcodebuildPath" : "\/usr\/bin\/xcodebuild"
@@ -2223,33 +3335,7 @@
       "retainedArtifacts" : [
 
       ],
-      "testFilter" : "XcircuiteCandidatePlanVerifierTests\/verifyCandidatePlanCLIWritesPlanVerificationAndActionRecord()"
-    },
-    {
-      "coveredArtifactKinds" : [
-        "approval-record",
-        "planning\/plan-verification\/<sha256>.json"
-      ],
-      "coveredMilestoneIDs" : [
-        "human-review-audit"
-      ],
-      "coveredRequirementKinds" : [
-        "approval-gate",
-        "human-review"
-      ],
-      "evidenceID" : "xci-risk-approval-review-contract",
-      "invocation" : {
-        "destination" : "platform=macOS",
-        "onlyTesting" : "XcircuiteTests\/XcircuiteCandidatePlanVerifierTests\/recordedRiskApprovalPassesSyntheticApprovalGate()",
-        "scheme" : "Xcircuite-Package",
-        "timeoutSeconds" : 120,
-        "xcodebuildPath" : "\/usr\/bin\/xcodebuild"
-      },
-      "packagePath" : "Xcircuite",
-      "retainedArtifacts" : [
-
-      ],
-      "testFilter" : "XcircuiteCandidatePlanVerifierTests\/recordedRiskApprovalPassesSyntheticApprovalGate()"
+      "testFilter" : "XcircuiteDesignChangeCLITests"
     },
     {
       "coveredArtifactKinds" : [
@@ -2332,22 +3418,21 @@
     },
     {
       "coveredArtifactKinds" : [
-        "planning\/numeric-repair-loop.json",
-        "planning\/rejected-plans.jsonl"
+        "parameter-sweep-record"
       ],
       "coveredMilestoneIDs" : [
         "agent-operable-design-loop",
         "post-layout-improvement-loop"
       ],
       "coveredRequirementKinds" : [
-        "repair-loop",
+        "parameter-sweep",
         "feedback",
         "simulation-metric-gate"
       ],
-      "evidenceID" : "xci-numeric-repair-loop-feedback",
+      "evidenceID" : "xci-parameter-sweep-outcomes",
       "invocation" : {
         "destination" : "platform=macOS",
-        "onlyTesting" : "XcircuiteTests\/XcircuiteNumericRepairLoopRunnerTests\/numericRepairLoopCLIExecutesRejectedFeedbackLoopUntilSimulationMetricPasses()",
+        "onlyTesting" : "XcircuiteTests\/XcircuiteParameterSweepRunnerTests",
         "scheme" : "Xcircuite-Package",
         "timeoutSeconds" : 120,
         "xcodebuildPath" : "\/usr\/bin\/xcodebuild"
@@ -2356,7 +3441,7 @@
       "retainedArtifacts" : [
 
       ],
-      "testFilter" : "XcircuiteNumericRepairLoopRunnerTests\/numericRepairLoopCLIExecutesRejectedFeedbackLoopUntilSimulationMetricPasses()"
+      "testFilter" : "XcircuiteParameterSweepRunnerTests"
     }
   ]
 }

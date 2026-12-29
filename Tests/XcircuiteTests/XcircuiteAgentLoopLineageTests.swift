@@ -27,7 +27,7 @@ struct XcircuiteAgentLoopLineageTests {
         #expect(verification.verifiedArtifactIdentities == expectedIdentities)
         #expect(verification.qualificationState == .behaviorallyVerified)
 
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder(
             operationRegistry: fixture.operationRegistry
         ).snapshot(
             runID: "lineage-readiness",
@@ -61,7 +61,7 @@ struct XcircuiteAgentLoopLineageTests {
         let verification = try await fixture.auditor.audit(
             lineageArtifact: fixture.lineageArtifact
         )
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder(
             operationRegistry: fixture.operationRegistry
         ).snapshot(
             runID: "incomplete-corpus-readiness",
@@ -141,7 +141,7 @@ struct XcircuiteAgentLoopLineageTests {
             productionQualifications: [],
             blockers: []
         )
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder(
             operationRegistry: readinessRegistry
         ).snapshot(
             runID: "complete-corpus-readiness",
@@ -449,7 +449,7 @@ struct XcircuiteAgentLoopLineageTests {
         let verification = try await fixture.auditor.audit(
             lineageArtifact: fixture.lineageArtifact
         )
-        let unrelatedSnapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let unrelatedSnapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "lineage-registry-mismatch",
             generatedAt: "2026-08-09T00:00:00Z"
         )
@@ -587,7 +587,7 @@ struct XcircuiteAgentLoopLineageTests {
             resolvedEditContext: try XcircuiteResolvedDesignEditContext(
                 dependencyGraph: expected.dependencyGraph,
                 resolutionEvidence: expected.dependencyResolutionEvidence,
-                editScope: expected.candidatePlan.editScope
+                editScope: expected.designChange.editScope
             ),
             dependencyArtifacts: XcircuiteWorkspaceDependencyArtifacts(
                 graph: expected.artifacts.dependencyGraph,
@@ -597,10 +597,8 @@ struct XcircuiteAgentLoopLineageTests {
                 .dependencyContentArtifacts,
             dependencyVerificationArtifacts: expected.artifacts
                 .dependencyVerificationArtifacts,
-            planningProblem: expected.planningProblem,
-            planningProblemArtifact: expected.artifacts.planningProblem,
-            candidatePlan: expected.candidatePlan,
-            candidatePlanArtifact: expected.artifacts.candidatePlan,
+            designChange: expected.designChange,
+            designChangeArtifact: expected.artifacts.designChange,
             candidateMutation: XcircuiteCandidateMutationExecution(
                 mutationPlan: expected.mutationPlan,
                 commitExecution: expected.commitExecution,
@@ -683,7 +681,7 @@ struct XcircuiteAgentLoopLineageTests {
             resolvedEditContext: try XcircuiteResolvedDesignEditContext(
                 dependencyGraph: expected.dependencyGraph,
                 resolutionEvidence: expected.dependencyResolutionEvidence,
-                editScope: expected.candidatePlan.editScope
+                editScope: expected.designChange.editScope
             ),
             dependencyArtifacts: XcircuiteWorkspaceDependencyArtifacts(
                 graph: expected.artifacts.dependencyGraph,
@@ -693,10 +691,8 @@ struct XcircuiteAgentLoopLineageTests {
                 .dependencyContentArtifacts,
             dependencyVerificationArtifacts: expected.artifacts
                 .dependencyVerificationArtifacts,
-            planningProblem: expected.planningProblem,
-            planningProblemArtifact: expected.artifacts.planningProblem,
-            candidatePlan: expected.candidatePlan,
-            candidatePlanArtifact: expected.artifacts.candidatePlan,
+            designChange: expected.designChange,
+            designChangeArtifact: expected.artifacts.designChange,
             candidateMutation: XcircuiteCandidateMutationExecution(
                 mutationPlan: expected.mutationPlan,
                 commitExecution: expected.commitExecution,
@@ -730,7 +726,7 @@ struct XcircuiteAgentLoopLineageTests {
 
         await #expect(
             throws: XcircuiteAgentLoopLineageAssemblyError.operationNotRegistered(
-                expected.candidatePlan.operationKey
+                expected.designChange.operationKey
             )
         ) {
             _ = try await DefaultXcircuiteAgentLoopLineageAssembler(
@@ -848,8 +844,7 @@ private struct AgentLoopLineageFixture {
                 inputSchemaID: "stage-import.test.v1",
                 targetFacetIDs: [try DesignFacetID(rawValue: "layout")],
                 requiredVerification: verificationRequirements,
-                importPlanner: LineageImportPlanner(),
-                proposer: LineageActionProposer()
+                importPlanner: LineageImportPlanner()
             )
             mutationRegistration = nil
             stageImportRegistration = registration
@@ -864,8 +859,7 @@ private struct AgentLoopLineageFixture {
                 inputSchemaID: "layout.add-rect.v1",
                 targetFacetIDs: [try DesignFacetID(rawValue: "layout")],
                 requiredVerification: verificationRequirements,
-                compiler: LineageMutationCompiler(),
-                proposer: LineageActionProposer()
+                compiler: LineageMutationCompiler()
             )
             mutationRegistration = registration
             stageImportRegistration = nil
@@ -1176,78 +1170,20 @@ private struct AgentLoopLineageFixture {
             data: sourceData,
             role: sourceArtifactRole
         )
-        let sourceReference = XcircuitePlanningReference(
-            refID: "source-diagnostic",
-            kind: inputSchemaID,
-            artifactID: sourceArtifact.reference.id.description
-        )
-        let planningProblem = XcircuiteCircuitPlanningProblem(
-            problemID: "lineage-problem",
+        let designChange = XcircuiteDesignChange(
+            changeID: "lineage-design-change",
             runID: runID,
-            sourceRefs: [sourceReference],
-            initialStateRefs: [sourceReference],
-            objectives: [],
-            constraints: [],
-            actionDomainRefs: [operationKey.domainID],
-            candidateActions: [
-                XcircuitePlanningCandidateAction(
-                    actionID: "layout-add-rect",
-                    domainID: operationKey.domainID,
-                    operationID: operationKey.operationID,
-                    maturity: .implemented,
-                    reason: "Resolve the retained diagnostic.",
-                    sourceObjectiveIDs: [],
-                    requiredInputRefs: [sourceReference.refID],
-                    verificationGates: verificationRequirements.map(
-                        \.requirementID
-                    )
-                ),
-            ],
-            costModel: XcircuitePlanningCostModel(
-                strategy: "deterministic",
-                terms: []
-            ),
-            verificationGates: verificationRequirements.map { requirement in
-                XcircuitePlanningVerificationGate(
-                    gateID: requirement.requirementID,
-                    required: true,
-                    description: "Run exact-revision \(requirement.stageID ?? "") verification."
-                )
-            },
-            resumeContract: XcircuitePlanningResumeContract(
-                mode: "exact-stage-result",
-                requiredArtifacts: verificationRequirements.map(
-                    \.requiredEvidenceType
-                ),
-                blockedStates: ["missing-evidence"]
-            )
-        )
-        let planningProblemArtifact = try artifacts.store(
-            logicalID: "planning-problem",
-            value: planningProblem
-        )
-        let planningProblemReference = XcircuitePlanningReference(
-            refID: "planning-problem",
-            kind: "planning-problem",
-            artifactID: planningProblemArtifact.reference.id.description
-        )
-        let candidatePlan = XcircuiteCandidatePlan(
-            planID: "lineage-candidate-plan",
-            problemID: planningProblem.problemID,
-            runID: runID,
-            sourceProblemRef: planningProblemReference,
-            sourceReferences: [planningProblemReference, sourceReference],
+            author: FlowRunActor(kind: .agent, identifier: "lineage-agent"),
             mutationInputArtifact: sourceArtifact,
             editScope: scope,
             operationKey: operationKey,
             handlerVersion: operationRegistration.handlerVersion,
             inputSchemaID: inputSchemaID,
-            parameterHints: [:],
             verificationRequirements: verificationRequirements
         )
-        let candidatePlanArtifact = try artifacts.store(
-            logicalID: "candidate-plan",
-            value: candidatePlan
+        let designChangeArtifact = try artifacts.store(
+            logicalID: "design-change",
+            value: designChange
         )
         let shouldCreateImportStageResult = stageThenImportStageID != nil
             || attachUnexpectedImportStageResult
@@ -1342,9 +1278,9 @@ private struct AgentLoopLineageFixture {
         )
         let commitExecution = XcircuiteCandidateCommitExecution(
             runID: runID,
-            candidatePlanID: candidatePlan.planID,
+            designChangeID: designChange.changeID,
             operationKey: operationKey,
-            handlerVersion: candidatePlan.handlerVersion,
+            handlerVersion: designChange.handlerVersion,
             editScope: scope,
             mutationPlanDigest: mutationPlanDigest,
             requestDigest: requestDigest,
@@ -1647,8 +1583,7 @@ private struct AgentLoopLineageFixture {
             dependencyVerificationArtifacts: omitDependencyVerificationArtifact
                 ? []
                 : allDependencyVerificationArtifacts,
-            planningProblem: planningProblemArtifact,
-            candidatePlan: candidatePlanArtifact,
+            designChange: designChangeArtifact,
             mutationPlan: mutationPlanArtifact,
             commitExecution: commitExecutionArtifact,
             revisionDiff: revisionDiffArtifact,
@@ -1681,8 +1616,7 @@ private struct AgentLoopLineageFixture {
             runID: runID,
             dependencyGraph: dependencyGraph,
             dependencyResolutionEvidence: dependencyResolutionEvidence,
-            planningProblem: planningProblem,
-            candidatePlan: candidatePlan,
+            designChange: designChange,
             operationRegistration: operationRegistration,
             mutationPlan: mutationPlan,
             commitExecution: commitExecution,
@@ -2000,23 +1934,11 @@ private struct LineageImportPlanner: XcircuiteDesignImportPlanning {
     }
 }
 
-private struct LineageActionProposer: XcircuiteCandidateActionProposalMaking {
-    func proposeCandidateActions(
-        for draft: XcircuitePlanningProblemDraft,
-        operation: XcircuiteOperationRegistration
-    ) async throws -> [XcircuitePlanningCandidateAction] {
-        _ = draft
-        _ = operation
-        throw LineageFixtureError.unexpectedProposerInvocation
-    }
-}
-
 private enum LineageFixtureError: Error, Sendable {
     case artifactRootMismatch(String)
     case verificationStageMissing
     case duplicateVerificationStage
     case unexpectedCompilerInvocation
-    case unexpectedProposerInvocation
     case qualificationRecordMissing
     case qualificationRecordMismatch
     case importedArtifactIdentityMismatch(String)

@@ -12,7 +12,6 @@ public struct XcircuiteFlowRuntime: Sendable {
     private let toolchainProfile: XcircuiteFlowToolchainProfile?
     private let orchestrator: DefaultFlowOrchestrator
     private let resumer: DefaultFlowRunResumer
-    private let planningArtifactStore: XcircuitePlanningArtifactStore
     private let toolchainProfileArtifactStore: XcircuiteFlowToolchainProfileArtifactStore
     private let workspaceStore: XcircuiteWorkspaceStore
 
@@ -25,7 +24,6 @@ public struct XcircuiteFlowRuntime: Sendable {
         toolchainProfile: XcircuiteFlowToolchainProfile? = nil,
         orchestrator: DefaultFlowOrchestrator? = nil,
         resumer: DefaultFlowRunResumer? = nil,
-        planningArtifactStore: XcircuitePlanningArtifactStore? = nil,
         toolchainProfileArtifactStore: XcircuiteFlowToolchainProfileArtifactStore? = nil
     ) throws {
         let progressStore = FlowRunProgressStore(persistence: workspaceStore)
@@ -70,13 +68,6 @@ public struct XcircuiteFlowRuntime: Sendable {
                 storagePrefix: ".xcircuite"
             )
         )
-        self.planningArtifactStore = planningArtifactStore
-            ?? XcircuitePlanningArtifactStore(
-                workspaceStore: workspaceStore,
-                snapshotBuilder: XcircuiteActionDomainSnapshotBuilder(
-                    operationRegistry: operationRegistry
-                )
-            )
         self.toolchainProfileArtifactStore = toolchainProfileArtifactStore
             ?? XcircuiteFlowToolchainProfileArtifactStore(workspaceStore: workspaceStore)
         self.workspaceStore = workspaceStore
@@ -91,7 +82,6 @@ public struct XcircuiteFlowRuntime: Sendable {
         toolchainProfile: XcircuiteFlowToolchainProfile? = nil,
         orchestrator: DefaultFlowOrchestrator? = nil,
         resumer: DefaultFlowRunResumer? = nil,
-        planningArtifactStore: XcircuitePlanningArtifactStore? = nil,
         toolchainProfileArtifactStore: XcircuiteFlowToolchainProfileArtifactStore? = nil
     ) throws {
         try self.init(
@@ -103,7 +93,6 @@ public struct XcircuiteFlowRuntime: Sendable {
             toolchainProfile: toolchainProfile,
             orchestrator: orchestrator,
             resumer: resumer,
-            planningArtifactStore: planningArtifactStore,
             toolchainProfileArtifactStore: toolchainProfileArtifactStore
         )
     }
@@ -188,7 +177,10 @@ public struct XcircuiteFlowRuntime: Sendable {
         XcircuiteFlowRunArtifactPreparer(
             projectRoot: workspaceStore.projectRoot,
             toolchainProfile: toolchainProfile,
-            planningArtifactStore: planningArtifactStore,
+            operationCatalog: XcircuiteOperationCatalog(registry: operationRegistry),
+            operationCatalogStore: XcircuiteOperationCatalogStore(
+                workspaceStore: workspaceStore
+            ),
             toolchainProfileArtifactStore: toolchainProfileArtifactStore
         )
     }

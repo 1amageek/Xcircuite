@@ -1,4 +1,4 @@
-public struct XcircuitePlanningActionDomainSnapshot: Codable, Sendable, Hashable {
+public struct XcircuiteToolCapabilityDeclarations: Codable, Sendable, Hashable {
     public var schemaVersion: Int
     public var runID: String
     public var generatedAt: String

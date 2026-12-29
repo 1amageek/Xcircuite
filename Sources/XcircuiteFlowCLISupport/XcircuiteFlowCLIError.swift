@@ -7,7 +7,7 @@ public enum XcircuiteFlowCLIError: Error {
     case missingOption(String)
     case missingValue(String)
     case invalidValue(option: String, value: String)
-    case selectedSuggestedActionNotRunnable(String)
+    case designChangeRejected(String)
     case workspaceInitializationFailed(String)
     case databaseHostConfigurationFailed(String)
     case databaseHostConfigurationAndCleanupFailed(
@@ -99,7 +99,7 @@ public enum XcircuiteFlowCLIError: Error {
     public var exitCode: Int {
         switch self {
         case .usage, .unknownCommand, .unknownOption, .missingOption, .missingValue, .invalidValue,
-             .selectedSuggestedActionNotRunnable:
+             .designChangeRejected:
             64
         case .databaseHostConfigurationFailed,
              .databaseHostConfigurationAndCleanupFailed:
@@ -167,8 +167,8 @@ public enum XcircuiteFlowCLIError: Error {
             "Missing value after option: \(option)"
         case .invalidValue(let option, let value):
             "Invalid value after option \(option): \(value)"
-        case .selectedSuggestedActionNotRunnable(let reason):
-            "Selected suggested action is not runnable: \(reason)"
+        case .designChangeRejected(let reason):
+            "Design change rejected: \(reason)"
         case .workspaceInitializationFailed(let reason):
             "Workspace initialization failed: \(reason)"
         case .databaseHostConfigurationFailed(let reason):

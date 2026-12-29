@@ -340,7 +340,7 @@ struct SimulationGoldenCorpusTests {
     }
 
     @Test func actionDomainSnapshotIncludesGoldenCorpusAssessmentOperation() async throws {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "simulation-golden-corpus-action-domain",
             generatedAt: "2026-06-29T00:00:00Z"
         )

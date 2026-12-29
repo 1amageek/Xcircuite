@@ -376,7 +376,7 @@ private struct VerificationDispatcherFixture {
         )
         let commitExecution = XcircuiteCandidateCommitExecution(
             runID: runID,
-            candidatePlanID: "candidate-plan",
+            designChangeID: "design-change",
             operationKey: XcircuiteOperationKey(
                 domainID: "logic-design",
                 operationID: "logic.import-rtl"

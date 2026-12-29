@@ -5,18 +5,21 @@ import Foundation
 public struct XcircuiteFlowRunArtifactPreparer: FlowRunArtifactPreparing, Sendable {
     private let projectRoot: URL
     private let toolchainProfile: XcircuiteFlowToolchainProfile?
-    private let planningArtifactStore: XcircuitePlanningArtifactStore
+    private let operationCatalog: XcircuiteOperationCatalog
+    private let operationCatalogStore: XcircuiteOperationCatalogStore
     private let toolchainProfileArtifactStore: XcircuiteFlowToolchainProfileArtifactStore
 
     public init(
         projectRoot: URL,
         toolchainProfile: XcircuiteFlowToolchainProfile?,
-        planningArtifactStore: XcircuitePlanningArtifactStore,
+        operationCatalog: XcircuiteOperationCatalog,
+        operationCatalogStore: XcircuiteOperationCatalogStore,
         toolchainProfileArtifactStore: XcircuiteFlowToolchainProfileArtifactStore
     ) {
         self.projectRoot = projectRoot
         self.toolchainProfile = toolchainProfile
-        self.planningArtifactStore = planningArtifactStore
+        self.operationCatalog = operationCatalog
+        self.operationCatalogStore = operationCatalogStore
         self.toolchainProfileArtifactStore = toolchainProfileArtifactStore
     }
 
@@ -33,9 +36,9 @@ public struct XcircuiteFlowRunArtifactPreparer: FlowRunArtifactPreparing, Sendab
                 projectRoot: projectRoot
             ))
         }
-        references.append(try await planningArtifactStore.persistActionDomainSnapshot(
-            runID: runID,
-            projectRoot: projectRoot
+        references.append(try await operationCatalogStore.persist(
+            operationCatalog,
+            runID: runID
         ))
         return references
     }

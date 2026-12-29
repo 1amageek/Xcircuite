@@ -13,8 +13,7 @@ Current schema versions: `XcircuiteFlowRunSpec` is `1` and
 flowchart LR
   RunSpec["XcircuiteFlowRunSpec\nwhat to run"] --> CLI["xcircuite-flow"]
   RuntimeSpec["XcircuiteFlowRuntimeSpec\nwhat tools may run"] --> CLI
-  KernelAction["FlowRunSuggestedAction\nsemantic operation"] --> ActionResolver["Xcircuite action resolver\nproject root projection"]
-  ActionResolver --> CLI
+  Change["XcircuiteDesignChange\nauthored by an agent or a person"] --> CLI
   CLI --> Runtime["XcircuiteFlowRuntime"]
   Runtime --> Kernel["DesignFlowKernel"]
   Kernel --> Artifacts[".xcircuite/runs/<run-id>/"]
@@ -25,8 +24,8 @@ flowchart LR
 | `XcircuiteFlowRunSpec` | Run identity, design intent, stage order, stage tool requirements |
 | `XcircuiteFlowRuntimeSpec` | Stage executors, optional qualification record references, and toolchain profile |
 | `XcircuiteFlowToolSpec` | Optional digest-bound `ArtifactReference` to a ToolQualification-issued record |
-| `FlowRunSuggestedAction` | Project-independent semantic operation selected through the shared run ledger; it contains no executable, raw arguments, or workspace path |
-| `XcircuiteResolvedSuggestedAction` | Project-bound `xcircuite-flow` command and arguments projected from the semantic operation by Xcircuite |
+| `XcircuiteDesignChange` | One authored operation, exact edit scope, retained input, author and verification requirements |
+| `XcircuiteOperationCatalog` | Registered operations and their input contract, retained as `operation-catalog.json` |
 | `toolchain.json` | Persisted selected/rejected tool decisions for review and replay |
 
 Run ledger reads have two explicit trust boundaries. Human review uses
@@ -90,7 +89,7 @@ measurement value, residual, within-tolerance, missing-measurement, and waveform
 variable channels so metric failures can be inspected without reparsing CSV or
 free-form diagnostics. PEX envelopes add artifact completeness, failed corner,
 aggregate capacitance/resistance, ParasiticIR/SPEF presence, and per-corner
-top-net parasitic channels so post-layout planning can inspect extraction
+top-net parasitic channels so a reviewer can inspect extraction
 quality and dominant nets without reparsing SPEF or logs. If the domain tool passes but
 an artifact path escapes the project, its digest / byte count does not match the
 recorded reference, or a DRC/LVS/PEX manifest output is not indexed by the flow
@@ -688,14 +687,12 @@ violation bucket through per-rule channels:
 | `drc-waived-violation-count` | Waived DRC error count retained for Human review |
 | `drc-violation-bucket-count` | Number of grouped rule/kind/layer buckets |
 | `drc-rule-<index>-<rule>-active-count` | Active count for one grouped DRC bucket |
-| `drc-rule-<index>-<rule>-suggested-fixes` | Engine-owned repair hints for the bucket when available |
 | `drc-tool-evidence-count` / `drc-qualified-calibration` | Explicit missing / uncalibrated tool-evidence channels |
 
 Failed active buckets emit `FlowFeedbackSignal` records routed to
-`localSurface` with `inspect-drc-violation`, `generate-planning-problem`, and
-`apply-drc-repair-hint` suggested actions. If a DRC run fails without active
-violation buckets, feedback is routed to `structureMapping` so Agent review can
-inspect the run summary and log before planning edits.
+`localSurface` with the measured count and affected artifacts. If a DRC run fails
+without active violation buckets, feedback is routed to `structureMapping`. The
+signals carry no edit proposal.
 
 `XcircuiteFlowInputReference` uses tagged encoding:
 
@@ -768,14 +765,13 @@ bucket through per-bucket channels:
 | `lvs-mismatch-bucket-count` | Number of grouped rule/category/component buckets |
 | `lvs-mismatch-<index>-<rule>-active-count` | Active count for one grouped LVS mismatch bucket |
 | `lvs-mismatch-<index>-<rule>-layout-count` / `schematic-count` | Layout-vs-schematic cardinality evidence when available |
-| `lvs-mismatch-<index>-<rule>-suggested-fixes` | Engine-owned repair hints for the bucket when available |
 | `lvs-device-policy-*` | Device-policy application status and applied / ignored / unobserved rule counts when policy evidence exists |
 | `lvs-tool-evidence-count` / `lvs-qualified-calibration` | Explicit missing / uncalibrated tool-evidence channels |
 
 Failed active buckets emit `FlowFeedbackSignal` records. Local model,
 parameter, port, and count mismatches route to `localSurface`; policy,
-equivalence, or blackbox-related mismatches route to `structureMapping` so Agent
-planning can choose between netlist/layout edits and policy repair.
+equivalence, or blackbox-related mismatches route to `structureMapping`. The
+author of the next change decides what to edit.
 
 PEX-specific fields:
 
@@ -950,9 +946,9 @@ Physical candidates require `physical.review`, `pex.extract`, `timing.sta`,
 inputs and exact candidate/graph/commit receipt must bind each stage attestation.
 Caller tool trust policy and validated qualification records remain separate.
 
-`execute-candidate-plan --physical-retention-intent <path>` accepts bounded schema-v1
+`execute-design-change --physical-retention-intent <path>` accepts bounded schema-v1
 caller JSON containing targetMountID, operationID, claimID, reason and evidenceDigest.
-The digest must name the retained candidate plan. The host assembles the public
+The digest must name the retained design change. The host assembles the public
 retaining request using the committed receipt revision, persists the mutation
 artifacts first, then invokes authenticated retention and persists raw intent,
 request/outcome and ledger action. Physical terminal output uses `protectionStatus`

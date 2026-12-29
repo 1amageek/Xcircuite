@@ -6,7 +6,7 @@ Flow lifecycle services remain in `DesignFlowKernel`. The executable command sur
 |---|---|---|---|
 | `inspect-run` | Ledger summary, diagnostics, stage attempts, toolchain projection | `XcircuiteFlowLifecycleCLITests` | Baseline integration covered |
 | `review-run` | Review bundle, actionable review items, artifact integrity | `XcircuiteFlowLifecycleCLITests` | Baseline integration covered |
-| `build-stage-artifact-ladder` | Persisted ladder and suggested review command | `XcircuiteFlowLifecycleCLITests` | Baseline integration covered |
+| `build-stage-artifact-ladder` | Persisted ladder | `XcircuiteFlowLifecycleCLITests` | Baseline integration covered |
 | `summarize-loop` | Agent-loop snapshot generation and persistence | `XcircuiteFlowLifecycleCLITests` | Baseline integration covered |
 | `evaluate-run-guard` | Guard verdict generation and persistence | `XcircuiteAgentLoopCLITests` | Moved |
 | `compare-artifacts` | Cross-artifact evaluation and persistence | `XcircuiteAgentLoopCLITests` | Moved |

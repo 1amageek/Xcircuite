@@ -133,7 +133,7 @@ public enum XcircuiteEnginePackageCatalog {
           ]),
           outputArtifactRoles: try roles([
             "electrical-standard-physical-snapshot", "electrical-signoff-report",
-            "electrical-signoff-run-result", "electrical-corpus-report", "electrical-repair-plan",
+            "electrical-signoff-run-result", "electrical-corpus-report",
             "electrical-repair-revision",
           ])
         ),

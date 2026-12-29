@@ -81,30 +81,30 @@ public struct XcircuiteCandidateMutationExecutionStore: Sendable {
 
     public func persist(
         _ execution: XcircuiteCandidateMutationExecution,
-        candidatePlanArtifact: FlowArtifactBinding,
+        designChangeArtifact: FlowArtifactBinding,
         actor: FlowRunActor
     ) async throws(XcircuiteCandidateMutationExecutionStoreError)
         -> XcircuiteCandidateMutationExecutionArtifacts {
         do {
-            guard candidatePlanArtifact.reference.descriptor.format == .json else {
+            guard designChangeArtifact.reference.descriptor.format == .json else {
                 throw XcircuiteCandidateMutationExecutionStoreError.invalidExecution(
                     "The candidate plan lineage input is not JSON."
                 )
             }
             let runID = execution.commitExecution.runID
             let manifest = try await workspaceStore.loadRunManifest(runID: runID)
-            guard manifest.artifacts.contains(candidatePlanArtifact) else {
+            guard manifest.artifacts.contains(designChangeArtifact) else {
                 throw XcircuiteCandidateMutationExecutionStoreError.invalidExecution(
                     "The candidate plan lineage input is not retained by the exact run."
                 )
             }
             _ = try await workspaceStore.loadArtifactContent(
-                for: candidatePlanArtifact
+                for: designChangeArtifact
             )
             let artifacts = try await persist(execution)
             try await appendAction(
                 execution: execution,
-                candidatePlanArtifact: candidatePlanArtifact,
+                designChangeArtifact: designChangeArtifact,
                 artifacts: artifacts,
                 actor: actor
             )
@@ -291,7 +291,7 @@ public struct XcircuiteCandidateMutationExecutionStore: Sendable {
             runID: runID,
             producer: try ProducerIdentity(
                 kind: .library,
-                identifier: "XcircuiteCandidatePlanExecutor",
+                identifier: "XcircuiteDesignChangeExecutor",
                 version: "2"
             ),
             mode: .immutable
@@ -300,7 +300,7 @@ public struct XcircuiteCandidateMutationExecutionStore: Sendable {
 
     private func appendAction(
         execution: XcircuiteCandidateMutationExecution,
-        candidatePlanArtifact: FlowArtifactBinding,
+        designChangeArtifact: FlowArtifactBinding,
         artifacts: XcircuiteCandidateMutationExecutionArtifacts,
         actor: FlowRunActor
     ) async throws {
@@ -316,7 +316,7 @@ public struct XcircuiteCandidateMutationExecutionStore: Sendable {
         }
         let actionID = "candidate-database-commit-"
             + artifacts.commitExecution.reference.digest.hexadecimalValue
-        let expectedInputs = [candidatePlanArtifact.reference]
+        let expectedInputs = [designChangeArtifact.reference]
             + [artifacts.importStageEvidence?.reference].compactMap { $0 }
         let expectedOutputs = [
             artifacts.mutationPlan.reference,
@@ -342,7 +342,7 @@ public struct XcircuiteCandidateMutationExecutionStore: Sendable {
                     actionID: actionID,
                     runID: commit.runID,
                     actor: actor,
-                    actionKind: "planning.execute-database-candidate-plan",
+                    actionKind: "design-change.execute",
                     status: status,
                     inputs: expectedInputs,
                     outputs: expectedOutputs
@@ -385,7 +385,7 @@ public struct XcircuiteCandidateMutationExecutionStore: Sendable {
     ) throws {
         guard action.runID == runID,
               action.actor == actor,
-              action.actionKind == "planning.execute-database-candidate-plan",
+              action.actionKind == "design-change.execute",
               action.status == status,
               action.inputs == inputs,
               action.outputs == outputs else {

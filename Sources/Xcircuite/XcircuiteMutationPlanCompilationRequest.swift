@@ -1,24 +1,23 @@
 import CircuiteFoundation
 import DesignFlowKernel
 
+/// The exact inputs a registered handler compiles into one mutation plan.
 public struct XcircuiteMutationPlanCompilationRequest: Sendable, Hashable {
     public let editScope: XcircuiteDesignEditScope
-    public let sourceReferences: [XcircuitePlanningReference]
     public let mutationInputArtifact: FlowArtifactBinding
+    /// The schema the author declared for the mutation input.
+    public let inputSchemaID: String
     public let designSchemaBundleDigest: ContentDigest
-    public let parameterHints: [String: PlanningParameterValue]
 
     public init(
         editScope: XcircuiteDesignEditScope,
-        sourceReferences: [XcircuitePlanningReference],
         mutationInputArtifact: FlowArtifactBinding,
-        designSchemaBundleDigest: ContentDigest,
-        parameterHints: [String: PlanningParameterValue]
+        inputSchemaID: String,
+        designSchemaBundleDigest: ContentDigest
     ) {
         self.editScope = editScope
-        self.sourceReferences = sourceReferences
         self.mutationInputArtifact = mutationInputArtifact
+        self.inputSchemaID = inputSchemaID
         self.designSchemaBundleDigest = designSchemaBundleDigest
-        self.parameterHints = parameterHints
     }
 }

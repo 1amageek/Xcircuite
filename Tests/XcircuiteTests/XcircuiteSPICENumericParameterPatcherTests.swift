@@ -21,54 +21,25 @@ struct XcircuiteSPICENumericParameterPatcherTests {
             source: source,
             assignments: [
                 XcircuiteParameterAssignment(
-                    name: "resistance",
-                    value: 1_250,
-                    unit: "ohm",
                     target: XcircuiteCircuitParameterTarget(
                         instanceName: "R1",
                         parameterName: "R"
-                    )
+                    ),
+                    value: 1_250
                 ),
             ],
             fileName: "exact-parameter-patch.cir"
         )
 
-        #expect(result.content != source)
+        #expect(result != source)
         let parsed = try await SPICEIO.parse(
-            String(decoding: result.content, as: UTF8.self),
+            String(decoding: result, as: UTF8.self),
             fileName: "patched-exact-parameter.cir"
         ).get()
         let resistor = try #require(
             parsed.components.first { $0.name == "r1" }
         )
         #expect(resistor.parameters["r"] == .numeric(1_250))
-        #expect(result.edits == [XcircuiteNetlistParameterEdit(
-            assignmentName: "resistance",
-            targetKind: "component-parameter",
-            targetName: "r1",
-            parameterName: "r",
-            value: 1_250,
-            unit: "ohm"
-        )])
-    }
-
-    @Test func rejectsAssignmentWithoutExactTarget() async {
-        let assignment = XcircuiteParameterAssignment(
-            name: "resistance",
-            value: 1_250,
-            unit: "ohm"
-        )
-
-        await #expect(
-            throws: XcircuiteSPICENumericParameterPatchError
-                .missingExactTarget(assignmentName: "resistance")
-        ) {
-            _ = try await XcircuiteSPICENumericParameterPatcher().patch(
-                source: Self.validSource,
-                assignments: [assignment],
-                fileName: nil
-            )
-        }
     }
 
     @Test(arguments: [
@@ -91,15 +62,14 @@ struct XcircuiteSPICENumericParameterPatcherTests {
         let result = try await XcircuiteSPICENumericParameterPatcher().patch(
             source: source,
             assignments: [XcircuiteParameterAssignment(
-                name: "initial-condition",
-                value: 0.25,
                 target: XcircuiteCircuitParameterTarget(
                     instanceName: "C1",
                     parameterName: "IC"
-                )
+                ),
+                value: 0.25
             )]
         )
-        let serialized = String(decoding: result.content, as: UTF8.self)
+        let serialized = String(decoding: result, as: UTF8.self)
         #expect(serialized.contains("c1 a 0 cm ic="))
         let parsed = try await SPICEIO.parse(serialized).get()
         let capacitor = try #require(parsed.components.first { $0.name == "c1" })
@@ -113,15 +83,14 @@ struct XcircuiteSPICENumericParameterPatcherTests {
         let result = try await XcircuiteSPICENumericParameterPatcher().patch(
             source: Data("Preserve resistor source role\nR1 a 0 rm temp=27\n.end".utf8),
             assignments: [XcircuiteParameterAssignment(
-                name: "temperature",
-                value: 50,
                 target: XcircuiteCircuitParameterTarget(
                     instanceName: "R1",
                     parameterName: "TEMP"
-                )
+                ),
+                value: 50
             )]
         )
-        let serialized = String(decoding: result.content, as: UTF8.self)
+        let serialized = String(decoding: result, as: UTF8.self)
         #expect(serialized.contains("r1 a 0 rm temp="))
         let parsed = try await SPICEIO.parse(serialized).get()
         let resistor = try #require(parsed.components.first { $0.name == "r1" })
@@ -149,12 +118,11 @@ struct XcircuiteSPICENumericParameterPatcherTests {
             _ = try await XcircuiteSPICENumericParameterPatcher().patch(
                 source: Data("Ambiguous passive primary value\n\(component)\n.end".utf8),
                 assignments: [XcircuiteParameterAssignment(
-                    name: "primary-value",
-                    value: 2,
                     target: XcircuiteCircuitParameterTarget(
                         instanceName: instance,
                         parameterName: parameter
-                    )
+                    ),
+                    value: 2
                 )]
             )
         }
@@ -174,16 +142,15 @@ struct XcircuiteSPICENumericParameterPatcherTests {
         let result = try await XcircuiteSPICENumericParameterPatcher().patch(
             source: Data("Explicit passive primary value\n\(component)\n.end".utf8),
             assignments: [XcircuiteParameterAssignment(
-                name: "primary-value",
-                value: 2,
                 target: XcircuiteCircuitParameterTarget(
                     instanceName: instance,
                     parameterName: parameter
-                )
+                ),
+                value: 2
             )]
         )
         let parsed = try await SPICEIO.parse(
-            String(decoding: result.content, as: UTF8.self)
+            String(decoding: result, as: UTF8.self)
         ).get()
         let patched = try #require(parsed.components.first { $0.name == instance })
         #expect(patched.parameters[parameter] == .numeric(2))
@@ -203,13 +170,11 @@ struct XcircuiteSPICENumericParameterPatcherTests {
                 assignments: [
                     Self.assignment(value: 1_250),
                     XcircuiteParameterAssignment(
-                        name: "resistance-duplicate",
-                        value: 1_500,
-                        unit: "ohm",
                         target: XcircuiteCircuitParameterTarget(
                             instanceName: "R1",
                             parameterName: "R"
-                        )
+                        ),
+                        value: 1_500
                     ),
                 ],
                 fileName: nil
@@ -219,12 +184,11 @@ struct XcircuiteSPICENumericParameterPatcherTests {
 
     @Test func rejectsMissingInstanceAndParameter() async {
         let missingInstance = XcircuiteParameterAssignment(
-            name: "missing-instance",
-            value: 1_250,
             target: XcircuiteCircuitParameterTarget(
                 instanceName: "r9",
                 parameterName: "r"
-            )
+            ),
+            value: 1_250
         )
         await #expect(
             throws: XcircuiteSPICENumericParameterPatchError.instanceNotFound("r9")
@@ -237,12 +201,11 @@ struct XcircuiteSPICENumericParameterPatcherTests {
         }
 
         let missingParameter = XcircuiteParameterAssignment(
-            name: "missing-parameter",
-            value: 1_250,
             target: XcircuiteCircuitParameterTarget(
                 instanceName: "r1",
                 parameterName: "temperature"
-            )
+            ),
+            value: 1_250
         )
         await #expect(
             throws: XcircuiteSPICENumericParameterPatchError.parameterNotFound(
@@ -261,7 +224,8 @@ struct XcircuiteSPICENumericParameterPatcherTests {
     @Test func rejectsNonFiniteValueBeforeParsingSource() async {
         await #expect(
             throws: XcircuiteSPICENumericParameterPatchError.nonFiniteValue(
-                assignmentName: "resistance"
+                instance: "r1",
+                parameter: "r"
             )
         ) {
             _ = try await XcircuiteSPICENumericParameterPatcher().patch(
@@ -284,13 +248,11 @@ struct XcircuiteSPICENumericParameterPatcherTests {
 
     private static func assignment(value: Double) -> XcircuiteParameterAssignment {
         XcircuiteParameterAssignment(
-            name: "resistance",
-            value: value,
-            unit: "ohm",
             target: XcircuiteCircuitParameterTarget(
                 instanceName: "r1",
                 parameterName: "r"
-            )
+            ),
+            value: value
         )
     }
 }

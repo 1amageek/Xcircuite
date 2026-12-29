@@ -9,7 +9,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
     public init() {}
 
     public func assess(
-        actionDomainSnapshot: XcircuitePlanningActionDomainSnapshot,
+        actionDomainSnapshot: XcircuiteToolCapabilityDeclarations,
         testEvidence: [XcircuitePlatformCapabilityTestEvidence]? = nil,
         evidenceRoot: URL? = nil,
         verifications: [XcircuitePlatformCapabilityTestEvidenceVerification] = [],
@@ -93,13 +93,13 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
         generatedAt: String,
         evidenceRoot: URL? = nil
     ) throws -> XcircuitePlatformCapabilityReadinessReport {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(runID: runID, generatedAt: generatedAt)
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(runID: runID, generatedAt: generatedAt)
         return assess(actionDomainSnapshot: snapshot, evidenceRoot: evidenceRoot)
     }
 
     private func readiness(
         for spec: MilestoneSpec,
-        snapshot: XcircuitePlanningActionDomainSnapshot,
+        snapshot: XcircuiteToolCapabilityDeclarations,
         validTestEvidenceIDs: Set<String>,
         testEvidenceDiagnostics: [XcircuitePlatformCapabilityDiagnostic],
         lineageDiagnostics: [XcircuitePlatformCapabilityDiagnostic]
@@ -264,7 +264,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
     }
 
     private func operationIndex(
-        _ snapshot: XcircuitePlanningActionDomainSnapshot
+        _ snapshot: XcircuiteToolCapabilityDeclarations
     ) -> [String: XcircuiteActionDomainOperation] {
         var values: [String: XcircuiteActionDomainOperation] = [:]
         for domain in snapshot.domains {
@@ -286,7 +286,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 diagnostics: [XcircuitePlatformCapabilityDiagnostic(
                     severity: "error",
                     code: "agent-loop-lineage-missing",
-                    message: "Agent-operable readiness requires at least one fully audited planning-to-release lineage.",
+                    message: "Agent-operable readiness requires at least one fully audited change-to-release lineage.",
                     milestoneID: "agent-operable-design-loop",
                     nextActions: ["audit-agent-loop-lineage"]
                 )]
@@ -1010,7 +1010,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             ),
             MilestoneSpec(
                 milestoneID: "agent-operable-design-loop",
-                title: "Agent-readable planning, command, evidence, and repair loop",
+                title: "Authored change, execution, evidence, and verification loop",
                 requiredDomains: [
                     "electrical-signoff",
                     "drc-signoff",
@@ -1025,13 +1025,11 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "timing-signoff",
                 ],
                 requiredOperations: [
-                    "drc.export-repair-hints",
                     "electrical-signoff",
                     "layout-command-replay",
                     "logic.elaborate",
                     "logic.simulate",
                     "logic.synthesize",
-                    "lvs.export-repair-hints",
                     "pex.export-evidence-packet",
                     "physical.eco",
                     "rtl.lint",
@@ -1039,11 +1037,9 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "timing.sta",
                 ],
                 requiredArtifacts: [
-                    "drc-repair-hints",
                     "electrical-signoff-report",
                     "layout-command-result",
                     "logic-simulation-result",
-                    "lvs-repair-hints",
                     "mapped-design",
                     "pex-evidence-packet",
                     "physical-design-diff",
@@ -1066,9 +1062,9 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "timing.sta",
                 ],
                 requiredTestEvidence: [
-                    "xci-candidate-plan-verification-contract",
+                    "xci-design-change-verification-contract",
                     "xci-logic-stage-evidence",
-                    "xci-numeric-repair-loop-feedback",
+                    "xci-parameter-sweep-outcomes",
                     "xci-physical-stage-evidence",
                     "xci-rtl-verification-stage-evidence",
                     "xci-timing-stage-evidence",
@@ -1116,9 +1112,8 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "simulation-summary",
                 ],
                 requiredTestEvidence: [
-                    "xci-candidate-plan-verification-contract",
+                    "xci-design-change-verification-contract",
                     "xci-release-stage-evidence",
-                    "xci-risk-approval-review-contract",
                     "production-qualified-release-flow",
                 ]
             ),
@@ -1161,7 +1156,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
             ),
             MilestoneSpec(
                 milestoneID: "post-layout-improvement-loop",
-                title: "Post-layout degradation analysis and improvement planning",
+                title: "Post-layout degradation measurement and reverification",
                 requiredDomains: [
                     "electrical-signoff",
                     "layout-edit",
@@ -1173,7 +1168,6 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 requiredOperations: [
                     "layout-command-replay",
                     "electrical-signoff",
-                    "pex.metric-recovery-objective",
                     "physical.eco",
                     "simulation.compare-post-layout",
                     "timing.signal-integrity",
@@ -1183,7 +1177,6 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                     "layout-command-result",
                     "electrical-signoff-report",
                     "parasitic-ir",
-                    "planning-problem",
                     "post-layout-comparison",
                     "physical-design-diff",
                     "timing-signal-integrity-result",
@@ -1199,7 +1192,7 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 ],
                 requiredTestEvidence: [
                     "xci-post-layout-comparison-gate",
-                    "xci-numeric-repair-loop-feedback",
+                    "xci-parameter-sweep-outcomes",
                     "xci-electrical-signoff-stage-evidence",
                     "xci-physical-stage-evidence",
                     "xci-timing-stage-evidence",
@@ -1319,28 +1312,16 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 coveredArtifactKinds: ["drc-summary", "lvs-summary", "artifact-manifest"]
             ),
             XcircuitePlatformCapabilityTestEvidence(
-                evidenceID: "xci-candidate-plan-verification-contract",
+                evidenceID: "xci-design-change-verification-contract",
                 packagePath: "Xcircuite",
                 invocation: xcodebuildTestInvocation(
                     scheme: "Xcircuite-Package",
-                    onlyTesting: "XcircuiteTests/XcircuiteFlowCLICandidateVerificationTests/requiresDispatchRequest()"
+                    onlyTesting: "XcircuiteTests/XcircuiteDesignChangeCLITests"
                 ),
-                testFilter: "XcircuiteFlowCLICandidateVerificationTests/requiresDispatchRequest()",
+                testFilter: "XcircuiteDesignChangeCLITests",
                 coveredMilestoneIDs: ["agent-operable-design-loop", "human-review-audit"],
                 coveredRequirementKinds: ["operation", "artifact", "verification-gate", "human-review"],
-                coveredArtifactKinds: ["planning/plan-verification/<sha256>.json", "actions.jsonl"]
-            ),
-            XcircuitePlatformCapabilityTestEvidence(
-                evidenceID: "xci-risk-approval-review-contract",
-                packagePath: "Xcircuite",
-                invocation: xcodebuildTestInvocation(
-                    scheme: "Xcircuite-Package",
-                    onlyTesting: "XcircuiteTests/XcircuiteCandidatePlanVerifierTests/recordedRiskApprovalPassesSyntheticApprovalGate()"
-                ),
-                testFilter: "XcircuiteCandidatePlanVerifierTests/recordedRiskApprovalPassesSyntheticApprovalGate()",
-                coveredMilestoneIDs: ["human-review-audit"],
-                coveredRequirementKinds: ["approval-gate", "human-review"],
-                coveredArtifactKinds: ["approval-record", "planning/plan-verification/<sha256>.json"]
+                coveredArtifactKinds: ["design-change", "actions.jsonl"]
             ),
             XcircuitePlatformCapabilityTestEvidence(
                 evidenceID: "drc-foundry-rule-import-agent-envelope",
@@ -1379,16 +1360,16 @@ public struct XcircuitePlatformCapabilityReadinessAssessor: Sendable {
                 coveredArtifactKinds: ["post-layout-comparison"]
             ),
             XcircuitePlatformCapabilityTestEvidence(
-                evidenceID: "xci-numeric-repair-loop-feedback",
+                evidenceID: "xci-parameter-sweep-outcomes",
                 packagePath: "Xcircuite",
                 invocation: xcodebuildTestInvocation(
                     scheme: "Xcircuite-Package",
-                    onlyTesting: "XcircuiteTests/XcircuiteDatabaseNumericRepairCandidateExecutorTests/terminalizesChildRunForMissingExactTarget()"
+                    onlyTesting: "XcircuiteTests/XcircuiteParameterSweepRunnerTests"
                 ),
-                testFilter: "XcircuiteDatabaseNumericRepairCandidateExecutorTests/terminalizesChildRunForMissingExactTarget()",
+                testFilter: "XcircuiteParameterSweepRunnerTests",
                 coveredMilestoneIDs: ["agent-operable-design-loop", "post-layout-improvement-loop"],
-                coveredRequirementKinds: ["repair-loop", "feedback", "simulation-metric-gate"],
-                coveredArtifactKinds: ["planning/numeric-repair-loop.json", "planning/rejected-plans.jsonl"]
+                coveredRequirementKinds: ["parameter-sweep", "feedback", "simulation-metric-gate"],
+                coveredArtifactKinds: ["parameter-sweep-record"]
             ),
         ]
     }

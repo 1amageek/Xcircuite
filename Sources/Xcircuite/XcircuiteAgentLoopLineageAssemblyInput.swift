@@ -11,10 +11,8 @@ public struct XcircuiteAgentLoopLineageAssemblyInput: Sendable, Hashable {
     public let dependencyArtifacts: XcircuiteWorkspaceDependencyArtifacts
     public let dependencyContentArtifacts: [FlowArtifactBinding]
     public let dependencyVerificationArtifacts: [FlowArtifactBinding]
-    public let planningProblem: XcircuiteCircuitPlanningProblem
-    public let planningProblemArtifact: FlowArtifactBinding
-    public let candidatePlan: XcircuiteCandidatePlan
-    public let candidatePlanArtifact: FlowArtifactBinding
+    public let designChange: XcircuiteDesignChange
+    public let designChangeArtifact: FlowArtifactBinding
     public let candidateMutation: XcircuiteCandidateMutationExecution
     public let candidateMutationArtifacts: XcircuiteCandidateMutationExecutionArtifacts
     public let verificationEvidence: FlowCandidateEvidenceBinding
@@ -39,10 +37,8 @@ public struct XcircuiteAgentLoopLineageAssemblyInput: Sendable, Hashable {
         dependencyArtifacts: XcircuiteWorkspaceDependencyArtifacts,
         dependencyContentArtifacts: [FlowArtifactBinding],
         dependencyVerificationArtifacts: [FlowArtifactBinding],
-        planningProblem: XcircuiteCircuitPlanningProblem,
-        planningProblemArtifact: FlowArtifactBinding,
-        candidatePlan: XcircuiteCandidatePlan,
-        candidatePlanArtifact: FlowArtifactBinding,
+        designChange: XcircuiteDesignChange,
+        designChangeArtifact: FlowArtifactBinding,
         candidateMutation: XcircuiteCandidateMutationExecution,
         candidateMutationArtifacts: XcircuiteCandidateMutationExecutionArtifacts,
         verificationEvidence: FlowCandidateEvidenceBinding,
@@ -64,10 +60,8 @@ public struct XcircuiteAgentLoopLineageAssemblyInput: Sendable, Hashable {
         self.dependencyArtifacts = dependencyArtifacts
         self.dependencyContentArtifacts = dependencyContentArtifacts
         self.dependencyVerificationArtifacts = dependencyVerificationArtifacts
-        self.planningProblem = planningProblem
-        self.planningProblemArtifact = planningProblemArtifact
-        self.candidatePlan = candidatePlan
-        self.candidatePlanArtifact = candidatePlanArtifact
+        self.designChange = designChange
+        self.designChangeArtifact = designChangeArtifact
         self.candidateMutation = candidateMutation
         self.candidateMutationArtifacts = candidateMutationArtifacts
         self.verificationEvidence = verificationEvidence

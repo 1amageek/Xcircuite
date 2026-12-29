@@ -18,7 +18,6 @@ struct XcircuiteFlowScaffoldRunCLITests {
         var runtimeConfigPath: String
         var stageIDs: [String]
         var placeholderPaths: [String]
-        var nextActions: [String]
     }
 
     private struct ValidationSummary: Decodable {
@@ -69,7 +68,6 @@ struct XcircuiteFlowScaffoldRunCLITests {
             "003-post-layout-comparison",
         ])
         #expect(!summary.placeholderPaths.isEmpty)
-        #expect(summary.nextActions.contains { $0.contains("xcircuite-flow validate") })
 
         // The written files decode through the REAL spec types and cover
         // each other.

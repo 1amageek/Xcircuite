@@ -2187,10 +2187,13 @@ struct XcircuiteFlowCLIDatabaseCandidateExecutionTests {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let rtlData = try encoder.encode(design)
-        let rtlArtifact = try await store.persistProjectArtifact(
+        let rtlArtifact = try await store.persistArtifact(
             content: rtlData,
             logicalID: "canonical-rtl",
             relativePath: ArtifactRelativePath(segments: [
+                ".xcircuite",
+                "runs",
+                runID,
                 "inputs",
                 "canonical-rtl.json",
             ]),
@@ -2199,28 +2202,10 @@ struct XcircuiteFlowCLIDatabaseCandidateExecutionTests {
                 kind: .rtl,
                 format: .json
             ),
-            mode: .immutable
-        )
-        let problemArtifact = try await store.persistArtifact(
-            content: Data("{}".utf8),
-            logicalID: "planning-problem",
-            relativePath: ArtifactRelativePath(segments: [
-                ".xcircuite",
-                "runs",
-                runID,
-                "planning",
-                "problem.json",
-            ]),
-            descriptor: ArtifactDescriptor(
-                role: .output,
-                kind: .report,
-                format: .json
-            ),
             runID: runID,
             producer: nil,
             mode: .immutable
         )
-
         let runtimeSpec = XcircuiteFlowRuntimeSpec(executors: [
             .rtlVerification(.init(
                 analysis: .lint,
@@ -2244,22 +2229,10 @@ struct XcircuiteFlowCLIDatabaseCandidateExecutionTests {
         )
         #expect(registry.isCandidateMutationExecutable(operationKey))
 
-        let problemReference = XcircuitePlanningReference(
-            refID: "planning-problem",
-            kind: "planning-problem",
-            artifactID: problemArtifact.reference.id.description
-        )
-        let mutationReference = XcircuitePlanningReference(
-            refID: "canonical-rtl-input",
-            kind: registration.inputSchemaID,
-            artifactID: rtlArtifact.reference.id.description
-        )
-        let candidatePlan = XcircuiteCandidatePlan(
-            planID: "database-candidate-cli-plan",
-            problemID: "database-candidate-cli-problem",
+        let designChange = XcircuiteDesignChange(
+            changeID: "database-candidate-cli-change",
             runID: runID,
-            sourceProblemRef: problemReference,
-            sourceReferences: [problemReference, mutationReference],
+            author: FlowRunActor(kind: .agent, identifier: "test-agent"),
             mutationInputArtifact: rtlArtifact,
             editScope: try XcircuiteDesignEditScope(
                 targetMountID: mountID,
@@ -2278,18 +2251,25 @@ struct XcircuiteFlowCLIDatabaseCandidateExecutionTests {
             operationKey: operationKey,
             handlerVersion: registration.registration.handlerVersion,
             inputSchemaID: registration.inputSchemaID,
-            parameterHints: [:],
             verificationRequirements: registration.requiredVerification
         )
-        let candidateArtifact = try await XcircuiteCandidatePlanArtifactStore(
-            workspaceStore: store,
-            operationRegistry: registry
-        ).persist(candidatePlan)
-
         let runtimeConfig = root.appending(path: "runtime.json")
         try encoder.encode(runtimeSpec).write(
             to: runtimeConfig,
             options: .atomic
+        )
+        let changeURL = root.appending(path: "change.json")
+        try encoder.encode(designChange).write(to: changeURL, options: .atomic)
+        let submitted = try await XcircuiteFlowCLICommand.run(arguments: [
+            "submit-design-change",
+            "--project-root", root.path(percentEncoded: false),
+            "--run-id", runID,
+            "--change", changeURL.path(percentEncoded: false),
+            "--runtime-config", runtimeConfig.path(percentEncoded: false),
+        ])
+        let candidateArtifact = try JSONDecoder().decode(
+            FlowArtifactBinding.self,
+            from: Data(submitted.utf8)
         )
         let handle = try DatabaseCandidateCLIHandle(
             databaseID: databaseID,
@@ -2326,17 +2306,15 @@ struct XcircuiteFlowCLIDatabaseCandidateExecutionTests {
 
         let outputText = try await XcircuiteFlowCLICommand.run(
             arguments: [
-                "execute-candidate-plan",
+                "execute-design-change",
                 "--project-root",
                 root.path(percentEncoded: false),
                 "--run-id",
                 runID,
-                "--candidate-plan-artifact-id",
+                "--change-artifact-id",
                 candidateArtifact.logicalID,
                 "--runtime-config",
                 runtimeConfig.path(percentEncoded: false),
-                "--actor",
-                "database-candidate-cli-test",
             ],
             context: XcircuiteFlowCLIExecutionContext(databaseHost: host)
         )
@@ -2355,7 +2333,7 @@ struct XcircuiteFlowCLIDatabaseCandidateExecutionTests {
         #expect(receipt.operation.authorizationSubjectScopeID == subjectScopeID)
         #expect(output.execution.revisionDiff?.fromRevision == baseRevision)
         #expect(output.execution.revisionDiff?.toRevision == candidateRevision)
-        #expect(output.actor.identifier == "database-candidate-cli-test")
+        #expect(output.actor.identifier == "xcircuite-flow")
         #expect(await handle.submissionCount() == 1)
         #expect(await handle.diffCount() == 1)
         #expect(await session.shutdown() == .alreadyClosed)
@@ -2380,7 +2358,7 @@ struct XcircuiteFlowCLIDatabaseCandidateExecutionTests {
         )
         let actions = try await store.loadRunActions(runID: runID)
         let action = try #require(actions.first {
-            $0.actionKind == "planning.execute-database-candidate-plan"
+            $0.actionKind == "design-change.execute"
         })
         #expect(action.inputs == [candidateArtifact.reference])
         #expect(action.outputs == [
@@ -3377,7 +3355,7 @@ extension XcircuiteFlowCLIDatabaseCandidateExecutionTests {
         try await store.createWorkspace()
         let runID = "physical-retention"
         _ = try await prepareTestRun(runID: runID, store: store)
-        let planBytes = Data("retained-candidate-plan".utf8)
+        let planBytes = Data("retained-design-change".utf8)
         let plan = try await store.persistArtifact(content: planBytes, logicalID: "plan",
             relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", runID, "database-candidates", "fixture-plan.json"]),
             descriptor: ArtifactDescriptor(role: .output, kind: .report, format: .json), runID: runID, producer: nil, mode: .immutable)
@@ -3392,16 +3370,16 @@ extension XcircuiteFlowCLIDatabaseCandidateExecutionTests {
         let actor = FlowRunActor(kind: .cli, identifier: "physical-test")
         let persistence = XcircuitePhysicalCandidateRetentionStore(workspaceStore: store)
         let retained = try await persistence.persist(observation, rawIntent: raw, runID: runID,
-            candidatePlanArtifact: plan, commitExecutionArtifact: commit, actor: actor)
+            designChangeArtifact: plan, commitExecutionArtifact: commit, actor: actor)
         let retry = try await persistence.persist(observation, rawIntent: raw, runID: runID,
-            candidatePlanArtifact: plan, commitExecutionArtifact: commit, actor: actor)
+            designChangeArtifact: plan, commitExecutionArtifact: commit, actor: actor)
         #expect(retry == retained)
         #expect(try await store.loadArtifactContent(for: retained.intent) == raw)
         #expect(try await store.loadArtifactContent(for: plan) == planBytes)
         let decoded = try await store.readJSON(XcircuitePhysicalCandidateRetentionOutcome.self, from: retained.outcome)
         #expect(decoded.failure == .missingAuthorizationGrant(.retain))
         #expect(!decoded.isProtected)
-        let actions = try await store.loadRunActions(runID: runID).filter { $0.actionKind == "planning.retain-physical-candidate" }
+        let actions = try await store.loadRunActions(runID: runID).filter { $0.actionKind == "design-change.retain-physical-candidate" }
         #expect(actions.count == 1)
         #expect(actions.first?.status == .failed)
         #expect(actions.first?.inputs == [plan.reference, commit.reference, retained.intent.reference])
@@ -3431,7 +3409,7 @@ extension XcircuiteFlowCLIDatabaseCandidateExecutionTests {
             candidateRevision: candidate, stateDigest: hash, changeSetDigest: hash,
             designSchemaBundleDigest: hash, dependencyRootDigest: hash, semanticDependencyGraphDigest: hash,
             facetRoots: [], outcomeDigest: hash)
-        let commit = XcircuiteCandidateCommitExecution(runID: "physical-retention", candidatePlanID: "physical-plan",
+        let commit = XcircuiteCandidateCommitExecution(runID: "physical-retention", designChangeID: "physical-change",
             operationKey: .init(domainID: "design-database-stage-import", operationID: "physical.floorplan"),
             handlerVersion: "test", editScope: scope, mutationPlanDigest: hash, requestDigest: hash,
             commitResult: .committed(receipt), verificationRequirements: [], reconciliationCheckCount: 0)

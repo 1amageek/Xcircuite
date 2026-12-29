@@ -434,11 +434,6 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
             format: .json,
             producer: executionResult.provenance.producer
         ))
-        artifacts.append(try persistRepairHintArtifact(
-            from: executionResult,
-            summaryURL: summaryURL,
-            context: context
-        ))
         if let log = try artifactBuilder.optionalReference(
             for: executionResult.result.logPath,
             projectRoot: try context.xcircuiteProjectRoot(),
@@ -510,32 +505,6 @@ public struct DRCFlowStageExecutor: FlowStageExecutor {
         let data = try encoder.encode(summary)
         try data.write(to: summaryURL, options: .atomic)
         return (summary, summaryURL)
-    }
-
-    private func persistRepairHintArtifact(
-        from executionResult: DRCExecutionResult,
-        summaryURL: URL,
-        context: FlowExecutionContext
-    ) throws -> FlowArtifactBinding {
-        let report = DRCRepairHintBuilder().build(
-            result: executionResult,
-            reportURL: executionResult.reportURL
-        )
-        let url = summaryURL
-            .deletingLastPathComponent()
-            .appending(path: "drc-repair-hints.json")
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(report)
-        try data.write(to: url, options: .atomic)
-        return try artifactBuilder.reference(
-            for: url,
-            projectRoot: try context.xcircuiteProjectRoot(),
-            artifactID: "drc-repair-hints",
-            kind: .report,
-            format: .json,
-            producer: executionResult.provenance.producer
-        )
     }
 
     private func gateStatus(from result: DRCResult) -> FlowGateStatus {

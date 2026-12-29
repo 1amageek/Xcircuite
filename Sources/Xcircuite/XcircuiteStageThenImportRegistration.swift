@@ -9,7 +9,6 @@ public struct XcircuiteStageThenImportRegistration: Sendable {
     public let targetFacetIDs: Set<DesignFacetID>
     public let requiredVerification: [XcircuiteVerificationRequirement]
     public let importPlanner: any XcircuiteDesignImportPlanning
-    public let proposer: any XcircuiteCandidateActionProposalMaking
 
     public init(
         domainID: String,
@@ -19,8 +18,7 @@ public struct XcircuiteStageThenImportRegistration: Sendable {
         inputSchemaID: String,
         targetFacetIDs: Set<DesignFacetID>,
         requiredVerification: [XcircuiteVerificationRequirement],
-        importPlanner: any XcircuiteDesignImportPlanning,
-        proposer: any XcircuiteCandidateActionProposalMaking
+        importPlanner: any XcircuiteDesignImportPlanning
     ) {
         self.registration = XcircuiteOperationRegistration(
             key: XcircuiteOperationKey(
@@ -36,7 +34,6 @@ public struct XcircuiteStageThenImportRegistration: Sendable {
         self.targetFacetIDs = targetFacetIDs
         self.requiredVerification = requiredVerification
         self.importPlanner = importPlanner
-        self.proposer = proposer
     }
 
     public func makeExecutor(

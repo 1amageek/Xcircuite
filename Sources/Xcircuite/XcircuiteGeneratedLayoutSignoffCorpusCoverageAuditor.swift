@@ -221,67 +221,9 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCoverageAuditor: Sendable {
                 missingRequirementCount: sortedMissingRequirements.count
             ),
             missingRequirements: sortedMissingRequirements,
-            suggestedActions: suggestedActions(missingRequirements: sortedMissingRequirements),
             policyArtifact: policyArtifact,
             auditArtifact: auditArtifact
         )
-    }
-
-    private func suggestedActions(
-        missingRequirements: [XcircuiteGeneratedLayoutSignoffCorpusCoverageAudit.MissingRequirement]
-    ) -> [XcircuiteGeneratedLayoutSignoffCorpusCoverageAudit.SuggestedAction] {
-        missingRequirements.map { requirement in
-            switch requirement.kind {
-            case "coverage-tag":
-                return suggestedAction(
-                    actionKind: "add-generated-layout-coverage-case",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "source-artifact-format":
-                return suggestedAction(
-                    actionKind: "add-standard-layout-export-case",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "signoff-artifact-id":
-                return suggestedAction(
-                    actionKind: "add-signoff-artifact-case",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "stage-family":
-                return suggestedAction(
-                    actionKind: "extend-signoff-stage-ladder",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "ready-oracle-evidence":
-                return suggestedAction(
-                    actionKind: "attach-generated-layout-ready-oracle-evidence",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "duplicate-case":
-                return suggestedAction(
-                    actionKind: "remove-duplicate-generated-layout-corpus-case",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            case "case-count-mismatch":
-                return suggestedAction(
-                    actionKind: "regenerate-generated-layout-signoff-corpus-report",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            default:
-                return suggestedAction(
-                    actionKind: "expand-generated-layout-corpus",
-                    reason: requirement.message,
-                    targetIdentifier: requirement.identifier
-                )
-            }
-        }
     }
 
     private func normalize(
@@ -320,18 +262,6 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCoverageAuditor: Sendable {
             kind: kind,
             identifier: identifier,
             message: message
-        )
-    }
-
-    private func suggestedAction(
-        actionKind: String,
-        reason: String,
-        targetIdentifier: String?
-    ) -> XcircuiteGeneratedLayoutSignoffCorpusCoverageAudit.SuggestedAction {
-        XcircuiteGeneratedLayoutSignoffCorpusCoverageAudit.SuggestedAction(
-            actionKind: actionKind,
-            reason: reason,
-            targetIdentifier: targetIdentifier
         )
     }
 

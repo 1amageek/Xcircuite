@@ -454,16 +454,9 @@ private struct LayoutStageImportPlannerFixture {
                     maximumValidationWorkUnitCount: 4_096
                 )
             ),
-            sourceReferences: [
-                XcircuitePlanningReference(
-                    refID: "layout-import-context",
-                    kind: XcircuiteLayoutDesignImportPlanner.inputSchemaID,
-                    artifactID: contextBinding.reference.id.description
-                ),
-            ],
             mutationInputArtifact: contextBinding,
-            designSchemaBundleDigest: snapshot.designSchemaBundleDigest,
-            parameterHints: [:]
+            inputSchemaID: XcircuiteLayoutDesignImportPlanner.inputSchemaID,
+            designSchemaBundleDigest: snapshot.designSchemaBundleDigest
         )
         bytesByReference = [
             contextBinding.reference: Array(contextBytes),
@@ -618,16 +611,9 @@ private struct DFTStageImportPlannerFixture {
                     maximumValidationWorkUnitCount: 4_096
                 )
             ),
-            sourceReferences: [
-                XcircuitePlanningReference(
-                    refID: "dft-import-context",
-                    kind: XcircuiteDFTDesignImportPlanner.inputSchemaID,
-                    artifactID: contextBinding.reference.id.description
-                ),
-            ],
             mutationInputArtifact: contextBinding,
-            designSchemaBundleDigest: snapshot.designSchemaBundleDigest,
-            parameterHints: [:]
+            inputSchemaID: XcircuiteDFTDesignImportPlanner.inputSchemaID,
+            designSchemaBundleDigest: snapshot.designSchemaBundleDigest
         )
         bytesByReference = [
             contextBinding.reference: Array(contextBytes),

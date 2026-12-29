@@ -17,7 +17,7 @@ public struct XcircuiteSPICENumericParameterPatcher:
         assignments: [XcircuiteParameterAssignment],
         fileName: String? = nil
     ) async throws(XcircuiteSPICENumericParameterPatchError)
-        -> XcircuiteSPICENumericParameterPatchResult {
+        -> Data {
         guard !assignments.isEmpty else {
             throw .emptyAssignmentSet
         }
@@ -36,8 +36,6 @@ public struct XcircuiteSPICENumericParameterPatcher:
         }
 
         var components = parsed.components
-        var edits: [XcircuiteNetlistParameterEdit] = []
-        edits.reserveCapacity(assignments.count)
         for (assignment, target) in zip(assignments, targets) {
             guard let componentIndex = components.firstIndex(where: {
                 $0.name == target.instanceName
@@ -70,16 +68,6 @@ public struct XcircuiteSPICENumericParameterPatcher:
                 parameters: parameters,
                 location: component.location
             )
-            edits.append(
-                XcircuiteNetlistParameterEdit(
-                    assignmentName: assignment.name,
-                    targetKind: "component-parameter",
-                    targetName: target.instanceName,
-                    parameterName: target.parameterName,
-                    value: assignment.value,
-                    unit: assignment.unit
-                )
-            )
         }
 
         let patched = ParsedNetlist(
@@ -99,12 +87,9 @@ public struct XcircuiteSPICENumericParameterPatcher:
             mcVariations: parsed.mcVariations,
             sourcePath: parsed.sourcePath
         )
-        return XcircuiteSPICENumericParameterPatchResult(
-            content: Data(
+        return Data(
                 SPICESerializer().serialize(patched, options: .default).utf8
-            ),
-            edits: edits
-        )
+            )
     }
 
     private func validatedTargets(
@@ -114,17 +99,18 @@ public struct XcircuiteSPICENumericParameterPatcher:
         var targets: [Target] = []
         targets.reserveCapacity(assignments.count)
         for assignment in assignments {
-            guard let declared = assignment.target else {
-                throw .missingExactTarget(assignmentName: assignment.name)
-            }
+            let declared = assignment.target
             guard declared.instanceName.contains(where: { !$0.isWhitespace }) else {
-                throw .emptyInstanceName(assignmentName: assignment.name)
+                throw .emptyInstanceName
             }
             guard declared.parameterName.contains(where: { !$0.isWhitespace }) else {
-                throw .emptyParameterName(assignmentName: assignment.name)
+                throw .emptyParameterName(instance: declared.instanceName)
             }
             guard assignment.value.isFinite else {
-                throw .nonFiniteValue(assignmentName: assignment.name)
+                throw .nonFiniteValue(
+                    instance: declared.instanceName,
+                    parameter: declared.parameterName
+                )
             }
             let target = Target(
                 instanceName: declared.instanceName.lowercased(),

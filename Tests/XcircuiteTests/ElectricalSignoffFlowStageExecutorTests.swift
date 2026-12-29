@@ -58,8 +58,8 @@ struct ElectricalSignoffFlowStageExecutorTests {
         })
     }
 
-    @Test("failed electrical axes retain a typed repair plan artifact", .timeLimit(.minutes(1)))
-    func failedAxisPersistsRepairPlan() async throws {
+    @Test("failed electrical axes report findings without a repair plan", .timeLimit(.minutes(1)))
+    func failedAxisReportsFindingsOnly() async throws {
         let runID = "electrical-repair-plan-run"
         let (store, context) = try await makeContext(runID: runID)
         let request = try await makeRequest(runID: runID, store: store)
@@ -75,21 +75,14 @@ struct ElectricalSignoffFlowStageExecutorTests {
         )
 
         #expect(result.status == FlowStageStatus.failed)
-        let reference = try #require(result.artifacts.first { $0.artifactID == "electrical-signoff-repair-plan" }, "\(result.diagnostics)")
-        try await expectVerifiedLocalBinding(
-            reference,
-            expectedPath: ".xcircuite/runs/\(runID)/stages/electrical-signoff/electrical-signoff/repair-plan.json",
-            store: store
+        let binding = try #require(
+            result.artifacts.first { $0.logicalID == "electrical-signoff-run-result" }
         )
-        let plan = try await store.readJSON(
-            ElectricalSignoffRepairPlan.self,
-            from: reference
-        )
-        #expect(plan.candidates.count == 1)
-        #expect(plan.candidates.first?.axis == .erc)
-        #expect(plan.candidates.first?.entity == "U1:VDD")
-        #expect(plan.candidates.first?.actions == ["insert_domain_isolation"])
-        #expect(plan.applicationPolicy.contains("new immutable design revision"))
+        let retained = try await store.readJSON(ElectricalSignoffRunResult.self, from: binding)
+        let finding = try #require(retained.axisResults[.erc]?.payload.findings.first)
+        #expect(finding.code == "fixture.erc.domain-isolation")
+        #expect(finding.entity == "U1:VDD")
+        #expect(!result.artifacts.contains { $0.logicalID.contains("repair") })
     }
 
     @Test("corpus stage persists raw artifact-bound observations", .timeLimit(.minutes(1)))

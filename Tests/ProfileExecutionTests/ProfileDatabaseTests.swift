@@ -68,8 +68,8 @@ struct ProfileDatabaseTests {
                 let (registry, plan) = try db.registrationPlan(snapshot: snapshot, reader: ProfileAuthoritylessReader(bytes: Array(JSONEncoder().encode(ProfileRegistrationRequest(profile: db.fixture.profile)))))
                 let mutation = try #require(registry.mutationRegistration(for: plan.operationKey))
                 let request = XcircuiteMutationPlanCompilationRequest(editScope: plan.editScope,
-                    sourceReferences: plan.sourceReferences, mutationInputArtifact: plan.mutationInputArtifact,
-                    designSchemaBundleDigest: snapshot.designSchemaBundleDigest, parameterHints: [:])
+                    mutationInputArtifact: plan.mutationInputArtifact, inputSchemaID: plan.inputSchemaID,
+                    designSchemaBundleDigest: snapshot.designSchemaBundleDigest)
                 await #expect(throws: ProfileExecutionError.authorityUnavailable) {
                     _ = try await mutation.compiler.compileMutationPlan(request, baseSnapshot: .init(snapshot))
                 }
@@ -111,7 +111,7 @@ struct ProfileDatabaseTests {
         #expect(result.status == .blocked && result.stages.first?.status == .blocked, "\(output)")
         _ = try await XcircuiteFlowCLICommand.run(arguments: ["approve-gate", "--project-root", db.fixture.root.path,
             "--run-id", db.fixture.runID, "--stage-id", "simulation.profile", "--verdict", "approved",
-            "--reviewer", "fixture-human"], context: context)
+            "--reviewer", "fixture-human", "--reviewer-kind", "human"], context: context)
         let resumeArguments = ["resume-run", "--project-root", db.fixture.root.path, "--runtime-config", runtimeURL.path,
             "--run-id", db.fixture.runID]
         let modelURL = db.fixture.root.appending(path: "model.sp"), originalBytes = try Data(contentsOf: modelURL)

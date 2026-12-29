@@ -27,10 +27,10 @@ struct PhysicalCandidateCLIResumeTests {
                     displayName: $0.stageID, requiresApproval: $0.stageID == "physical.review") })
             let runtime = XcircuiteFlowRuntimeSpec(executors: specs)
             try runtime.validate(projectRoot: fixture.root)
-            let ledger = try await fixture.store.loadAttestedRunLedger(runID: candidate.plan.runID)
+            let ledger = try await fixture.store.loadAttestedRunLedger(runID: candidate.change.runID)
             #expect(ledger.runManifest.status == .created && ledger.plan == nil && ledger.stages.isEmpty)
-            #expect(ledger.artifacts.contains(candidate.planArtifact) && ledger.artifacts.contains(candidate.artifacts.commitExecution))
-            #expect(dispatch.flowRequest.runID == candidate.plan.runID && dispatch.commitExecution.candidatePlanID == candidate.plan.planID)
+            #expect(ledger.artifacts.contains(candidate.changeArtifact) && ledger.artifacts.contains(candidate.artifacts.commitExecution))
+            #expect(dispatch.flowRequest.runID == candidate.change.runID && dispatch.commitExecution.designChangeID == candidate.change.changeID)
             for input in dispatch.flowRequest.stageInputs.flatMap(\.artifacts) {
                 #expect((await fixture.store.verifyArtifact(input)).isVerified)
             }
@@ -41,8 +41,8 @@ struct PhysicalCandidateCLIResumeTests {
             try PhysicalInverterCharacterizationFixture.encode(runtime).write(to: directory.appending(path: "runtime.json"))
             try PhysicalInverterCharacterizationFixture.encode(dispatch).write(to: directory.appending(path: "dispatch.json"))
             try #require(await database.provider.close() == .closed)
-            let receipt = StudioPreparationReceipt(projectRoot: fixture.root.path, runID: candidate.plan.runID,
-                candidatePlan: candidate.planArtifact, commitExecution: candidate.artifacts.commitExecution,
+            let receipt = StudioPreparationReceipt(projectRoot: fixture.root.path, runID: candidate.change.runID,
+                designChange: candidate.changeArtifact, commitExecution: candidate.artifacts.commitExecution,
                 originalMasterDigests: fixture.master.contentDigests, library: fixture.timing.library,
                 runtimePath: directory.appending(path: "runtime.json").path, dispatchPath: directory.appending(path: "dispatch.json").path)
             let bytes = try PhysicalInverterCharacterizationFixture.encode(receipt)
@@ -63,7 +63,7 @@ struct PhysicalCandidateCLIResumeTests {
             let base = prepared.base
             let candidate = prepared.candidate
             let feedback = prepared.feedback
-            let runID = candidate.plan.runID
+            let runID = candidate.change.runID
             let reviewSpec = try #require(feedback.specs.first { $0.stageID == "physical.review" })
             let orderedSpecs = feedback.specs.filter { $0.stageID != "physical.review" } + [reviewSpec]
             let stageIDs = orderedSpecs.map(\.stageID)
@@ -80,7 +80,7 @@ struct PhysicalCandidateCLIResumeTests {
             let dispatchURL = evidenceDirectory.appending(path: "dispatch.json")
             try PhysicalInverterCharacterizationFixture.encode(runtimeSpec).write(to: runtimeURL)
             try PhysicalInverterCharacterizationFixture.encode(dispatch).write(to: dispatchURL)
-            let candidateBytes = try await fixture.store.verifiedData(for: candidate.planArtifact)
+            let candidateBytes = try await fixture.store.verifiedData(for: candidate.changeArtifact)
             let commitBytes = try await fixture.store.verifiedData(for: candidate.artifacts.commitExecution)
             let candidateState = try await database.read(candidate.revision, parent: base)
 
@@ -90,7 +90,7 @@ struct PhysicalCandidateCLIResumeTests {
             let obstructionBytes = Data("Actual native PEX output directory is temporarily unavailable.\n".utf8)
             try obstructionBytes.write(to: obstruction)
             let cli = InvocationRunner(executablePath: executablePath, projectRoot: fixture.root, evidenceDirectory: evidenceDirectory)
-            let initial = try await cli.invoke("01-verify-unavailable", ["verify-candidate-plan",
+            let initial = try await cli.invoke("01-verify-unavailable", ["verify-design-change",
                 "--project-root", fixture.root.path, "--dispatch-request", dispatchURL.path, "--runtime-config", runtimeURL.path])
             #expect(initial.exitCode != 0)
             let failed = try await fixture.store.loadRunLedger(runID: runID)
@@ -242,7 +242,7 @@ struct PhysicalCandidateCLIResumeTests {
     private struct StudioPreparationReceipt: Encodable {
         let projectRoot: String
         let runID: String
-        let candidatePlan: FlowArtifactBinding
+        let designChange: FlowArtifactBinding
         let commitExecution: FlowArtifactBinding
         let originalMasterDigests: [String: String]
         let library: FlowArtifactBinding
@@ -256,10 +256,10 @@ struct PhysicalCandidateCLIResumeTests {
 
     private func unchanged(candidate: PhysicalCandidateDatabase.Candidate, candidateBytes: Data, commitBytes: Data,
         planBinding: FlowArtifactBinding, planBytes: Data, fixture: PhysicalCandidateFixture) async throws {
-        #expect(try await fixture.store.verifiedData(for: candidate.planArtifact) == candidateBytes)
+        #expect(try await fixture.store.verifiedData(for: candidate.changeArtifact) == candidateBytes)
         #expect(try await fixture.store.verifiedData(for: candidate.artifacts.commitExecution) == commitBytes)
         #expect(try await fixture.store.verifiedData(for: planBinding) == planBytes)
-        #expect(try JSONDecoder().decode(FlowRunPlan.self, from: planBytes).runID == candidate.plan.runID)
+        #expect(try JSONDecoder().decode(FlowRunPlan.self, from: planBytes).runID == candidate.change.runID)
         try fixture.originals()
     }
 

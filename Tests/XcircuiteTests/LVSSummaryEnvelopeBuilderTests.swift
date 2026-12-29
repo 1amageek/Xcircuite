@@ -121,13 +121,13 @@ struct LVSSummaryEnvelopeBuilderTests {
         ])
         #expect(envelopeReference.producer == producer)
         let feedbackSignals = try #require(envelope.evaluationResult?.feedbackSignals)
-        let repairSignals = feedbackSignals.filter { $0.signalID.hasSuffix("-repair-feedback") }
+        let findingSignals = feedbackSignals.filter { $0.signalID.hasSuffix("-finding") }
 
-        #expect(repairSignals.count == 2)
-        #expect(Set(repairSignals.map { $0.signalID }).count == 2)
-        #expect(Set(repairSignals.compactMap { $0.channelID }).count == 2)
-        #expect(repairSignals.contains { $0.channelID == "lvs-mismatch-0-lvs-model-mismatch-active-count" })
-        #expect(repairSignals.contains { $0.channelID == "lvs-mismatch-1-lvs-model-mismatch-active-count" })
+        #expect(findingSignals.count == 2)
+        #expect(Set(findingSignals.map { $0.signalID }).count == 2)
+        #expect(Set(findingSignals.compactMap { $0.channelID }).count == 2)
+        #expect(findingSignals.contains { $0.channelID == "lvs-mismatch-0-lvs-model-mismatch-active-count" })
+        #expect(findingSignals.contains { $0.channelID == "lvs-mismatch-1-lvs-model-mismatch-active-count" })
     }
 
     private func makeTemporaryRoot(_ name: String) throws -> URL {

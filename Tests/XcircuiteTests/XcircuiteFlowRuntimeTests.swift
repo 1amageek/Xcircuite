@@ -518,7 +518,7 @@ extension XcircuiteFlowRuntimeTests {
         #expect(bundle.artifacts.first(where: { $0.purpose == .stageAttempts }) != nil)
     }
 
-    @Test func runtimePersistsPlanningActionDomainSnapshot() async throws {
+    @Test func runtimeRetainsOperationCatalog() async throws {
         let root = try makeTemporaryRoot("runtime-action-domain")
         defer { removeTemporaryRoot(root) }
         let layoutURL = try writeLayout(cleanLayout(), root: root)
@@ -538,7 +538,7 @@ extension XcircuiteFlowRuntimeTests {
             request: FlowOperationRequest(
                 workspaceID: try await workspaceID(projectRoot: root),
                 runID: "run-1",
-                intent: "Run DRC and persist planning capabilities",
+                intent: "Run DRC and retain the operation catalog",
                 stages: [
                     FlowStageDefinition(
                         stageID: "007-drc",
@@ -550,13 +550,36 @@ extension XcircuiteFlowRuntimeTests {
         )
 
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
-        let snapshotPath = ".xcircuite/runs/run-1/planning/action-domain-snapshot.json"
-        let snapshot = try await store.readJSON(
-            XcircuitePlanningActionDomainSnapshot.self,
-            from: snapshotPath
+        let catalogPath = ".xcircuite/runs/run-1/operation-catalog.json"
+        let catalog = try await store.readJSON(XcircuiteOperationCatalog.self, from: catalogPath)
+        // The runtime was built from an executor instance, so it has no registered operation.
+        #expect(catalog == XcircuiteOperationCatalog(registry: .empty))
+
+        let terminalLedger = try await store.loadRunLedger(runID: "run-1")
+        let retained = try #require(terminalLedger.runManifest.artifacts.first {
+            $0.logicalID == XcircuiteOperationCatalogStore.artifactID
+        })
+        #expect(retained.path == catalogPath)
+        let evidence = try #require(terminalLedger.evidence)
+        #expect(evidence.artifacts.contains(retained.reference))
+        #expect(terminalLedger.artifacts.map(\.reference) == evidence.artifacts)
+
+        let bundle = try await DefaultFlowRunReviewBundler(
+            loader: store,
+            persistence: store
+        ).makeReviewBundle(
+            runID: "run-1",
+            workspaceID: try await workspaceID(projectRoot: root)
         )
-        #expect(snapshot.schemaVersion == 1)
-        #expect(snapshot.runID == "run-1")
+        let reviewed = bundle.artifacts.first { $0.binding.path == catalogPath }
+        #expect(reviewed?.integrity?.status == .verified)
+    }
+
+    @Test func toolCapabilityDeclarationsCoverEveryDomain() throws {
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
+            runID: "run-1",
+            generatedAt: "2026-12-29T00:00:00Z"
+        )
         #expect(Set(snapshot.domains.map(\.domainID)) == Set([
             "drc-signoff",
             "dft",
@@ -625,7 +648,7 @@ extension XcircuiteFlowRuntimeTests {
         ]) == true)
         let pexDomain = try #require(snapshot.domains.first { $0.domainID == "pex-extraction" })
         #expect(pexDomain.ownerPackages.contains("PEXEngine"))
-        #expect(pexDomain.ownerPackages.contains("Xcircuite"))
+        #expect(!pexDomain.ownerPackages.contains("Xcircuite"))
         let pexRecovery = try #require(pexDomain.operations.first {
             $0.operationID == "pex.metric-recovery-objective"
         })
@@ -640,46 +663,9 @@ extension XcircuiteFlowRuntimeTests {
             "simulation.run-tran",
             "simulation.export-metric-report",
             "simulation.summarize-run",
-            "simulation.metric-improvement-objective",
             "simulation.compare-post-layout",
             "simulation.set-netlist-parameters",
         ]) == true)
-        let simulationDomain = try #require(snapshot.domains.first { $0.domainID == "simulation-analysis" })
-        let metricImprovement = try #require(simulationDomain.operations.first {
-            $0.operationID == "simulation.metric-improvement-objective"
-        })
-        #expect(metricImprovement.maturity == .planned)
-        #expect(metricImprovement.readinessState == .declared)
-        #expect(!metricImprovement.candidateMutationExecutable)
-        #expect(metricImprovement.producedArtifacts.contains("parameter-candidates"))
-        #expect(metricImprovement.producedArtifacts.contains("numeric-repair-loop"))
-
-        let terminalLedger = try await store.loadRunLedger(runID: "run-1")
-        let manifest = terminalLedger.runManifest
-        let planningArtifact = try #require(manifest.artifacts.first {
-            $0.artifactID == XcircuitePlanningArtifactStore.actionDomainArtifactID
-        })
-        #expect(planningArtifact.path == snapshotPath)
-        #expect(planningArtifact.kind == .other)
-        #expect(planningArtifact.format == .json)
-        #expect(planningArtifact.digest.hexadecimalValue.isEmpty == false)
-        #expect(planningArtifact.byteCount > 0)
-        let evidence = try #require(terminalLedger.evidence)
-        #expect(evidence.artifacts.contains(planningArtifact.reference))
-        #expect(terminalLedger.artifacts.map(\.reference) == evidence.artifacts)
-
-        let bundle = try await DefaultFlowRunReviewBundler(
-            loader: store,
-            persistence: store
-        ).makeReviewBundle(
-            runID: "run-1",
-            workspaceID: try await workspaceID(projectRoot: root)
-        )
-        let actionDomainReviewArtifact = bundle.artifacts.first {
-            $0.purpose == .planningActionDomain
-        }
-        #expect(actionDomainReviewArtifact?.binding.path == snapshotPath)
-        #expect(actionDomainReviewArtifact?.integrity?.status == .verified)
     }
 
     @Test func runtimeResumesPersistedPlanAfterApproval() async throws {
@@ -725,11 +711,11 @@ extension XcircuiteFlowRuntimeTests {
         )
         #expect(initial.status == .blocked)
         let blockedLedger = try await store.loadRunLedger(runID: "run-1")
-        let originalActionDomainReference = try #require(blockedLedger.artifacts.first {
-            $0.logicalID == XcircuitePlanningArtifactStore.actionDomainArtifactID
+        let originalCatalogReference = try #require(blockedLedger.artifacts.first {
+            $0.logicalID == XcircuiteOperationCatalogStore.artifactID
         })
-        let originalActionDomainData = try await store.loadArtifactContent(
-            for: originalActionDomainReference
+        let originalCatalogData = try await store.loadArtifactContent(
+            for: originalCatalogReference
         )
 
         let reviewBundler = DefaultFlowRunReviewBundler(loader: store, persistence: store)
@@ -777,13 +763,13 @@ extension XcircuiteFlowRuntimeTests {
         })
         #expect(evidence.artifacts.contains(toolchainBinding.reference))
         #expect(terminalLedger.artifacts.map(\.reference) == evidence.artifacts)
-        let resumedActionDomainReference = try #require(terminalLedger.artifacts.first {
-            $0.logicalID == XcircuitePlanningArtifactStore.actionDomainArtifactID
+        let resumedCatalogReference = try #require(terminalLedger.artifacts.first {
+            $0.logicalID == XcircuiteOperationCatalogStore.artifactID
         })
-        #expect(resumedActionDomainReference == originalActionDomainReference)
+        #expect(resumedCatalogReference == originalCatalogReference)
         #expect(
-            try await store.loadArtifactContent(for: resumedActionDomainReference)
-                == originalActionDomainData
+            try await store.loadArtifactContent(for: resumedCatalogReference)
+                == originalCatalogData
         )
     }
 

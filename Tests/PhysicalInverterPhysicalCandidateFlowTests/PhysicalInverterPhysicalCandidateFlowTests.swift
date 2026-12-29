@@ -63,7 +63,7 @@ struct PhysicalInverterPhysicalCandidateFlowTests {
             let acceptedClaim = try await database.retain(accepted)
             let acceptedVerification = try await acceptedFeedback.verify(execution: accepted.execution, artifacts: accepted.artifacts, registry: acceptedRegistry)
             #expect(accepted.revision != rejected.revision)
-            #expect(accepted.plan.editScope.baseRevision == rejected.plan.editScope.baseRevision)
+            #expect(accepted.change.editScope.baseRevision == rejected.change.editScope.baseRevision)
             #expect(try await database.handle.resolve(.named(.main)) == base)
             let acceptedReview = try await review(candidate: accepted, verification: acceptedVerification,
                 verdict: .approved, base: base, generation: generation, fixture: fixture)
@@ -141,7 +141,7 @@ struct PhysicalInverterPhysicalCandidateFlowTests {
                 let liveClaim = try await maintenanceHandle.retentionStatus(operation: acceptedClaim.operation,
                     requestDigest: DesignRevisionRetentionDigest.retainingRequest(operationID: acceptedClaim.operation.operationID,
                         claimID: acceptedClaim.claimID, revision: acceptedClaim.revision,
-                        reason: DesignRevisionRetentionReason(rawValue: "human-review"), evidenceDigest: accepted.planArtifact.reference.digest,
+                        reason: DesignRevisionRetentionReason(rawValue: "human-review"), evidenceDigest: accepted.changeArtifact.reference.digest,
                         using: SHA256ContentDigester()))
                 #expect(liveClaim == .applied(acceptedClaim))
                 for revision in [base, accepted.revision] {
@@ -175,7 +175,7 @@ struct PhysicalInverterPhysicalCandidateFlowTests {
         verification: (XcircuiteVerificationDispatchResult, FlowArtifactBinding), verdict: FlowApprovalRecord.Verdict,
         base: DesignRevisionReference, generation: UInt64, fixture: PhysicalCandidateFixture) async throws -> Review {
         let diff = try #require(candidate.artifacts.revisionDiff)
-        let approval = FlowApprovalRecord(runID: candidate.plan.runID, stageID: "candidate-promotion-review", verdict: verdict,
+        let approval = FlowApprovalRecord(runID: candidate.change.runID, stageID: "candidate-promotion-review", verdict: verdict,
             reviewer: "same-inverter-human", reviewerKind: .human,
             evidence: .init(plan: candidate.artifacts.commitExecution, stageResult: verification.1, designDiff: diff))
         let approvalEncoder = JSONEncoder()
@@ -183,8 +183,8 @@ struct PhysicalInverterPhysicalCandidateFlowTests {
         let bytes = try approvalEncoder.encode(approval)
         let descriptor = ArtifactDescriptor(role: .output, kind: .report, format: .json)
         let reference = try ArtifactReference(digest: SHA256ContentDigester().digest(data: bytes), byteCount: UInt64(bytes.count), descriptor: descriptor)
-        let path = try ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.plan.runID, "approvals", "candidate-promotion-review.json"])
-        let action = FlowRunActionRecord(actionID: "approval-" + reference.digest.hexadecimalValue, runID: candidate.plan.runID,
+        let path = try ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.change.runID, "approvals", "candidate-promotion-review.json"])
+        let action = FlowRunActionRecord(actionID: "approval-" + reference.digest.hexadecimalValue, runID: candidate.change.runID,
             stageID: approval.stageID, actor: .init(kind: .human, identifier: approval.reviewer),
             actionKind: FlowRunReviewDecisionKind.approval.rawValue, status: .succeeded,
             inputs: [candidate.artifacts.commitExecution.reference, verification.1.reference, diff.reference], outputs: [reference],

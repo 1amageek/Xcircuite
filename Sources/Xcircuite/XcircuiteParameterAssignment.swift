@@ -1,20 +1,12 @@
-import Foundation
-
+/// One exact value for one exact instance parameter.
 public struct XcircuiteParameterAssignment: Codable, Sendable, Hashable {
-    public var name: String
-    public var value: Double
-    public var unit: String?
-    public var target: XcircuiteCircuitParameterTarget?
+    /// The instance parameter that receives the value.
+    public let target: XcircuiteCircuitParameterTarget
+    /// The value in the base unit of the parameter.
+    public let value: Double
 
-    public init(
-        name: String,
-        value: Double,
-        unit: String? = nil,
-        target: XcircuiteCircuitParameterTarget? = nil
-    ) {
-        self.name = name
-        self.value = value
-        self.unit = unit
+    public init(target: XcircuiteCircuitParameterTarget, value: Double) {
         self.target = target
+        self.value = value
     }
 }

@@ -100,23 +100,23 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
         #expect(!(try await store.workspaceItemExists(at: ".xcircuite/runs")))
     }
 
-    @Test("candidate plan to commit artifacts is retained as one idempotent action")
-    func retainsCandidatePlanCommitActionLineage() async throws {
+    @Test("design change to commit artifacts is retained as one idempotent action")
+    func retainsDesignChangeCommitActionLineage() async throws {
         let root = try makeTemporaryRoot()
         defer { remove(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         try await store.createWorkspace()
         let fixture = try CandidateMutationExecutionFixture()
         _ = try await prepareTestRun(runID: fixture.runID, store: store)
-        let candidatePlan = try await store.persistArtifact(
+        let designChange = try await store.persistArtifact(
             content: Data("{}".utf8),
-            logicalID: "database-candidate-plan",
+            logicalID: "design-change",
             relativePath: ArtifactRelativePath(segments: [
                 ".xcircuite",
                 "runs",
                 fixture.runID,
-                "planning",
-                "candidate-plan-v2.json",
+                "design-changes",
+                "change.json",
             ]),
             descriptor: ArtifactDescriptor(
                 role: .input,
@@ -134,26 +134,26 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
 
         let first = try await executionStore.persist(
             fixture.execution,
-            candidatePlanArtifact: candidatePlan,
+            designChangeArtifact: designChange,
             actor: actor
         )
         let replay = try await executionStore.persist(
             fixture.execution,
-            candidatePlanArtifact: candidatePlan,
+            designChangeArtifact: designChange,
             actor: actor
         )
 
         #expect(replay == first)
         let actions = try await store.loadRunActions(runID: fixture.runID)
         let action = try #require(actions.first {
-            $0.actionKind == "planning.execute-database-candidate-plan"
+            $0.actionKind == "design-change.execute"
         })
         #expect(actions.filter {
-            $0.actionKind == "planning.execute-database-candidate-plan"
+            $0.actionKind == "design-change.execute"
         }.count == 1)
         #expect(action.actor == actor)
         #expect(action.status == .succeeded)
-        #expect(action.inputs == [candidatePlan.reference])
+        #expect(action.inputs == [designChange.reference])
         #expect(action.outputs == [
             first.mutationPlan.reference,
             first.commitExecution.reference,
@@ -161,8 +161,8 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
         ])
     }
 
-    @Test("candidate plan from another run is rejected before commit artifacts")
-    func rejectsCandidatePlanFromAnotherRun() async throws {
+    @Test("design change from another run is rejected before commit artifacts")
+    func rejectsDesignChangeFromAnotherRun() async throws {
         let root = try makeTemporaryRoot()
         defer { remove(root) }
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
@@ -173,13 +173,13 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
         _ = try await prepareTestRun(runID: otherRunID, store: store)
         let otherPlan = try await store.persistArtifact(
             content: Data("{}".utf8),
-            logicalID: "database-candidate-plan",
+            logicalID: "design-change",
             relativePath: ArtifactRelativePath(segments: [
                 ".xcircuite",
                 "runs",
                 otherRunID,
-                "planning",
-                "candidate-plan-v2.json",
+                "design-changes",
+                "change.json",
             ]),
             descriptor: ArtifactDescriptor(
                 role: .input,
@@ -198,7 +198,7 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
                 workspaceStore: store
             ).persist(
                 fixture.execution,
-                candidatePlanArtifact: otherPlan,
+                designChangeArtifact: otherPlan,
                 actor: FlowRunActor(kind: .cli, identifier: "database-cli-test")
             )
         }
@@ -263,7 +263,7 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
             revisionDiff: fixture.execution.revisionDiff,
             importStageResult: retained.evidence
         )
-        let candidatePlan = try await persistCandidatePlan(
+        let designChange = try await persistDesignChange(
             runID: fixture.runID,
             store: store
         )
@@ -272,7 +272,7 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
             workspaceStore: store
         ).persist(
             execution,
-            candidatePlanArtifact: candidatePlan,
+            designChangeArtifact: designChange,
             actor: FlowRunActor(kind: .cli, identifier: "stage-import-test")
         )
 
@@ -286,11 +286,11 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
         #expect(decodedEvidence == retained.evidence)
         let action = try #require(
             try await store.loadRunActions(runID: fixture.runID).first {
-                $0.actionKind == "planning.execute-database-candidate-plan"
+                $0.actionKind == "design-change.execute"
             }
         )
         #expect(action.inputs == [
-            candidatePlan.reference,
+            designChange.reference,
             importStageEvidence.reference,
         ])
     }
@@ -389,19 +389,19 @@ struct XcircuiteCandidateMutationExecutionStoreTests {
         }
     }
 
-    private func persistCandidatePlan(
+    private func persistDesignChange(
         runID: String,
         store: XcircuiteWorkspaceStore
     ) async throws -> FlowArtifactBinding {
         try await store.persistArtifact(
             content: Data("{}".utf8),
-            logicalID: "database-candidate-plan",
+            logicalID: "design-change",
             relativePath: ArtifactRelativePath(segments: [
                 ".xcircuite",
                 "runs",
                 runID,
-                "planning",
-                "candidate-plan-v2.json",
+                "design-changes",
+                "change.json",
             ]),
             descriptor: ArtifactDescriptor(
                 role: .input,
@@ -538,7 +538,7 @@ private struct CandidateMutationExecutionFixture: Sendable {
         )
         let commit = XcircuiteCandidateCommitExecution(
             runID: runID,
-            candidatePlanID: "candidate-plan",
+            designChangeID: "design-change",
             operationKey: XcircuiteOperationKey(
                 domainID: "logic",
                 operationID: "logic.import-rtl"

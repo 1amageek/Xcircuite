@@ -135,16 +135,6 @@ public struct ElectricalSignoffFlowStageExecutor: FlowStageExecutor {
         artifacts = artifacts.filter { artifact in
             seenArtifacts.insert(artifact).inserted
         }
-        let repairPlan = ElectricalSignoffRepairPlan(runResult: runResult)
-        if !repairPlan.candidates.isEmpty {
-            let repairPlanReference = try await persistRepairPlan(repairPlan, context: context)
-            artifacts.append(repairPlanReference)
-            diagnostics.append(FlowDiagnostic(
-                severity: .warning,
-                code: "ELECTRICAL_SIGNOFF_REPAIR_PLAN_AVAILABLE",
-                message: "Typed electrical repair candidates were retained for human or agent review; applying one requires a new immutable design revision."
-            ))
-        }
         let integrityGate = StageArtifactIntegrityGateBuilder().gate(
             for: artifacts,
             projectRoot: try context.xcircuiteProjectRoot()
@@ -211,18 +201,6 @@ public struct ElectricalSignoffFlowStageExecutor: FlowStageExecutor {
         case .warning: return .warning
         case .error: return .error
         }
-    }
-
-    private func persistRepairPlan(
-        _ plan: ElectricalSignoffRepairPlan,
-        context: FlowExecutionContext
-    ) async throws -> FlowArtifactBinding {
-        try await persist(
-            plan,
-            artifactID: "electrical-signoff-repair-plan",
-            fileName: "repair-plan.json",
-            context: context
-        )
     }
 
     private func persistRunResult(

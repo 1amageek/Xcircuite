@@ -914,7 +914,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         guard !artifacts.isEmpty else {
             throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
                 runID: runID,
-                path: ".xcircuite/runs/\(runID)/planning"
+                path: ".xcircuite/runs/\(runID)"
             )
         }
         let replacement: (
@@ -949,7 +949,6 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         var normalized: [(artifact: XcircuitePreparedArtifact, path: String, destination: URL)] = []
         var paths = Set<String>()
         var references = Set<ArtifactReference>()
-        let prefix = ".xcircuite/runs/\(runID)/planning/"
         for artifact in artifacts {
             let path = try projectRelativePath(for: artifact.binding)
             let expectedBinding = try makeBinding(
@@ -963,7 +962,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             let relativePath = path.hasPrefix(runPrefix)
                 ? String(path.dropFirst(runPrefix.count))
                 : ""
-            let isActionOwnedPath = relativePath.hasPrefix("planning/")
+            let isActionOwnedPath = relativePath.hasPrefix("design-changes/")
                 || relativePath.hasPrefix("review/")
                 || relativePath.hasPrefix("actions/")
                 || relativePath.hasPrefix("release/")
@@ -1091,7 +1090,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             guard inputsAreRetained, outputsAreRetained else {
                 throw FlowRunLedgerPersistenceError.actionArtifactBindingMismatch(
                     runID: runID,
-                    path: prefix
+                    path: ".xcircuite/runs/\(runID)"
                 )
             }
             for item in normalized where fileManager.fileExists(
@@ -1551,7 +1550,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         producer: ProducerIdentity?,
         mode: FlowArtifactPersistenceMode
     ) async throws -> FlowArtifactBinding {
-        if let binding = try await persistTerminalPlanningArtifactIfRequired(
+        if let binding = try await persistTerminalOutputIfRequired(
             content: content,
             logicalID: logicalID,
             relativePath: relativePath,
@@ -1574,7 +1573,7 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
         ) { _ in }
     }
 
-    private func persistTerminalPlanningArtifactIfRequired(
+    private func persistTerminalOutputIfRequired(
         content: Data,
         logicalID: String,
         relativePath: ArtifactRelativePath,
@@ -1595,9 +1594,9 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             return nil
         }
         let relativePath = String(originalPath.dropFirst(runPrefix.count))
-        let isPlanningOutput = relativePath.hasPrefix("planning/")
+        let isAppendableOutput = relativePath.hasPrefix("design-changes/")
             || relativePath.hasPrefix("design-diffs/")
-        guard isPlanningOutput,
+        guard isAppendableOutput,
               mode == .immutable || mode == .replaceable else {
             return nil
         }
@@ -1627,10 +1626,10 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             producer: producer
         )
         let action = FlowRunActionRecord(
-            actionID: "planning.capture-artifact-\(logicalID)-\(digestToken)",
+            actionID: "run.capture-artifact-\(logicalID)-\(digestToken)",
             runID: runID,
             actor: FlowRunActor(kind: .system, identifier: "xcircuite-workspace"),
-            actionKind: "planning.captureArtifact",
+            actionKind: "run.captureArtifact",
             status: .succeeded,
             outputs: [binding.reference],
             createdAt: ledger.runManifest.finishedAt ?? ledger.runManifest.updatedAt

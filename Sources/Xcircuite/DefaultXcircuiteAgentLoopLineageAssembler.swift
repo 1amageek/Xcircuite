@@ -1,4 +1,4 @@
-/// Assembles and retains one complete planning-to-release lineage.
+/// Assembles and retains one complete change-to-release lineage.
 ///
 /// Execution remains with the operation registry, DesignDatabase, FlowRuntime,
 /// DesignFlowKernel, and ReleaseEngine. This type only joins their exact outputs.
@@ -26,9 +26,9 @@ public struct DefaultXcircuiteAgentLoopLineageAssembler:
     ) async throws(XcircuiteAgentLoopLineageAssemblyError)
         -> XcircuiteAgentLoopLineageAssemblyResult {
         guard let registration = operationRegistry.registration(
-            for: input.candidatePlan.operationKey
+            for: input.designChange.operationKey
         ) else {
-            throw .operationNotRegistered(input.candidatePlan.operationKey)
+            throw .operationNotRegistered(input.designChange.operationKey)
         }
         guard let revisionDiff = input.candidateMutation.revisionDiff,
               let revisionDiffArtifact = input.candidateMutationArtifacts
@@ -38,11 +38,10 @@ public struct DefaultXcircuiteAgentLoopLineageAssembler:
 
         let lineage = XcircuiteAgentLoopLineage(
             lineageID: input.lineageID,
-            runID: input.candidatePlan.runID,
+            runID: input.designChange.runID,
             dependencyGraph: input.resolvedEditContext.dependencyGraph,
             dependencyResolutionEvidence: input.resolvedEditContext.resolutionEvidence,
-            planningProblem: input.planningProblem,
-            candidatePlan: input.candidatePlan,
+            designChange: input.designChange,
             operationRegistration: registration,
             mutationPlan: input.candidateMutation.mutationPlan,
             commitExecution: input.candidateMutation.commitExecution,
@@ -54,14 +53,13 @@ public struct DefaultXcircuiteAgentLoopLineageAssembler:
             promotionRecord: input.promotionExecution.record,
             releaseBundle: input.releaseBundle,
             artifacts: XcircuiteAgentLoopLineage.Artifacts(
-                source: input.candidatePlan.mutationInputArtifact,
+                source: input.designChange.mutationInputArtifact,
                 dependencyGraph: input.dependencyArtifacts.graph,
                 dependencyResolutionEvidence: input.dependencyArtifacts.resolutionEvidence,
                 dependencyContentArtifacts: input.dependencyContentArtifacts,
                 dependencyVerificationArtifacts: input
                     .dependencyVerificationArtifacts,
-                planningProblem: input.planningProblemArtifact,
-                candidatePlan: input.candidatePlanArtifact,
+                designChange: input.designChangeArtifact,
                 mutationPlan: input.candidateMutationArtifacts.mutationPlan,
                 commitExecution: input.candidateMutationArtifacts.commitExecution,
                 revisionDiff: revisionDiffArtifact,

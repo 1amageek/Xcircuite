@@ -1085,9 +1085,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(!blockedExpansionAudit.missingRequirements.contains {
             $0.kind == "source-artifact-format"
         })
-        #expect(blockedExpansionAudit.suggestedActions.contains {
-            $0.actionKind == "attach-generated-layout-ready-oracle-evidence"
-        })
 
         var duplicateCasePolicy = expansionAuditPolicy
         duplicateCasePolicy.minimumCaseCount = 3
@@ -1109,10 +1106,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(duplicateCaseAudit.missingRequirements.contains {
             $0.kind == "case-count" && $0.identifier == "minimum-case-count"
         })
-        #expect(duplicateCaseAudit.suggestedActions.contains {
-            $0.actionKind == "remove-duplicate-generated-layout-corpus-case"
-                && $0.targetIdentifier == "standard-gds-drc-lvs-pex-pass"
-        })
 
         var staleSummaryReport = readyWithEvidenceReport
         staleSummaryReport.summary.caseCount = 99
@@ -1127,10 +1120,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(staleSummaryAudit.summary.duplicateCaseCount == 0)
         #expect(staleSummaryAudit.missingRequirements.contains {
             $0.kind == "case-count-mismatch" && $0.identifier == "summary-case-count"
-        })
-        #expect(staleSummaryAudit.suggestedActions.contains {
-            $0.actionKind == "regenerate-generated-layout-signoff-corpus-report"
-                && $0.targetIdentifier == "summary-case-count"
         })
 
         let expansionPolicyURL = root.appending(path: "generated-layout-coverage-audit-policy.json")
@@ -1186,7 +1175,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(!cliCoverageAudit.missingRequirements.contains {
             $0.kind == "ready-oracle-evidence"
         })
-        #expect(cliCoverageAudit.suggestedActions.isEmpty)
         #expect(cliCoverageAudit.auditArtifact?.path == ".xcircuite/validation/generated-layout-signoff/generated-layout-signoff-ladder/corpus-coverage-audit.json")
 
         let promotionAssessment = try await promotionAssessor
@@ -1205,9 +1193,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(promotionAssessment.summary.passedExternalOracleLaneCount == 3)
         #expect(promotionAssessment.blockers.contains {
             $0.code == "generated-layout-oracle-readiness-not-ready"
-        })
-        #expect(promotionAssessment.suggestedActions.contains {
-            $0.actionKind == "run-generated-layout-external-oracle-cases"
         })
         #expect(promotionAssessment.assessmentArtifact?.path == "local:xcircuite-project/.xcircuite/validation/generated-layout-signoff/generated-layout-signoff-ladder/promotion-assessment.json")
 
@@ -1354,7 +1339,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(report.summary.firstFailingGateID == "drc")
         #expect(report.summary.firstFailingFamily == .drc)
         #expect(report.summary.diagnosticCount > 0)
-        #expect(report.summary.suggestedActionCount >= 2)
         #expect(
             report.reportArtifact?.path ==
                 ".xcircuite/runs/\(runID)/reports/generated-layout-failure-ladder-generated-layout-drc-failure.json"
@@ -1371,14 +1355,6 @@ extension XcircuiteFlowRuntimeTests {
                 && $0.format == ArtifactFormat.json.rawValue
                 && $0.sha256 != nil
                 && ($0.byteCount ?? 0) > 0
-        })
-        #expect(report.suggestedActions.contains {
-            $0.stageID == "007-drc"
-                && $0.actionKind == "inspect-drc-summary"
-                && $0.evidenceArtifactIDs.contains("drc-summary")
-        })
-        #expect(report.suggestedActions.contains {
-            $0.stageID == "007-drc" && $0.actionKind == "repair-layout-geometry"
         })
 
         let alternateReport = try await collector.collectAndPersist(
@@ -1510,9 +1486,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(retryNode.attempts[0].matchedDiagnosticCodes == ["DRC_EXECUTION_ERROR"])
         #expect(!retryNode.attempts[1].shouldRetry)
         #expect(retryNode.attempts[1].retryReason == .maxAttemptsReached)
-        #expect(retryReport.suggestedActions.contains {
-            $0.stageID == "007-drc" && $0.actionKind == "inspect-tool-health"
-        })
 
         let staleRoot = try makeTemporaryRoot("generated-layout-stale-artifact-ladder")
         defer { removeTemporaryRoot(staleRoot) }
@@ -1609,19 +1582,14 @@ extension XcircuiteFlowRuntimeTests {
         func assertFailure(
             _ report: XcircuiteGeneratedLayoutFailureLadderReport,
             stageID: String,
-            family: XcircuiteGeneratedLayoutSignoffStageFamily,
-            actionKind: String
+            family: XcircuiteGeneratedLayoutSignoffStageFamily
         ) throws {
             #expect(report.runStatus == .failed)
             #expect(report.summary.firstFailingStageID == stageID)
             #expect(report.summary.firstFailingFamily == family)
-            #expect(report.summary.suggestedActionCount > 0)
             let node = try #require(report.stageNodes.first { $0.stageID == stageID })
             #expect(node.isFirstFailure)
             #expect(node.family == family)
-            #expect(report.suggestedActions.contains {
-                $0.stageID == stageID && $0.family == family && $0.actionKind == actionKind
-            })
         }
 
         let drcRoot = try makeTemporaryRoot("generated-layout-drc-coverage-failure-ladder")
@@ -1699,8 +1667,7 @@ extension XcircuiteFlowRuntimeTests {
         try assertFailure(
             drcReport,
             stageID: "007-drc",
-            family: .drc,
-            actionKind: "repair-layout-geometry"
+            family: .drc
         )
 
         let lvsRoot = try makeTemporaryRoot("generated-layout-lvs-failure-ladder")
@@ -1786,8 +1753,7 @@ extension XcircuiteFlowRuntimeTests {
         try assertFailure(
             lvsReport,
             stageID: "008-lvs",
-            family: .lvs,
-            actionKind: "compare-layout-and-schematic-netlists"
+            family: .lvs
         )
 
         let pexRoot = try makeTemporaryRoot("generated-layout-pex-failure-ladder")
@@ -1871,8 +1837,7 @@ extension XcircuiteFlowRuntimeTests {
         try assertFailure(
             pexReport,
             stageID: "009-pex",
-            family: .pex,
-            actionKind: "review-parasitic-technology-inputs"
+            family: .pex
         )
 
         let postLayoutRoot = try makeTemporaryRoot("generated-layout-post-layout-failure-ladder")
@@ -1941,8 +1906,7 @@ extension XcircuiteFlowRuntimeTests {
         try assertFailure(
             postLayoutReport,
             stageID: "030-compare",
-            family: .postLayout,
-            actionKind: "inspect-post-layout-comparison"
+            family: .postLayout
         )
         let postLayoutNode = try #require(postLayoutReport.stageNodes.first { $0.stageID == "030-compare" })
         #expect(postLayoutNode.artifactRefs.contains {
@@ -1950,10 +1914,6 @@ extension XcircuiteFlowRuntimeTests {
                 && $0.format == ArtifactFormat.json.rawValue
                 && $0.sha256 != nil
                 && ($0.byteCount ?? 0) > 0
-        })
-        #expect(postLayoutReport.suggestedActions.contains {
-            $0.actionKind == "inspect-post-layout-comparison"
-                && $0.evidenceArtifactIDs.contains("post-layout-comparison")
         })
 
         let coveragePolicy = XcircuiteGeneratedLayoutFailureLadderCoverageAuditPolicy(
@@ -1964,12 +1924,6 @@ extension XcircuiteFlowRuntimeTests {
                 .lvs,
                 .pex,
                 .postLayout,
-            ],
-            requiredSuggestedActionKinds: [
-                "repair-layout-geometry",
-                "compare-layout-and-schematic-netlists",
-                "review-parasitic-technology-inputs",
-                "inspect-post-layout-comparison",
             ],
             requiredEvidenceArtifactIDs: [
                 "drc-summary",
@@ -1992,7 +1946,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(coverageAudit.status == .satisfied)
         #expect(coverageAudit.summary.reportCount == 4)
         #expect(coverageAudit.summary.missingFirstFailingFamilies.isEmpty)
-        #expect(coverageAudit.summary.missingSuggestedActionKinds.isEmpty)
         #expect(coverageAudit.summary.missingEvidenceArtifactIDs.isEmpty)
         #expect(coverageAudit.summary.diagnosticCodeCount > 0)
 
@@ -2020,10 +1973,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(duplicateCoverageAudit.missingRequirements.contains {
             $0.kind == "report-count" && $0.identifier == "minimum-report-count"
         })
-        #expect(duplicateCoverageAudit.suggestedActions.contains {
-            $0.actionKind == "remove-duplicate-failure-ladder-report"
-                && $0.targetIdentifier == "\(drcRunID):generated-layout-drc-coverage-failure"
-        })
 
         let blockedCoveragePolicy = XcircuiteGeneratedLayoutFailureLadderCoverageAuditPolicy(
             auditID: "generated-layout-failure-ladder-blocked-coverage",
@@ -2034,9 +1983,6 @@ extension XcircuiteFlowRuntimeTests {
                 .pex,
                 .postLayout,
                 .simulation,
-            ],
-            requiredSuggestedActionKinds: [
-                "inspect-simulation-summary",
             ],
             requiredEvidenceArtifactIDs: [
                 "simulation-summary",
@@ -2055,13 +2001,6 @@ extension XcircuiteFlowRuntimeTests {
         #expect(blockedCoverageAudit.status == .incomplete)
         #expect(blockedCoverageAudit.missingRequirements.contains {
             $0.kind == "first-failing-family" && $0.identifier == "simulation"
-        })
-        #expect(blockedCoverageAudit.missingRequirements.contains {
-            $0.kind == "suggested-action-kind" && $0.identifier == "inspect-simulation-summary"
-        })
-        #expect(blockedCoverageAudit.suggestedActions.contains {
-            $0.actionKind == "add-generated-layout-failure-case"
-                && $0.targetIdentifier == "simulation"
         })
 
         let coveragePolicyURL = postLayoutRoot.appending(path: "failure-ladder-coverage-policy.json")

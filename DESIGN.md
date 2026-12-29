@@ -77,8 +77,8 @@ coverage/ambiguity validation; invalid mappings cannot invoke the domain engine
 or produce successful timing observations.
 
 XcircuiteSimulationActionDomainSupplement owns every simulation operation that
-Xcircuite implements: netlist parameter edits, run summaries, metric improvement
-planning and golden or post-layout comparison. CoreSpice declares only the
+Xcircuite implements: netlist parameter edits, run summaries and golden or
+post-layout comparison. CoreSpice declares only the
 operations it executes itself, so an ID absent from its catalog must still appear
 in the domain snapshot. XcircuiteSimulationActionDomainOwnershipTests checks this
 without a tool catalog and with the linked one.
@@ -88,7 +88,7 @@ without a tool catalog and with the linked one.
 [PEX](Sources/Xcircuite/PEX/DESIGN.md) owns explicit native reference-document and configuration identities, bounded immutable capture, and preservation of Core native/calibration contracts. Runtime composition supplies the selected backend explicitly and cannot silently select an external extractor.
 
 Domain stage execution resolves inputs, records the bound request, executes the
-domain engine and retains result/artifacts/gates. Candidate repair must re-run
+domain engine and retains result/artifacts/gates. An authored change must re-run
 affected gates before human review and same-run resume. End-to-end native closure
 and production approval remain verification obligations in the system task graph.
 

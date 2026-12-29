@@ -3,7 +3,7 @@ import DesignDatabaseCore
 
 public struct XcircuiteCandidateCommitExecution: Codable, Sendable, Hashable {
     public let runID: String
-    public let candidatePlanID: String
+    public let designChangeID: String
     public let operationKey: XcircuiteOperationKey
     public let handlerVersion: String
     public let editScope: XcircuiteDesignEditScope
@@ -15,7 +15,7 @@ public struct XcircuiteCandidateCommitExecution: Codable, Sendable, Hashable {
 
     public init(
         runID: String,
-        candidatePlanID: String,
+        designChangeID: String,
         operationKey: XcircuiteOperationKey,
         handlerVersion: String,
         editScope: XcircuiteDesignEditScope,
@@ -26,7 +26,7 @@ public struct XcircuiteCandidateCommitExecution: Codable, Sendable, Hashable {
         reconciliationCheckCount: UInt32
     ) {
         self.runID = runID
-        self.candidatePlanID = candidatePlanID
+        self.designChangeID = designChangeID
         self.operationKey = operationKey
         self.handlerVersion = handlerVersion
         self.editScope = editScope

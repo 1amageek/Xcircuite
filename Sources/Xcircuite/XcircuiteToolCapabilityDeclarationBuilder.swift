@@ -6,7 +6,7 @@ import LVSEngine
 import PEXEngine
 import DesignFlowKernel
 
-public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
+public struct XcircuiteToolCapabilityDeclarationBuilder: Sendable {
     private let operationRegistry: XcircuiteOperationRegistry
 
     public init(operationRegistry: XcircuiteOperationRegistry = .empty) {
@@ -16,19 +16,16 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
     public func snapshot(
         runID: String,
         generatedAt: String
-    ) throws -> XcircuitePlanningActionDomainSnapshot {
+    ) throws -> XcircuiteToolCapabilityDeclarations {
         try FlowIdentifierValidator().validate(runID, kind: .runID)
         let simulationDomain = try XcircuiteSimulationActionDomainSupplement().applying(
             to: canonicalDomain(CoreSpiceActionDomainExporter().snapshot())
-        )
-        let pexDomain = try XcircuitePEXActionDomainSupplement().applying(
-            to: canonicalDomain(PEXActionDomainExporter().snapshot())
         )
         var declarations = try [
             canonicalDomain(LayoutActionDomainExporter().snapshot()),
             canonicalDomain(DRCActionDomainExporter().snapshot()),
             canonicalDomain(LVSActionDomainExporter().snapshot()),
-            pexDomain,
+            canonicalDomain(PEXActionDomainExporter().snapshot()),
             simulationDomain,
             logicDesignDomain(),
             logicExecutionDomain(),
@@ -46,7 +43,7 @@ public struct XcircuiteActionDomainSnapshotBuilder: Sendable {
             .map(projectRegistryState)
             .sorted { $0.domainID < $1.domainID }
 
-        return XcircuitePlanningActionDomainSnapshot(
+        return XcircuiteToolCapabilityDeclarations(
             runID: runID,
             generatedAt: generatedAt,
             domains: domains

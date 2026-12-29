@@ -60,14 +60,9 @@ public struct XcircuiteAgentLoopLineageAuditor: Sendable {
             role: "dependencyResolutionEvidence"
         )
         try await requirePayload(
-            lineage.planningProblem,
-            from: lineage.artifacts.planningProblem,
-            role: "planningProblem"
-        )
-        try await requirePayload(
-            lineage.candidatePlan,
-            from: lineage.artifacts.candidatePlan,
-            role: "candidatePlan"
+            lineage.designChange,
+            from: lineage.artifacts.designChange,
+            role: "designChange"
         )
         try await requirePayload(
             lineage.mutationPlan,
@@ -436,7 +431,7 @@ public struct XcircuiteAgentLoopLineageAuditor: Sendable {
         }
 
         var requiredStageIDs = Set(
-            lineage.candidatePlan.verificationRequirements.compactMap { requirement in
+            lineage.designChange.verificationRequirements.compactMap { requirement in
                 requirement.kind == .flowStage ? requirement.stageID : nil
             }
         )

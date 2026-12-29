@@ -37,8 +37,8 @@ flowchart LR
 | Current fact | Evidence |
 |---|---|
 | 実行能力の正本は stage、mutation、stage-then-import を分ける immutable registry である | `Xcircuite/Sources/Xcircuite/XcircuiteOperationRegistry.swift` |
-| intent と diagnostic の変換は open raw-value source を持つ translator registry へ追加できる | `Xcircuite/Sources/Xcircuite/XcircuiteDesignIntentArtifact.swift`, `XcircuitePlanningTranslatorRegistry.swift` |
-| candidate は exact base revision、semantic graph、resolution evidence、operation ID、budget を固定する | `XcircuiteDesignEditScope.swift`, `XcircuiteCandidatePlan.swift` |
+| 設計変更は Agent または人間が作成し、Xcircuite が検査・保存する | `XcircuiteDesignChange.swift`, `XcircuiteDesignChangeArtifactStore.swift` |
+| candidate は exact base revision、semantic graph、resolution evidence、operation ID、budget を固定する | `XcircuiteDesignEditScope.swift`, `XcircuiteDesignChange.swift` |
 | candidate executor は domain plan compiler から immutable mutation plan を生成し、commit outcome を reconcile する | `XcircuiteCandidatePlanExecutor.swift` |
 | verification は exact candidate/graph/input artifact を照合して FlowRuntime へ dispatch する | `XcircuiteVerificationDispatcher.swift` |
 | FlowRuntime は custom executor と operation registry を注入できる | `XcircuiteFlowRuntime.swift` |
@@ -89,10 +89,6 @@ let operationRegistry = try XcircuiteOperationRegistry(
     blockers: declaredBlockers
 )
 
-let translatorRegistry = try XcircuitePlanningTranslatorRegistry(
-    translators: standardTranslators + [displayContribution.diagnosticTranslator]
-)
-
 let runtime = try XcircuiteFlowRuntime(
     descriptors: descriptors,
     healthResults: healthResults,
@@ -108,10 +104,10 @@ Agent は DisplayDriver 固有 facade を呼ばず、既存の typed lineage を
 initialize-workspace
 → create/open database mounts
 → resolve-database-edit-context
-→ translate intent or diagnostic
-→ propose only registered actions
-→ generate and verify candidate plan
-→ execute candidate plan
+→ list-design-operations
+→ Agent authors a design change from the specification and diagnostics
+→ submit-design-change
+→ execute-design-change
 → dispatch exact FlowRuntime verification
 → review-run / approve-gate
 → promote-candidate-reference
@@ -128,7 +124,7 @@ flowchart BT
   Domain["DisplayDriverDesign\nportable specification semantics"] --> Foundation
   Verify["DisplayDriverVerificationEngine\nstimulus + metric evaluation"] --> Domain
   Verify --> CoreSpice["CoreSpice waveform contracts"]
-  Integration["DisplayDriverXcircuiteIntegration\nregistrations and translators"] --> Domain
+  Integration["DisplayDriverXcircuiteIntegration\nstage registrations"] --> Domain
   Integration --> Verify
   Integration --> Xcircuite["Xcircuite typed composition"]
   Xcircuite --> DB["Existing P0 database integrations"]
@@ -139,7 +135,7 @@ flowchart BT
 |---|---|---|
 | `DisplayDriverDesign` | specification、scenario semantics、metric/limit、pure validator、typed diagnostic | persistence、tool execution、workspace、approval |
 | `DisplayDriverVerificationEngine` | digital trace から analog stimulus への決定的変換、waveform metric extraction、spec comparison、evidence generation | canonical mutation、process launch、Flow orchestration |
-| `DisplayDriverXcircuiteIntegration` | stage executor/factory、diagnostic translator、evidence extractor の immutable contribution | global registration、独自 planner、DB storage |
+| `DisplayDriverXcircuiteIntegration` | stage executor/factory、evidence extractor の immutable contribution | global registration、設計変更の立案、DB storage |
 | Existing domain packages | logic/circuit/layout/physical/parasitic/timing/DFT の canonical semantics | DisplayDriver product policy |
 | `Xcircuite` | exact workspace composition、registry、candidate、verification dispatch、ledger、CAS | DisplayDriver semantic rules |
 | `DesignFlowKernel` | review、approval、waiver、resume、promotion authorization | reference CAS |
@@ -262,7 +258,7 @@ custom gamma/transfer table の bytes は specification に複製せず、conten
 |---|---|---|
 | `DisplayDriverVerificationScenario` | `DisplayDriverDesign` | generic flow stage does not define display transaction/load/observation semantics |
 | `DisplayDriverMetricDefinition` | `DisplayDriverDesign` | generic scalar metric cannot derive display-specific code/line/channel relationships |
-| `DisplayDriverDiagnostic` | `DisplayDriverDesign` | Agent needs stable reason, source scenario, channel/code, and suggested objective |
+| `DisplayDriverDiagnostic` | `DisplayDriverDesign` | Agent needs stable reason, source scenario, channel/code, measured value and limit |
 | `DisplayDriverStimulusCompiler` protocol | `DisplayDriverVerificationEngine` | RTL transaction traces must be deterministically translated into analog PWL/control stimuli |
 | `DisplayDriverMetricEvaluator` protocol | `DisplayDriverVerificationEngine` | waveform-to-spec comparison is product semantics, not CoreSpice responsibility |
 | `DisplayDriverVerificationEvidence` | `DisplayDriverVerificationEngine` | scenario coverage and metric verdict must bind exact candidate/graph/input artifacts |
@@ -276,16 +272,16 @@ content reference と digest を束ねて整合性を検証する evidence と�
 
 ```mermaid
 flowchart TD
-  Intent["Specification or typed diagnostic"] --> Translate["DisplayDriver translator"]
-  Translate --> Propose["Registry-filtered action proposal"]
-  Propose --> Scope["Exact one-database edit scope"]
+  Intent["Specification or typed diagnostic"] --> Author["Agent or person authors a change"]
+  Author --> Admit["Xcircuite admission"]
+  Admit --> Scope["Exact one-database edit scope"]
   Scope --> Plan["Canonical facet mutation plan"]
   Plan --> Commit["Candidate revision + receipt"]
   Commit --> Explore["Exact diagnostic FlowRuntime stages"]
   Explore --> Evaluate["DisplayDriver metric evidence"]
   Evaluate --> Pass{"All required gates pass?"}
   Pass -->|No| Diagnostic["Typed diagnostic"]
-  Diagnostic --> Translate
+  Diagnostic --> Author
   Pass -->|Yes| Full["Full required candidate verification"]
   Full --> Review["Human review / approval"]
   Review --> CAS["Verified reference CAS"]
@@ -299,7 +295,7 @@ promotion として扱わない。promotion 前には canonical contract の Cor
 mutation は次の優先順位で再利用する。
 
 1. 既存 canonical facet replacement。
-2. 既存 database-bound numeric repair が exact circuit state に適用できる場合はそれを使う。
+2. 複数の値を比較する場合は、Agent が点を列挙した parameter sweep を使う。
 3. 変換 stage が canonical IR を生成する場合だけ stage-then-import registration を追加する。
 4. DisplayDriver 固有 mutation は、上記で表現不能な overlay semantics が証明された場合だけ追加する。
 
@@ -326,8 +322,8 @@ mutation は次の優先順位で再利用する。
 | Failure | Expected result |
 |---|---|
 | missing or digest-mismatched specification/panel model | typed unavailable/content-mismatch failure |
-| invalid cross-field specification | pure validator failure before planning |
-| unknown diagnostic or unregistered action | typed unsupported; no action is proposed |
+| invalid cross-field specification | pure validator failure before a change is authored |
+| unknown diagnostic or unregistered action | typed rejection; nothing is executed |
 | BSIM3/BSIM4 native execution request | typed unsupported; no Level 1 fallback |
 | simulation non-convergence | structured diagnostic with exact scenario and candidate |
 | stale base revision or semantic graph | candidate admission/verification rejection |
@@ -348,7 +344,7 @@ synthetic DRC/electrical rulesを使う。
 | relative corner/load sensitivity | actual process distributions or yield |
 | structural DRC/LVS and deterministic PEX | foundry signoff equivalence |
 | post-layout regression within synthetic models | device stress/leakage/reliability qualification |
-| Agent repair/review/resume/CAS behavior | tapeout readiness |
+| Authored change/review/resume/CAS behavior | tapeout readiness |
 
 high-voltage/BCD output stageを synthetic low-voltage abstractionに置き換えた場合、その
 abstraction identity と limitation を evidence に必須化する。実デバイスの stress、leakage、
@@ -388,7 +384,7 @@ generic `agent-operable-design-loop` の production release edge は弱めない
 
 ```text
 specification/diagnostic
-→ planning problem
+→ authored design change
 → registered operation + handler version
 → exact edit scope
 → mutation plan digest
@@ -420,10 +416,10 @@ flowchart LR
 | Step | Deliverable | Verification condition |
 |---|---|---|
 | A | chosen display architecture and bounded specification | no unresolved choice changes circuit topology |
-| B | portable contracts, pure validators, success/failure tests | invalid specification cannot reach planning |
+| B | portable contracts, pure validators, success/failure tests | invalid specification is rejected by the validator |
 | C | deterministic trace-to-stimulus bridge and metric evaluator | same exact inputs produce same artifact digests |
 | D | RTL/control and structural SPICE candidates | required functional/DC/transient/load gates produce typed evidence |
-| E | immutable stage/translator/extractor contribution | unregistered actions remain unavailable; no global state |
+| E | immutable stage/extractor contribution | unregistered actions remain unavailable; no global state |
 | F | canonical layout and exact physical lineage | DRC/LVS pass, PEX binds exact layout/corner |
 | G | post-layout metric delta, STA/SI/electrical evidence | every required scenario passes or remains typed failed |
 | H | two corpora, review, resume, CAS, negative production release | verification acceptance passes; production remains blocked |
@@ -451,10 +447,10 @@ critical path は A → B/C/D → E → F → G → H で、概算5–9週であ
 |---|---:|---|
 | Add `DisplayDriverDesign` package | Yes | generic intent cannot validate product-specific transfer/timing/load invariants |
 | Add `DisplayDriverVerificationEngine` package | Yes | deterministic mixed-signal stimulus and metric semantics need an owner |
-| Add `DisplayDriverXcircuiteIntegration` package | Yes | compose stages/translators without modifying Xcircuite core or using global registry |
+| Add `DisplayDriverXcircuiteIntegration` package | Yes | compose stages without modifying Xcircuite core or using global registry |
 | Add DisplayDriver database facet/adapter | No | existing P0 facets already own canonical state |
-| Add DisplayDriver-specific mutation framework | No | canonical replacement and numeric repair are first choice |
-| Change Xcircuite core registry/planner | No | current immutable extension points are sufficient |
+| Add DisplayDriver-specific mutation framework | No | canonical replacement and parameter sweep are first choice |
+| Change Xcircuite core registry | No | current immutable extension points are sufficient |
 | Change DesignDatabase | No | exact one-database candidate and artifact dependency contracts are sufficient |
 | Add circuit-studio product UI | Not initially | generic diff/evidence/review UI is the acceptance surface; specialize only after a demonstrated review gap |
 | Add production PDK qualification | No | user-selected completion target is behavioral verification |

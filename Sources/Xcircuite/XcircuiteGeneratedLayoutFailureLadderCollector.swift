@@ -40,13 +40,11 @@ public struct XcircuiteGeneratedLayoutFailureLadderCollector: Sendable {
             throw XcircuiteGeneratedLayoutFailureLadderError.missingFailure(request.runID)
         }
         let markedStageNodes = markFailurePath(stageNodes, firstFailureOrder: firstFailure.order)
-        let suggestedActions = makeSuggestedActions(stageNodes: markedStageNodes)
         return makeReport(
             request: request,
             ledger: ledger,
             bundle: bundle,
             stageNodes: markedStageNodes,
-            suggestedActions: suggestedActions,
             reportArtifact: nil
         )
     }
@@ -128,7 +126,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCollector: Sendable {
         ledger: FlowRunLedger,
         bundle: FlowRunReviewBundle,
         stageNodes: [XcircuiteGeneratedLayoutFailureLadderReport.StageNode],
-        suggestedActions: [XcircuiteGeneratedLayoutFailureLadderReport.SuggestedAction],
         reportArtifact: FlowArtifactBinding?
     ) -> XcircuiteGeneratedLayoutFailureLadderReport {
         let firstFailure = stageNodes.first(where: \.isFirstFailure)
@@ -154,194 +151,11 @@ public struct XcircuiteGeneratedLayoutFailureLadderCollector: Sendable {
                 firstFailingGateID: firstFailure?.gates.first(where: isFailingGate)?.gateID,
                 firstFailingFamily: firstFailure?.family,
                 affectedDownstreamStageIDs: affectedDownstreamStageIDs,
-                suggestedActionCount: suggestedActions.count,
                 reviewItemCount: bundle.reviewItems.count,
                 approvalCount: bundle.approvals.count
             ),
             stageNodes: stageNodes,
-            suggestedActions: suggestedActions,
             reportArtifact: reportArtifact
-        )
-    }
-
-    private func makeSuggestedActions(
-        stageNodes: [XcircuiteGeneratedLayoutFailureLadderReport.StageNode]
-    ) -> [XcircuiteGeneratedLayoutFailureLadderReport.SuggestedAction] {
-        guard let firstFailure = stageNodes.first(where: \.isFirstFailure) else {
-            return []
-        }
-        var actions: [XcircuiteGeneratedLayoutFailureLadderReport.SuggestedAction] = []
-        let evidenceArtifactIDs = firstFailure.artifactRefs.compactMap(\.artifactID).sorted()
-        let diagnosticCodes = diagnosticCodes(from: firstFailure)
-
-        if !firstFailure.artifactIssues.isEmpty {
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 0,
-                actionKind: "inspect-artifact-integrity",
-                rationale: "The first failing stage has missing or mismatched artifact integrity evidence.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-        }
-
-        switch firstFailure.family {
-        case .layout:
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 10,
-                actionKind: "inspect-layout-command-request",
-                rationale: "The generated layout stage failed before signoff could consume stable layout artifacts.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 20,
-                actionKind: "repair-layout-command",
-                rationale: "Regenerate the layout command output before rerunning DRC, LVS, or PEX.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-        case .drc:
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 10,
-                actionKind: "inspect-drc-summary",
-                rationale: "DRC is the first failing signoff gate and should drive geometry repair candidates.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 20,
-                actionKind: "repair-layout-geometry",
-                rationale: "Use DRC diagnostics and source layout refs to propose a geometry edit.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-        case .lvs:
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 10,
-                actionKind: "inspect-lvs-summary",
-                rationale: "LVS is the first failing signoff gate and should drive connectivity or device mapping repair.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 20,
-                actionKind: "compare-layout-and-schematic-netlists",
-                rationale: "Compare extracted layout connectivity against schematic netlist intent before editing.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-        case .pex:
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 10,
-                actionKind: "inspect-pex-summary",
-                rationale: "PEX is the first failing signoff gate and should drive extractor or technology input review.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 20,
-                actionKind: "review-parasitic-technology-inputs",
-                rationale: "Validate parasitic technology inputs before using extracted values for post-layout decisions.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-        case .postLayout:
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 10,
-                actionKind: "inspect-post-layout-comparison",
-                rationale: "Post-layout comparison failed after signoff artifacts were available.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 20,
-                actionKind: "propose-metric-repair",
-                rationale: "Use the metric deltas to decide whether sizing, routing, or parasitic mitigation is needed.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-        case .simulation:
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 10,
-                actionKind: "inspect-simulation-summary",
-                rationale: "Simulation is the first failing gate and should drive electrical metric repair.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-        case .other:
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 10,
-                actionKind: "inspect-stage-diagnostics",
-                rationale: "The first failing stage is not classified into a known generated-layout signoff family.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-        }
-
-        if firstFailure.attempts.contains(where: { !$0.shouldRetry && $0.retryReason == .maxAttemptsReached }) {
-            actions.append(suggestedAction(
-                stage: firstFailure,
-                index: actions.count,
-                priority: 30,
-                actionKind: "inspect-tool-health",
-                rationale: "The stage exhausted retry attempts and may require tool health or input readiness review.",
-                evidenceArtifactIDs: evidenceArtifactIDs,
-                diagnosticCodes: diagnosticCodes
-            ))
-        }
-
-        return actions.sorted { left, right in
-            if left.priority != right.priority {
-                return left.priority < right.priority
-            }
-            return left.actionID < right.actionID
-        }
-    }
-
-    private func suggestedAction(
-        stage: XcircuiteGeneratedLayoutFailureLadderReport.StageNode,
-        index: Int,
-        priority: Int,
-        actionKind: String,
-        rationale: String,
-        evidenceArtifactIDs: [String],
-        diagnosticCodes: [String]
-    ) -> XcircuiteGeneratedLayoutFailureLadderReport.SuggestedAction {
-        XcircuiteGeneratedLayoutFailureLadderReport.SuggestedAction(
-            actionID: "\(stage.stageID).\(index).\(actionKind)",
-            stageID: stage.stageID,
-            family: stage.family,
-            priority: priority,
-            actionKind: actionKind,
-            rationale: rationale,
-            evidenceArtifactIDs: evidenceArtifactIDs,
-            diagnosticCodes: diagnosticCodes
         )
     }
 
@@ -415,16 +229,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCollector: Sendable {
             code: diagnostic.code,
             message: diagnostic.message
         )
-    }
-
-    private func diagnosticCodes(
-        from stage: XcircuiteGeneratedLayoutFailureLadderReport.StageNode
-    ) -> [String] {
-        Array(Set(
-            stage.diagnostics.map(\.code)
-                + stage.gates.flatMap { $0.diagnostics.map(\.code) }
-                + stage.attempts.flatMap(\.diagnosticCodes)
-        )).sorted()
     }
 
     private func reportProjectRelativePath(runID: String, ladderID: String) -> String {

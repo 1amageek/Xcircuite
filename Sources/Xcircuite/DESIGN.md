@@ -31,8 +31,8 @@ coverage and each service rejects the gate.
 
 The host comparison service owns [elapsed-time duty measurement](../../SPEC.md).
 It uses the original pre- and post-layout grids independently of grid alignment
-for voltage deltas. The saved optional duty fraction feeds the PEX planning
-objective. A missing fraction remains absent from objective evidence.
+for voltage deltas. The saved report keeps the duty fraction optional. A missing
+fraction stays absent; it is never replaced by a default.
 
 ## Related Designs
 
@@ -554,61 +554,35 @@ executes the same canonical ledger through failure, repair, rejection, approval
 and same-run resume. Package fixtures prove decision behavior only; they do not
 grant process qualification or authorize publication.
 
-### Numeric repair selection
+### Design change admission
 
-[Exact change selection](../../SPEC.md#exact-change-selection) applies only
-to the database runner. Read the exact base through the executor's existing
-bounded snapshot reader, close it and match its source reference. A selection
-read or close failure ends the request before candidate publication. During
-ranking, use an invocation-local immutable index of exact numeric targets.
-An ambiguous target cannot prove equality. Compare integers by exact conversion
-and real numbers by equality. Do not infer the stored value from a bound.
-Filter the ranked drafts before taking the candidate prefix and assigning
-ranks. Apply the iteration prefix to the persisted selection. Empty selection
-uses the existing no-candidates error.
+```mermaid
+flowchart LR
+  Author["Agent or person"] -->|"authored JSON"| Admission["XcircuiteDesignChangeArtifactStore.admit"]
+  Catalog["XcircuiteOperationCatalog"] -->|"registered handlers"| Author
+  Admission -->|"immutable bytes in the run"| Execution["Design change execution"]
+  Execution -->|"candidate, diff, facts"| Author
+```
 
-The extra read has the same page limit as execution. Scratch space is linear
-in the base parameter count and the largest assignment vector. Release the
-index after selection. Execution still independently opens the exact revision,
-checks the source bytes and applies domain validation. Child identity, operation
-ownership, verification, termination and promotion rules remain unchanged.
+[Admission](../../SPEC.md#design-change-admission) is the only entry for a design
+decision. XcircuiteAuthoredJSONDecoder rejects unknown keys, repeated keys and null,
+because a dropped key would execute a change its author did not write. The store
+checks the run, the registered operation, handler version, input schema, exact
+verification requirements, and the retained input with its byte budget. It persists
+the authored bytes unchanged. Every failure happens before persistence and before a
+database is opened.
 
-### Planning input diagnostics
+XcircuiteOperationCatalog projects the registry. It adds no operation, order or
+recommendation. The runtime retains the catalog of each run as an immutable artifact.
 
-[Planning admission](../../SPEC.md#agent-planning-diagnostics-and-admission)
-uses FlowArtifactBinding.path for caller-visible paths. A local path is
-project-relative. Service references retain their qualified description.
-Map the local referencer's fileNotFound only at explicit input resolution.
-Other errors retain their cause. The translator binds the diagnostic report,
-the registry supplies executable actions, and the validator checks the
-projection. A diagnostic operation's declared maturity supplies no permission
-to run it. Verify these boundaries through the PEX translator, CLI, validator,
-parameter generator, plan synthesizer and selected action resolver.
+### Parameter sweep
 
-### Rejection history selectors
-
-[Feedback selection](../../SPEC.md#rejected-feedback-selection) is owned by
-candidate generation. A review suggestion may name a logical binding or its
-digest-derived identity. Match both against a single run manifest. Resolve
-at most one binding in a single pass and reject ambiguity across snapshots.
-Read and verify the selected bytes once using the workspace reader and its
-existing page, total-byte, work and duration limits. Parse those same bytes,
-check record run IDs and feed the summary into scoring. A path supplied alone
-continues to support an external project file. The runtime does not infer
-the newest snapshot from lexical path order.
-
-### Terminal rejection snapshots
-
-[Terminal rejection history](../../SPEC.md#terminal-rejection-history) has
-two owners. The planning store reconstructs the chain in ledger action order
-from the canonical pre-terminal materialization, then follows exact output
-references among rejection bindings. It verifies the selected bytes and
-rejection IDs. Each attempt owns its decoded values and proposed snapshot.
-The workspace store compares the read revision inside the existing exclusive
-workspace transaction before publishing any files. Stale reads return the
-kernel concurrent-update error for bounded reread and recomputation. Existing
-action callers retain their public API and replay semantics. No new persisted
-fields, process locks or mutable shared state are required.
+[Sweep execution](../../SPEC.md#parameter-sweep) validates every point against one
+exact base before the first child run. The runner reads the base through the bounded
+snapshot reader and closes it before execution. Points run in request order. The
+runner decides only equality with the base and the requested completion rule.
+An unknown commit outcome stops the sweep and leaves the point unresolved.
+XcircuiteParameterSweepRunnerTests covers the outcomes with a SQLite database.
 
 ### Explicit golden transient controls
 

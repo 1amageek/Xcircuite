@@ -221,9 +221,8 @@ struct XcircuiteFlowCLIStandaloneComposition: Sendable {
         "inspect-database-retention",
         "promote-candidate-reference",
         "reconcile-candidate-reference-promotion",
-        "execute-candidate-plan",
-        "run-numeric-repair-loop",
-        "run-selected-suggested-action",
+        "execute-design-change",
+        "run-parameter-sweep",
     ]
 }
 

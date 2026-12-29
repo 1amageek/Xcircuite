@@ -6,11 +6,11 @@ import Testing
 struct XcircuiteSimulationActionDomainOwnershipTests {
     /// Operations that Xcircuite implements and must declare without help from CoreSpice.
     private static let ownedArtifacts: [String: Set<String>] = [
-        "simulation.set-netlist-parameters": ["spice-netlist", "parameter-edit-report"],
+        "simulation.set-netlist-parameters": ["spice-netlist"],
         "simulation.summarize-run": ["simulation-summary"],
     ]
 
-    @Test func planningOperationsDoNotDependOnTheToolCatalog() throws {
+    @Test func ownedOperationsDoNotDependOnTheToolCatalog() throws {
         let empty = XcircuiteActionDomain(
             schemaVersion: 1, domainID: "simulation-analysis", ownerPackages: ["CoreSpice"], operations: [])
         let domain = XcircuiteSimulationActionDomainSupplement().applying(to: empty)
@@ -19,11 +19,11 @@ struct XcircuiteSimulationActionDomainOwnershipTests {
             let operation = try #require(domain.operations.first { $0.operationID == id })
             #expect(Set(operation.producedArtifacts) == artifacts)
         }
-        #expect(domain.operations.contains { $0.operationID == "simulation.metric-improvement-objective" })
+        #expect(!domain.operations.contains { $0.operationID == "simulation.metric-improvement-objective" })
     }
 
     @Test func snapshotDeclaresEachOperationOnceWithTheUsedCoreSpiceCatalog() throws {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "ownership", generatedAt: "2026-12-29T00:00:00Z")
         let domain = try #require(snapshot.domains.first { $0.domainID == "simulation-analysis" })
         let ids = domain.operations.map(\.operationID)

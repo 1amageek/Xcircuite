@@ -1,65 +1,74 @@
 import DesignFlowKernel
 import Foundation
 
-public struct XcircuiteCandidatePlan: Codable, Sendable, Hashable {
-    public static let currentSchemaVersion = 2
+/// A design change authored by an agent or a person.
+///
+/// Xcircuite admits, executes, and records a change exactly as its author wrote it.
+/// It never derives the operation, the target, or a value.
+public struct XcircuiteDesignChange: Codable, Sendable, Hashable {
+    /// The schema version accepted by this implementation.
+    public static let currentSchemaVersion = 1
 
+    /// The schema version of the encoded change.
     public let schemaVersion: Int
-    public let planID: String
-    public let problemID: String
+    /// The identifier chosen by the author.
+    public let changeID: String
+    /// The run that records the change.
     public let runID: String
-    public let sourceProblemRef: XcircuitePlanningReference
-    public let sourceReferences: [XcircuitePlanningReference]
+    /// The agent or person who decided the change.
+    public let author: FlowRunActor
+    /// Retained artifacts on which the author based the decision.
+    public let basis: [FlowArtifactBinding]
+    /// The retained artifact holding the exact content to apply.
     public let mutationInputArtifact: FlowArtifactBinding
+    /// The target database, the exact base revision, and the resource budget.
     public let editScope: XcircuiteDesignEditScope
+    /// The registered operation that applies the change.
     public let operationKey: XcircuiteOperationKey
+    /// The handler version the author wrote the change for.
     public let handlerVersion: String
+    /// The schema of the mutation input.
     public let inputSchemaID: String
-    public let parameterHints: [String: PlanningParameterValue]
+    /// The verification the author requires for the candidate.
     public let verificationRequirements: [XcircuiteVerificationRequirement]
 
+    /// Creates a change from the decisions of its author.
     public init(
-        planID: String,
-        problemID: String,
+        changeID: String,
         runID: String,
-        sourceProblemRef: XcircuitePlanningReference,
-        sourceReferences: [XcircuitePlanningReference],
+        author: FlowRunActor,
+        basis: [FlowArtifactBinding] = [],
         mutationInputArtifact: FlowArtifactBinding,
         editScope: XcircuiteDesignEditScope,
         operationKey: XcircuiteOperationKey,
         handlerVersion: String,
         inputSchemaID: String,
-        parameterHints: [String: PlanningParameterValue],
         verificationRequirements: [XcircuiteVerificationRequirement]
     ) {
         self.schemaVersion = Self.currentSchemaVersion
-        self.planID = planID
-        self.problemID = problemID
+        self.changeID = changeID
         self.runID = runID
-        self.sourceProblemRef = sourceProblemRef
-        self.sourceReferences = sourceReferences
+        self.author = author
+        self.basis = basis
         self.mutationInputArtifact = mutationInputArtifact
         self.editScope = editScope
         self.operationKey = operationKey
         self.handlerVersion = handlerVersion
         self.inputSchemaID = inputSchemaID
-        self.parameterHints = parameterHints
         self.verificationRequirements = verificationRequirements
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion
-        case planID
-        case problemID
+        case changeID
         case runID
-        case sourceProblemRef
-        case sourceReferences
+        case author
+        case basis
         case mutationInputArtifact
         case editScope
         case operationKey
         case handlerVersion
         case inputSchemaID
-        case parameterHints
         case verificationRequirements
     }
 
@@ -70,38 +79,21 @@ public struct XcircuiteCandidatePlan: Codable, Sendable, Hashable {
             throw DecodingError.dataCorruptedError(
                 forKey: .schemaVersion,
                 in: container,
-                debugDescription: "Expected candidate plan schema version \(Self.currentSchemaVersion)."
+                debugDescription: "Expected design change schema version \(Self.currentSchemaVersion)."
             )
         }
-        planID = try container.decode(String.self, forKey: .planID)
-        problemID = try container.decode(String.self, forKey: .problemID)
+        changeID = try container.decode(String.self, forKey: .changeID)
         runID = try container.decode(String.self, forKey: .runID)
-        sourceProblemRef = try container.decode(
-            XcircuitePlanningReference.self,
-            forKey: .sourceProblemRef
-        )
-        sourceReferences = try container.decode(
-            [XcircuitePlanningReference].self,
-            forKey: .sourceReferences
-        )
+        author = try container.decode(FlowRunActor.self, forKey: .author)
+        basis = try container.decode([FlowArtifactBinding].self, forKey: .basis)
         mutationInputArtifact = try container.decode(
             FlowArtifactBinding.self,
             forKey: .mutationInputArtifact
         )
-        editScope = try container.decode(
-            XcircuiteDesignEditScope.self,
-            forKey: .editScope
-        )
-        operationKey = try container.decode(
-            XcircuiteOperationKey.self,
-            forKey: .operationKey
-        )
+        editScope = try container.decode(XcircuiteDesignEditScope.self, forKey: .editScope)
+        operationKey = try container.decode(XcircuiteOperationKey.self, forKey: .operationKey)
         handlerVersion = try container.decode(String.self, forKey: .handlerVersion)
         inputSchemaID = try container.decode(String.self, forKey: .inputSchemaID)
-        parameterHints = try container.decode(
-            [String: PlanningParameterValue].self,
-            forKey: .parameterHints
-        )
         verificationRequirements = try container.decode(
             [XcircuiteVerificationRequirement].self,
             forKey: .verificationRequirements

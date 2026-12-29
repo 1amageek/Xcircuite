@@ -3,6 +3,50 @@
 [Package design](DESIGN.md) defines composition. The [host module](Sources/Xcircuite/DESIGN.md)
 owns comparison of already generated waveform artifacts.
 
+## Responsibility boundary
+
+An agent or a person authors every design change. Xcircuite admits, executes and
+records it. The governing rule is the workspace
+[responsibility separation](../../AGENTS.md).
+
+| Concern | Caller supplies | Xcircuite returns |
+|---|---|---|
+| Design change | Operation, target, values, exact base revision, budget and author | Admission result, candidate revision, exact diff |
+| Parameter sweep | Every point, its order and the verification for each point | One recorded outcome per point |
+| Verification | Requirements and their criteria | Dispatch results, verdicts and evidence |
+| Approval | Verdict, reviewer and reviewer kind | Recorded decision and promotion eligibility |
+
+Xcircuite must not derive an objective, operation, edit amount, weight, ranking,
+topology, device size, layout constraint or retry from a diagnostic. No public API,
+command, artifact, catalog entry or diagnostic may carry such a proposal.
+Diagnostic actions are limited to correcting an input that violates a contract.
+
+| Acceptance | Evidence required |
+|---|---|
+| No planning surface | The command list, public API and operation catalog contain no planning, proposal, ranking, learning or sizing operation. A removed command fails as unknown. |
+| Failure stays a fact | A failed DRC, LVS, PEX or simulation stage reports location, measurement and limit without an edit proposal. |
+| Catalog is truthful | Every listed operation has a registered executable handler. |
+
+## Design change admission
+
+A design change names its author, run, operation, handler version, input schema,
+retained input artifact, exact edit scope and verification requirements. It does not
+require a planning problem. The caller submits it through the CLI or the public API.
+Both use the same admission and store the admitted bytes as an immutable artifact.
+
+| Input | Expected result |
+|---|---|
+| Change written by a caller without any Xcircuite generator | Admitted, executed and committed as a candidate revision; main is unchanged |
+| Missing author | Decoding fails and nothing is stored |
+| Unknown JSON key or duplicate key | Rejected with the key and its location |
+| Unregistered operation, wrong handler version or schema | Typed rejection naming the expected and actual value |
+| Fewer or different verification requirements than the operation requires | Typed rejection |
+| Input artifact absent, altered or over budget | Rejected before the database is opened |
+| Stale base revision | Rejected; Xcircuite does not rebase |
+
+Execution applies the admitted change exactly once per scoped operation ID. The
+existing commit reconciliation, retention and import rules are unchanged.
+
 ## Golden corpus diagnostics
 
 The corpus runner must describe a typed undefined parameter failure with
@@ -39,7 +83,7 @@ elapsed time at or above the midpoint of its extrema. Each interval is linear.
 Zero-duration intervals contribute no time. A trace spanning no time or an
 unrepresentable duration has no duty measurement. Preserve existing transition,
 frequency and gate semantics. Re-evaluate historical measurements from the
-original CSV before reusing them for planning.
+original CSV before comparing them with a new result.
 
 | Path | Acceptance |
 |---|---|
@@ -50,56 +94,30 @@ Only invocation-local scalar arithmetic changes. The host service requires
 linear time and constant extra storage for the measurement. No new state
 transition, shared mutable state, lifecycle or persisted field is introduced.
 
-## Standalone numeric repair
+## Parameter sweep
 
-The [CLI composition](Sources/XcircuiteFlowCLISupport/DESIGN.md) must pass
-`run-numeric-repair-loop` through the existing authenticated host selection.
-Its help remains available without opening storage. No configuration means
-no implicit authority. An invalid configuration must fail before run access.
+A sweep request lists every point explicitly. Each point assigns a value to exact
+instance parameters. Points run in the given order against the same exact base, each
+in its own child run and scoped database operation.
 
-Exercise the normal command entry point with a managed SQLite database, a
-retained planning problem and source, an exact base and a bounded candidate.
-Require committed candidate evidence and a typed rejection for an independent
-LVS mismatch. Reopen the database and verify that main is unchanged.
-The command reuses existing session, shutdown and candidate transitions.
-
-### Exact change selection
-
-The default generator includes a nominal reference. For a database repair,
-compare whole assignment vectors to the exact source-bound revision before
-applying either count limit. A reference equal to that revision must not
-consume a candidate or child slot. Keep changed nominals in rank order.
-Only proven identical, valid numeric targets can be removed. Missing,
-duplicated, nonnumeric or unrepresentable targets still reach normal typed
-validation. Ordinary planning retains its reference.
+The request selects one completion rule: run every point, or stop after the first
+point that passes all of its verification requirements. Xcircuite does not generate,
+reorder, skip, merge or add points.
 
 | Condition | Evidence required |
 |---|---|
-| One slot, base is nominal | A distinct committed child, verified patched value, independent LVS rejection and unchanged main |
-| One slot, different nominal | Nominal edit remains first |
-| Only unchanged values | No candidate execution and explicit empty-selection error |
-| Unknown target | Failed preparation child and original typed error |
-| Unreadable or mismatched base | Selection failure before any child |
+| Two valid points | Two outcomes in request order, distinct candidates and unchanged main |
+| Point equal to the base | Reported as unchanged, without a candidate; other points still run |
+| Point rejected by LVS or simulation | The verdict and its evidence are retained; the next requested point runs |
+| Unknown or duplicated target | The whole request fails before the first child run |
+| Unknown commit outcome | The sweep stops and reports the point as unresolved |
+| Empty point list | Typed rejection |
 
-The [bounded admission model](docs/formal/RepairSelection.tla) checks
-read failure, ordered admission, limits and absence of unchanged children.
-The actual numeric comparison, SQLite close, artifact identity and LVS outcome
-require runtime tests.
+## Approval identity
 
-## Agent planning diagnostics and admission
-
-Repair workflows consume [workspace artifact bindings](Sources/Xcircuite/DESIGN.md).
-For explicit missing metric reports, planning must throw explicitPathNotFound
-with the original project path. Tampered local inputs to parameter generation
-and plan synthesis must fail with the same path as the retained binding, plus
-the integrity status. Service availability remains qualified.
-
-PEX translation must retain the exact summary identity, input references,
-violations and repair objectives. Only a registered mutation can make an
-objective executable. Without one, validation must diagnose the unregistered
-actions and CLI generation must refuse publication. Selected operations that
-need exact execution or verification inputs must keep requiring those inputs.
-Existing lifecycle, authorization and dispatch transitions are unchanged.
+Every approval request states the reviewer kind. Neither the CLI nor a decoder
+supplies a default. An omission fails before a record is written. A promotion or
+release that requires a human reviewer rejects every other kind.
 
 ## Candidate evidence acceptance
 
@@ -118,41 +136,18 @@ ownership, execution limits or authorization.
 
 For the candidate DRC attestation, the caller must pin the fixture policy in
 the requirement before checking the stage result. Keep rejecting an unrelated
-commit receipt in place of the actual layout. For selected CLI actions, use a
-registry with both verification stages required by the layout facet. A
-semantic selection alone cannot supply exact verification inputs. Regeneration
-must consume the retained rejection and name the registered layout operation
-in the persisted draft. Draft generation makes no claim of an executed edit.
+commit receipt in place of the actual layout. Execute submitted changes with a
+registry holding both verification stages required by the layout facet.
 
 Apply the same caller-pinned assessment to standard mask handoff to LVS.
 The runtime must verify every declared layout format and retain the actual
-comparison result. For DRC, LVS and PEX draft translation against an empty
-registry, validate each hint and require exactly one maturity mismatch and
-one missing mutation error per action. Keep the positive registered DRC
-proposal and the CLI refusal for missing registry coverage.
+comparison result. Submitting a change against an empty registry must fail with
+the unregistered operation key and store nothing.
 
 The runtime spec rejects simultaneous LVS layout netlist and mask inputs, and
 simultaneous PEX source path and reference inputs. Report the exact stage and
 fields before any execution. The CLI must block DRC without required corpus
 evidence, select no tool and retain the rejection in the toolchain manifest.
-
-## Rejected feedback selection
-
-Candidate generation and symbolic planner families must resolve a requested
-rejection history from the same run by logical ID or exact content ID.
-A supplied path narrows the selection. Explicit identifiers with no match,
-ambiguous matches, non-text bindings, content changes and foreign runs must
-fail before publishing a draft. Only absence of the implicit default permits
-empty feedback. Preserve explicit project-relative file input without an ID.
-Verify CLI dispatch by content ID and by logical ID, invalid selections and
-tampered bytes. Require the resulting trace to retain the selected path and
-feedback counts. This changes selection and reading, without modifying
-publication transitions, authorization or ledger state.
-
-Verify refreshed audits against the new manifest binding. Reading the
-superseded digest must fail. Calibration traces must contain the complete
-references of the threshold profile, cost calibration and Pareto candidates.
-Check ambiguous, missing, mismatched and tampered feedback before publishing.
 
 ## Manifest coverage diagnostics
 
@@ -166,26 +161,6 @@ DRC and LVS retain their path-based lookup and independent producer checks.
 Verify these cases in the PEX and signoff executor suites. This is a local
 comparison of immutable records with no change to publication or storage.
 
-## Terminal rejection history
-
-A completed run keeps its original rejection file immutable. A successful
-post-run rejection appends exactly one distinct rejection ID to the last
-retained history, including any entries from before completion. Publish
-the new JSONL snapshot and the action referencing its predecessor together.
-Reject broken chains, duplicate IDs, wrong-run records and tampered bytes.
-Concurrent writers may retry a stale read within the existing eight-attempt
-budget. A stale writer must never publish a divergent history. Preserve
-explicit snapshot selection and refuse ambiguous feedback selectors.
-
-| Check | Evidence required |
-|---|---|
-| Read → publish → reload | Preserve the original bytes and every prefix, with exact action inputs and outputs. |
-| Two writers | Serialize distinct records without losing either, reject replay of a duplicate and refuse stale publication. |
-| Invalid history | Fail before a new snapshot or ledger revision becomes visible. |
-
-The bounded [history model](docs/formal/RejectionHistory.tla) checks the
-ordering rule. File attestation and transaction behavior require host tests.
-
 ## Simulation resource diagnostics
 
 An ordinary simulation stage must expose native preparation capacity refusal
@@ -198,17 +173,14 @@ subject to the existing retry policy. Unclassified transient failures retain
 the generic code. Recheck real distributed RC runs and a comparison failure
 after two successful simulations.
 
-## Candidate preflight diagnostics
+## Design change preflight diagnostics
 
-An integrity gate requires the project root of its workspace. Block absent
+An integrity check requires the project root of its workspace. Block absent
 or different roots before reading. On the matching root, preserve the
 workspace verifier's typed integrity findings including expected and actual
-digests or byte counts. Verify each failure and successful reads in the
-candidate verifier suite. Rejection classifications identify exact artifact
-content IDs as defined by CircuiteFoundation. Logical labels alone do not
-distinguish snapshots. Check symbolic bindings using both an unregistered
-operation and a registered mutation at its projected maturity. This changes
-only preflight checks and diagnostic reporting, without new state or I/O.
+digests or byte counts. Rejections identify exact artifact content IDs as
+defined by CircuiteFoundation. Logical labels alone do not distinguish
+snapshots.
 
 ## Native stream-out attribution
 
@@ -296,8 +268,8 @@ The schema 5 assessor must require the exact electrical-signoff operation ID
 exported by the electrical domain in standalone, Agent and post-layout coverage.
 The standalone verification gate uses that same key. Removal of the operation
 must expose missing coverage, including its gate, even if the domain remains.
-With an empty registry declared operations remain planned. The API and CLI
-must request implementation and test evidence, and must not infer readiness,
+With an empty registry no operation is executable. The API and CLI must report
+the missing registration and test evidence, and must not infer readiness,
 execution authority or qualification from declarations.
 
 ## Pole-zero flow evidence

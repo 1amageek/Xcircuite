@@ -3,7 +3,7 @@ import CircuiteFoundationCrypto
 import DesignDatabaseCore
 import DesignFlowKernel
 
-public struct XcircuiteCandidatePlanExecutor: Sendable {
+public struct XcircuiteDesignChangeExecutor: Sendable {
     private let operationRegistry: XcircuiteOperationRegistry
     private let maximumReconciliationCheckCount: UInt32
 
@@ -19,31 +19,31 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
     }
 
     public func execute(
-        _ plan: XcircuiteCandidatePlan,
+        _ change: XcircuiteDesignChange,
         using database: any DesignDatabaseHandle
-    ) async throws(XcircuiteCandidatePlanExecutorError)
+    ) async throws(XcircuiteDesignChangeExecutorError)
         -> XcircuiteCandidateMutationExecution {
-        try validate(plan, database: database)
+        try validate(change, database: database)
         guard let registration = operationRegistry.registration(
-            for: plan.operationKey
+            for: change.operationKey
         ) else {
-            throw .mutationRegistrationUnavailable(plan.operationKey)
+            throw .mutationRegistrationUnavailable(change.operationKey)
         }
         switch registration.kind {
         case .mutation:
             guard let mutation = operationRegistry.mutationRegistration(
-                for: plan.operationKey
+                for: change.operationKey
             ) else {
-                throw .mutationRegistrationUnavailable(plan.operationKey)
+                throw .mutationRegistrationUnavailable(change.operationKey)
             }
             let compiled = try await compile(
-                plan,
+                change,
                 using: database,
                 compiler: mutation.compiler
             )
             let commitExecution = try await submit(
                 compiled.mutationPlan,
-                candidatePlan: plan,
+                designChange: change,
                 allowedFacets: mutation.targetFacetIDs,
                 using: database
             )
@@ -58,23 +58,23 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
                 revisionDiff: revisionDiff
             )
         case .stageThenImport:
-            throw .stageResultRequired(plan.operationKey)
+            throw .stageResultRequired(change.operationKey)
         case .stage:
-            throw .mutationRegistrationUnavailable(plan.operationKey)
+            throw .mutationRegistrationUnavailable(change.operationKey)
         }
     }
 
     public func execute(
-        _ plan: XcircuiteCandidatePlan,
+        _ change: XcircuiteDesignChange,
         importing retainedStageResult: XcircuiteVerifiedImportStageResult,
         using database: any DesignDatabaseHandle
-    ) async throws(XcircuiteCandidatePlanExecutorError)
+    ) async throws(XcircuiteDesignChangeExecutorError)
         -> XcircuiteCandidateMutationExecution {
-        try validate(plan, database: database)
+        try validate(change, database: database)
         guard let registration = operationRegistry.stageThenImportRegistration(
-            for: plan.operationKey
+            for: change.operationKey
         ) else {
-            throw .stageThenImportRegistrationUnavailable(plan.operationKey)
+            throw .stageThenImportRegistrationUnavailable(change.operationKey)
         }
         let stageResult = retainedStageResult.result
         guard stageResult.stageID == registration.spec.stageID else {
@@ -87,14 +87,14 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
             throw .unsuccessfulStageResult(stageID: stageResult.stageID)
         }
         let compiled = try await compileImport(
-            plan,
+            change,
             stageResult: stageResult,
             using: database,
             planner: registration.importPlanner
         )
         let commitExecution = try await submit(
             compiled.mutationPlan,
-            candidatePlan: plan,
+            designChange: change,
             allowedFacets: registration.targetFacetIDs,
             using: database
         )
@@ -112,43 +112,42 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
     }
 
     private func validate(
-        _ plan: XcircuiteCandidatePlan,
+        _ change: XcircuiteDesignChange,
         database: any DesignDatabaseHandle
-    ) throws(XcircuiteCandidatePlanExecutorError) {
+    ) throws(XcircuiteDesignChangeExecutorError) {
         do {
-            try XcircuiteCandidatePlanValidator(
+            try XcircuiteDesignChangeValidator(
                 operationRegistry: operationRegistry
-            ).validate(plan)
+            ).validate(change)
         } catch {
-            throw .invalidPlan(error)
+            throw .invalidChange(error)
         }
-        guard database.databaseID == plan.editScope.databaseID else {
+        guard database.databaseID == change.editScope.databaseID else {
             throw .databaseHandleMismatch
         }
     }
 
     private func compilationRequest(
-        for plan: XcircuiteCandidatePlan,
+        for change: XcircuiteDesignChange,
         designSchemaBundleDigest: ContentDigest
     ) -> XcircuiteMutationPlanCompilationRequest {
         XcircuiteMutationPlanCompilationRequest(
-            editScope: plan.editScope,
-            sourceReferences: plan.sourceReferences,
-            mutationInputArtifact: plan.mutationInputArtifact,
-            designSchemaBundleDigest: designSchemaBundleDigest,
-            parameterHints: plan.parameterHints
+            editScope: change.editScope,
+            mutationInputArtifact: change.mutationInputArtifact,
+            inputSchemaID: change.inputSchemaID,
+            designSchemaBundleDigest: designSchemaBundleDigest
         )
     }
 
     private func compile(
-        _ plan: XcircuiteCandidatePlan,
+        _ change: XcircuiteDesignChange,
         using database: any DesignDatabaseHandle,
         compiler: any XcircuiteMutationPlanCompiling
-    ) async throws(XcircuiteCandidatePlanExecutorError) -> (
+    ) async throws(XcircuiteDesignChangeExecutorError) -> (
         mutationPlan: DesignMutationPlan,
         revisionDiffBudget: DesignRevisionDiffBudget
     ) {
-        let snapshot = try await openBaseSnapshot(plan, using: database)
+        let snapshot = try await openBaseSnapshot(change, using: database)
         let revisionDiffBudget: DesignRevisionDiffBudget
         do {
             revisionDiffBudget = try makeRevisionDiffBudget(snapshot)
@@ -159,7 +158,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         do {
             let mutationPlan = try await compiler.compileMutationPlan(
                 compilationRequest(
-                    for: plan,
+                    for: change,
                     designSchemaBundleDigest: snapshot.designSchemaBundleDigest
                 ),
                 baseSnapshot: DesignReadSnapshotView(snapshot)
@@ -169,22 +168,22 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         } catch {
             _ = await snapshot.close()
             throw .compilerFailed(
-                operation: plan.operationKey,
+                operation: change.operationKey,
                 reason: String(describing: error)
             )
         }
     }
 
     private func compileImport(
-        _ plan: XcircuiteCandidatePlan,
+        _ change: XcircuiteDesignChange,
         stageResult: FlowStageResult,
         using database: any DesignDatabaseHandle,
         planner: any XcircuiteDesignImportPlanning
-    ) async throws(XcircuiteCandidatePlanExecutorError) -> (
+    ) async throws(XcircuiteDesignChangeExecutorError) -> (
         mutationPlan: DesignMutationPlan,
         revisionDiffBudget: DesignRevisionDiffBudget
     ) {
-        let snapshot = try await openBaseSnapshot(plan, using: database)
+        let snapshot = try await openBaseSnapshot(change, using: database)
         let revisionDiffBudget: DesignRevisionDiffBudget
         do {
             revisionDiffBudget = try makeRevisionDiffBudget(snapshot)
@@ -196,7 +195,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
             let mutationPlan = try await planner.compileImportMutationPlan(
                 stageResult: stageResult,
                 request: compilationRequest(
-                    for: plan,
+                    for: change,
                     designSchemaBundleDigest: snapshot.designSchemaBundleDigest
                 ),
                 baseSnapshot: DesignReadSnapshotView(snapshot)
@@ -206,28 +205,28 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         } catch {
             _ = await snapshot.close()
             throw .compilerFailed(
-                operation: plan.operationKey,
+                operation: change.operationKey,
                 reason: String(describing: error)
             )
         }
     }
 
     private func openBaseSnapshot(
-        _ plan: XcircuiteCandidatePlan,
+        _ change: XcircuiteDesignChange,
         using database: any DesignDatabaseHandle
-    ) async throws(XcircuiteCandidatePlanExecutorError) -> any DesignReadSnapshot {
+    ) async throws(XcircuiteDesignChangeExecutorError) -> any DesignReadSnapshot {
         let snapshot: any DesignReadSnapshot
         do {
-            snapshot = try await database.openSnapshot(at: plan.editScope.baseRevision)
+            snapshot = try await database.openSnapshot(at: change.editScope.baseRevision)
         } catch let error {
             throw .database(error)
         }
-        guard snapshot.dependencyRootDigest == plan.editScope.dependencyRootDigest else {
+        guard snapshot.dependencyRootDigest == change.editScope.dependencyRootDigest else {
             _ = await snapshot.close()
             throw .baseSnapshotScopeMismatch(field: "dependencyRootDigest")
         }
         guard snapshot.semanticDependencyGraphDigest
-            == plan.editScope.semanticGraphDigest else {
+            == change.editScope.semanticGraphDigest else {
             _ = await snapshot.close()
             throw .baseSnapshotScopeMismatch(field: "semanticGraphDigest")
         }
@@ -236,7 +235,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
 
     private func makeRevisionDiffBudget(
         _ snapshot: any DesignReadSnapshot
-    ) throws(XcircuiteCandidatePlanExecutorError) -> DesignRevisionDiffBudget {
+    ) throws(XcircuiteDesignChangeExecutorError) -> DesignRevisionDiffBudget {
         guard let schemaMemberCount = UInt64(
             exactly: snapshot.designSchemaBundle.members.count
         ) else {
@@ -255,7 +254,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         for execution: XcircuiteCandidateCommitExecution,
         budget: DesignRevisionDiffBudget,
         using database: any DesignDatabaseHandle
-    ) async throws(XcircuiteCandidatePlanExecutorError) -> DesignRevisionDiff? {
+    ) async throws(XcircuiteDesignChangeExecutorError) -> DesignRevisionDiff? {
         guard case .committed(let receipt) = execution.commitResult else {
             return nil
         }
@@ -311,20 +310,20 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
 
     private func submit(
         _ mutationPlan: DesignMutationPlan,
-        candidatePlan: XcircuiteCandidatePlan,
+        designChange: XcircuiteDesignChange,
         allowedFacets: Set<DesignFacetID>,
         using database: any DesignDatabaseHandle
-    ) async throws(XcircuiteCandidatePlanExecutorError)
+    ) async throws(XcircuiteDesignChangeExecutorError)
         -> XcircuiteCandidateCommitExecution {
         try validateCompiledPlan(
             mutationPlan,
-            candidatePlan: candidatePlan,
+            designChange: designChange,
             allowedFacets: allowedFacets
         )
         let requestDigest: ContentDigest
         do {
             requestDigest = try DesignMutationPlanDigest.request(
-                operationID: candidatePlan.editScope.operationID,
+                operationID: designChange.editScope.operationID,
                 planDigest: mutationPlan.planDigest,
                 using: SHA256ContentDigester()
             )
@@ -332,7 +331,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
             throw .database(error)
         }
         let submission = DesignCommitSubmission(
-            operationID: candidatePlan.editScope.operationID,
+            operationID: designChange.editScope.operationID,
             plan: mutationPlan,
             requestDigest: requestDigest
         )
@@ -345,7 +344,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         let expectedOperation = DesignDatabaseOperationReference(
             databaseID: database.databaseID,
             authorizationSubjectScopeID: database.authorizationSubjectScopeID,
-            operationID: candidatePlan.editScope.operationID
+            operationID: designChange.editScope.operationID
         )
         try validateCommitResult(
             initialResult,
@@ -366,25 +365,25 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
             )
         }
         return XcircuiteCandidateCommitExecution(
-            runID: candidatePlan.runID,
-            candidatePlanID: candidatePlan.planID,
-            operationKey: candidatePlan.operationKey,
-            handlerVersion: candidatePlan.handlerVersion,
-            editScope: candidatePlan.editScope,
+            runID: designChange.runID,
+            designChangeID: designChange.changeID,
+            operationKey: designChange.operationKey,
+            handlerVersion: designChange.handlerVersion,
+            editScope: designChange.editScope,
             mutationPlanDigest: mutationPlan.planDigest,
             requestDigest: requestDigest,
             commitResult: reconciled.result,
-            verificationRequirements: candidatePlan.verificationRequirements,
+            verificationRequirements: designChange.verificationRequirements,
             reconciliationCheckCount: reconciled.checks
         )
     }
 
     private func validateCompiledPlan(
         _ mutationPlan: DesignMutationPlan,
-        candidatePlan: XcircuiteCandidatePlan,
+        designChange: XcircuiteDesignChange,
         allowedFacets: Set<DesignFacetID>
-    ) throws(XcircuiteCandidatePlanExecutorError) {
-        let scope = candidatePlan.editScope
+    ) throws(XcircuiteDesignChangeExecutorError) {
+        let scope = designChange.editScope
         guard mutationPlan.databaseID == scope.databaseID else {
             throw .compiledPlanScopeMismatch(field: "databaseID")
         }
@@ -427,7 +426,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         expectedOperation: DesignDatabaseOperationReference,
         mutationPlan: DesignMutationPlan,
         using database: any DesignDatabaseHandle
-    ) async throws(XcircuiteCandidatePlanExecutorError)
+    ) async throws(XcircuiteDesignChangeExecutorError)
         -> (result: DesignCommitResult, checks: UInt32) {
         var latestUnknown = initialUnknown
         var checkCount: UInt32 = 0
@@ -480,7 +479,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         expectedOperation: DesignDatabaseOperationReference,
         requestDigest: ContentDigest,
         mutationPlan: DesignMutationPlan
-    ) throws(XcircuiteCandidatePlanExecutorError) {
+    ) throws(XcircuiteDesignChangeExecutorError) {
         switch result {
         case .committed(let receipt):
             try validateCommitReceipt(
@@ -510,7 +509,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         expectedOperation: DesignDatabaseOperationReference,
         requestDigest: ContentDigest,
         mutationPlan: DesignMutationPlan
-    ) throws(XcircuiteCandidatePlanExecutorError) {
+    ) throws(XcircuiteDesignChangeExecutorError) {
         guard receipt.operation == expectedOperation else {
             throw .commitOutcomeScopeMismatch(field: "operation")
         }
@@ -548,7 +547,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         expectedOperation: DesignDatabaseOperationReference,
         requestDigest: ContentDigest,
         mutationPlan: DesignMutationPlan
-    ) throws(XcircuiteCandidatePlanExecutorError) {
+    ) throws(XcircuiteDesignChangeExecutorError) {
         guard rejection.operation == expectedOperation else {
             throw .commitOutcomeScopeMismatch(field: "operation")
         }
@@ -564,7 +563,7 @@ public struct XcircuiteCandidatePlanExecutor: Sendable {
         _ unknown: DesignCommitUnknown,
         expectedOperation: DesignDatabaseOperationReference,
         requestDigest: ContentDigest
-    ) throws(XcircuiteCandidatePlanExecutorError) {
+    ) throws(XcircuiteDesignChangeExecutorError) {
         guard unknown.operation == expectedOperation else {
             throw .commitOutcomeScopeMismatch(field: "operation")
         }

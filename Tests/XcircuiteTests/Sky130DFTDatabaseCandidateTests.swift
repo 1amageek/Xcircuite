@@ -319,35 +319,29 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
                 ),
             stageThenImportRegistrations: [registration]
         )
-        let planning = try await translateIntent(
-            input: importInput.context,
-            registration: registration,
-            registry: registry,
-            store: store,
-            root: root
-        )
         let resolvedEditContext = database.editContext
         let dependencyArtifacts = try await XcircuiteWorkspaceDependencyArtifactStore(
             workspaceStore: store
         ).persist(resolvedEditContext, runID: runID)
-        let plan = try XcircuiteRegisteredCandidatePlanBuilder(
-            operationRegistry: registry
-        ).build(XcircuiteRegisteredCandidatePlanBuildRequest(
-            planID: "sky130A-dft-candidate-plan",
-            planningProblem: planning.problem,
-            planningProblemArtifact: planning.artifact,
-            selectedActionID: planning.actionID,
+        let designChange = XcircuiteDesignChange(
+            changeID: "sky130A-dft-design-change",
+            runID: runID,
+            author: FlowRunActor(kind: .agent, identifier: "acceptance-agent"),
             mutationInputArtifact: importInput.context,
-            editScope: resolvedEditContext.editScope
-        ))
-        let planArtifact = try await XcircuiteCandidatePlanArtifactStore(
+            editScope: resolvedEditContext.editScope,
+            operationKey: registration.registration.key,
+            handlerVersion: registration.registration.handlerVersion,
+            inputSchemaID: registration.inputSchemaID,
+            verificationRequirements: registration.requiredVerification
+        )
+        let designChangeArtifact = try await XcircuiteDesignChangeArtifactStore(
             workspaceStore: store,
             operationRegistry: registry
-        ).persist(plan)
-        let execution = try await XcircuiteCandidatePlanExecutor(
+        ).persist(designChange)
+        let execution = try await XcircuiteDesignChangeExecutor(
             operationRegistry: registry
         ).execute(
-            plan,
+            designChange,
             importing: retainedStageResult,
             using: database.handle
         )
@@ -418,8 +412,7 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
             executionArtifacts: executionArtifacts,
             dependencyArtifacts: dependencyArtifacts,
             importInput: importInput,
-            planningArtifact: planning.artifact,
-            planArtifact: planArtifact,
+            designChangeArtifact: designChangeArtifact,
             verification: verification,
             approval: approval,
             promotion: promotion,
@@ -449,10 +442,8 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
             dependencyArtifacts: dependencyArtifacts,
             dependencyContentArtifacts: [],
             dependencyVerificationArtifacts: [],
-            planningProblem: planning.problem,
-            planningProblemArtifact: planning.artifact,
-            candidatePlan: plan,
-            candidatePlanArtifact: planArtifact,
+            designChange: designChange,
+            designChangeArtifact: designChangeArtifact,
             candidateMutation: execution,
             candidateMutationArtifacts: executionArtifacts,
             verificationEvidence: verification.value,
@@ -816,17 +807,19 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
         )
         let contextEncoder = JSONEncoder()
         contextEncoder.outputFormatting = [.sortedKeys]
-        let context = try await store.persistProjectArtifact(
+        let context = try await store.persistArtifact(
             content: contextEncoder.encode(contextValue),
             logicalID: "dft-import-context",
             relativePath: try ArtifactRelativePath(segments: [
-                "inputs", "dft-import-context.json",
+                ".xcircuite", "runs", runID, "inputs", "dft-import-context.json",
             ]),
             descriptor: ArtifactDescriptor(
                 role: .input,
                 kind: .request,
                 format: .json
             ),
+            runID: runID,
+            producer: nil,
             mode: .immutable
         )
         return Sky130DFTImportInput(
@@ -861,108 +854,6 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
             runID: sourceRunID,
             stageID: stageResult.stageID,
             maximumReferencedArtifactByteCount: 16 * 1_024 * 1_024
-        )
-    }
-
-    private func translateIntent(
-        input: FlowArtifactBinding,
-        registration: XcircuiteStageThenImportRegistration,
-        registry: XcircuiteOperationRegistry,
-        store: XcircuiteWorkspaceStore,
-        root: URL
-    ) async throws -> Sky130DFTPlanning {
-        let sourceReference = XcircuitePlanningReference(
-            refID: "dft-import-context",
-            kind: registration.inputSchemaID,
-            path: "inputs/dft-import-context.json",
-            artifactID: input.reference.id.description
-        )
-        let intent = XcircuiteDesignIntentArtifact(
-            intentID: "sky130A-open-reference-dft-v1-intent",
-            sourceReferences: [sourceReference],
-            initialStateReferences: [],
-            objectives: [
-                XcircuitePlanningObjective(
-                    objectiveID: "import-completed-scan-design",
-                    kind: "import-stage-result",
-                    domain: "dft",
-                    priority: "high",
-                    sourceRefIDs: [sourceReference.refID],
-                    target: "dft.design",
-                    description: "Import the terminal scan-insertion result into one exact candidate revision."
-                ),
-            ],
-            constraints: [],
-            costModel: XcircuitePlanningCostModel(
-                strategy: "deterministic-single-database",
-                terms: []
-            ),
-            verificationGates: registration.requiredVerification.map {
-                XcircuitePlanningVerificationGate(
-                    gateID: $0.requirementID,
-                    required: true,
-                    description: "Retain exact \($0.requiredEvidenceType) evidence."
-                )
-            },
-            resumeContract: XcircuitePlanningResumeContract(
-                mode: "exact-stage-result",
-                requiredArtifacts: registration.requiredVerification
-                    .map(\.requiredEvidenceType)
-                    .sorted(),
-                blockedStates: ["missing-evidence", "stale-revision"]
-            )
-        )
-        let data = try JSONEncoder().encode(intent)
-        let intentArtifact = try await store.persistProjectArtifact(
-            content: data,
-            logicalID: "sky130A-dft-design-intent",
-            relativePath: try ArtifactRelativePath(segments: [
-                "inputs", "dft-design-intent.json",
-            ]),
-            descriptor: ArtifactDescriptor(
-                role: .input,
-                kind: .request,
-                format: .json
-            ),
-            mode: .immutable
-        )
-        let draft = try await XcircuiteDesignIntentPlanningTranslator().translate(
-            XcircuitePlanningTranslationContext(
-                request: XcircuitePlanningProblemGenerationRequest(
-                    runID: runID,
-                    source: .initialDesignIntent
-                ),
-                summaryPath: "inputs/dft-design-intent.json",
-                summaryData: data,
-                layoutPath: nil,
-                technologyPath: nil,
-                repairHintPath: nil,
-                repairHintData: nil,
-                metricReportData: nil,
-                actionDomainPath: nil,
-                summaryArtifact: intentArtifact
-            )
-        )
-        let problem = try await XcircuiteCandidateActionProposer(
-            operationRegistry: registry
-        ).attachExecutableActions(to: draft)
-        let actions = problem.candidateActions.filter {
-            $0.domainID == registration.registration.key.domainID
-                && $0.operationID == registration.registration.key.operationID
-        }
-        guard actions.count == 1, let action = actions.first else {
-            throw Sky130DFTDatabaseCandidateError.planningActionMissing
-        }
-        let artifact = try await XcircuitePlanningArtifactStore(
-            workspaceStore: store,
-            snapshotBuilder: XcircuiteActionDomainSnapshotBuilder(
-                operationRegistry: registry
-            )
-        ).persistPlanningProblem(problem, runID: runID, projectRoot: root)
-        return Sky130DFTPlanning(
-            problem: problem,
-            artifact: artifact,
-            actionID: action.actionID
         )
     }
 
@@ -1301,8 +1192,7 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
         executionArtifacts: XcircuiteCandidateMutationExecutionArtifacts,
         dependencyArtifacts: XcircuiteWorkspaceDependencyArtifacts,
         importInput: Sky130DFTImportInput,
-        planningArtifact: FlowArtifactBinding,
-        planArtifact: FlowArtifactBinding,
+        designChangeArtifact: FlowArtifactBinding,
         verification: Sky130DFTVerification,
         approval: Sky130DFTApproval,
         promotion: Sky130DFTPromotion,
@@ -1427,8 +1317,7 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
             importInput.context,
             importInput.source,
             importInput.result,
-            planningArtifact,
-            planArtifact,
+            designChangeArtifact,
             executionArtifacts.mutationPlan,
             executionArtifacts.commitExecution,
             designDiffArtifact,
@@ -1492,7 +1381,7 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
             handlerVersion: registration.handlerVersion,
             handlerIdentity: registration.handlerIdentity,
             suiteID: runID,
-            executionID: "\(runID)-planning-to-release",
+            executionID: "\(runID)-change-to-release",
             outcome: .passed,
             executedAt: decidedAt,
             executionEvidence: executionArtifacts
@@ -1642,12 +1531,7 @@ struct Sky130DFTAgentLoopAcceptanceFixture {
             inputSchemaID: base.inputSchemaID,
             targetFacetIDs: base.targetFacetIDs,
             requiredVerification: requirements,
-            importPlanner: base.importPlanner,
-            proposer: XcircuiteCanonicalMutationActionProposer(
-                operationKey: base.registration.key,
-                inputSchemaID: base.inputSchemaID,
-                verificationGateIDs: requirements.map(\.requirementID)
-            )
+            importPlanner: base.importPlanner
         )
     }
 
@@ -2359,12 +2243,6 @@ private struct Sky130DFTImportInput {
     let result: FlowArtifactBinding
 }
 
-private struct Sky130DFTPlanning {
-    let problem: XcircuiteCircuitPlanningProblem
-    let artifact: FlowArtifactBinding
-    let actionID: String
-}
-
 private struct Sky130DFTVerification {
     let value: FlowCandidateEvidenceBinding
     let artifact: FlowArtifactBinding
@@ -2439,7 +2317,6 @@ private enum Sky130DFTDatabaseCandidateError: Error {
     case pdkAssetMissing(String)
     case prerequisiteFacetMissing(String)
     case importRegistrationMissing
-    case planningActionMissing
     case candidateNotCommitted
     case candidateRevisionDiffMissing
     case candidateChangedProtectedReference

@@ -330,11 +330,9 @@ struct PhysicalDesignFlowStageExecutorTests {
             resolutionEvidenceDigest: rootDigest, operationID: DesignDatabaseOperationID(rawValue: "import-physical"),
             budget: XcircuiteDesignEditBudget(maximumPayloadByteCount: 1_048_576,
                 maximumPrimitiveMutationCount: 64, maximumValidationWorkUnitCount: 4096)),
-            sourceReferences: [.init(refID: "physical-import-context",
-                kind: XcircuitePhysicalDesignImportPlanner.inputSchemaID,
-                artifactID: contextArtifact.reference.id.description)],
-            mutationInputArtifact: contextArtifact, designSchemaBundleDigest: base.designSchemaBundleDigest,
-            parameterHints: [:])
+            mutationInputArtifact: contextArtifact,
+            inputSchemaID: XcircuitePhysicalDesignImportPlanner.inputSchemaID,
+            designSchemaBundleDigest: base.designSchemaBundleDigest)
         let importer = XcircuitePhysicalDesignImportPlanner(inputReader: store)
         if mode == "stale-gate" {
             await #expect(throws: XcircuiteStageImportPlanningError.facetRootMismatch(

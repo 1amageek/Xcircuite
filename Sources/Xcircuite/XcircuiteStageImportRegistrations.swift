@@ -61,11 +61,6 @@ public enum XcircuiteStageImportRegistrations {
             requiredVerification: requirements,
             importPlanner: XcircuiteLayoutDesignImportPlanner(
                 inputReader: inputReader
-            ),
-            proposer: XcircuiteCanonicalMutationActionProposer(
-                operationKey: key,
-                inputSchemaID: XcircuiteLayoutDesignImportPlanner.inputSchemaID,
-                verificationGateIDs: requirements.map(\.requirementID)
             )
         )
     }
@@ -90,11 +85,6 @@ public enum XcircuiteStageImportRegistrations {
             requiredVerification: requirements,
             importPlanner: XcircuiteDFTDesignImportPlanner(
                 inputReader: inputReader
-            ),
-            proposer: XcircuiteCanonicalMutationActionProposer(
-                operationKey: key,
-                inputSchemaID: XcircuiteDFTDesignImportPlanner.inputSchemaID,
-                verificationGateIDs: requirements.map(\.requirementID)
             )
         )
     }
@@ -112,10 +102,7 @@ public enum XcircuiteStageImportRegistrations {
             handlerIdentity: "Xcircuite.PhysicalDesignFlowStageExecutor+PhysicalDatabaseMutationPlanCompiler",
             spec: spec, inputSchemaID: XcircuitePhysicalDesignImportPlanner.inputSchemaID,
             targetFacetIDs: [facetID], requiredVerification: requirements,
-            importPlanner: XcircuitePhysicalDesignImportPlanner(inputReader: inputReader),
-            proposer: XcircuiteCanonicalMutationActionProposer(operationKey: key,
-                inputSchemaID: XcircuitePhysicalDesignImportPlanner.inputSchemaID,
-                verificationGateIDs: requirements.map(\.requirementID)))
+            importPlanner: XcircuitePhysicalDesignImportPlanner(inputReader: inputReader))
     }
 
     private static func verificationRequirements(

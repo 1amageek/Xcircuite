@@ -90,7 +90,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(postLayout.requiredOperations.present.contains("simulation.compare-post-layout"))
         #expect(postLayout.requiredArtifacts.present.contains("post-layout-comparison"))
         #expect(postLayout.plannedOperations == postLayout.requiredOperations.present.sorted())
-        #expect(postLayout.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
+        #expect(!postLayout.nextActions.contains { $0.contains("pex.metric-recovery-objective") })
 
         let data = try JSONEncoder().encode(report)
         let decoded = try JSONDecoder().decode(XcircuitePlatformCapabilityReadinessReport.self, from: data)
@@ -102,7 +102,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             runID: "capability-run",
             generatedAt: "2026-06-28T00:00:00Z"
         )
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "verified-capability-run",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -277,17 +277,17 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(postLayout.requiredVerificationGates.missing.isEmpty)
         #expect(postLayout.partialOperations == ["physical.eco"])
         #expect(postLayout.plannedOperations == [
-            "electrical-signoff", "layout-command-replay", "pex.metric-recovery-objective",
+            "electrical-signoff", "layout-command-replay",
             "simulation.compare-post-layout", "timing.signal-integrity", "timing.sta",
         ])
         #expect(postLayout.diagnostics.contains {
             $0.severity == "warning"
                 && $0.code == "required-operation-planned"
-                && $0.nextActions.contains("implement-operation:pex.metric-recovery-objective")
-                && $0.nextActions.contains("add-regression-test:pex.metric-recovery-objective")
+                && $0.nextActions.contains("implement-operation:simulation.compare-post-layout")
+                && $0.nextActions.contains("add-regression-test:simulation.compare-post-layout")
         })
-        #expect(report.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
-        #expect(report.nextActions.contains("add-regression-test:pex.metric-recovery-objective"))
+        #expect(!report.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
+        #expect(!report.nextActions.contains("add-regression-test:pex.metric-recovery-objective"))
     }
 
     @Test func assessorFailsMilestoneWhenRequiredTestEvidenceIsMissing() async throws {
@@ -299,7 +299,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         let reducedEvidence = baseline.testEvidence.filter {
             $0.evidenceID != "drc-foundry-rule-import-agent-envelope"
         }
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "test-evidence-gap",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -345,7 +345,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             $0.evidenceID == "drc-foundry-rule-import-agent-envelope"
         })
         mismatchedEvidence[evidenceIndex].coveredMilestoneIDs = ["agent-operable-design-loop"]
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "test-evidence-mismatch",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -381,7 +381,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             $0.evidenceID == "drc-foundry-rule-import-agent-envelope"
         })
         failedEvidence[evidenceIndex].exitStatus = 1
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "test-evidence-failed",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -420,7 +420,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             $0.evidenceID == "drc-foundry-rule-import-agent-envelope"
         })
         invalidEvidence[evidenceIndex].invocation.scheme = ""
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "test-evidence-command-gap",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -459,7 +459,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         })
         invalidEvidence[evidenceIndex].invocation.onlyTesting =
             "DRCCLICoreTests/DRCCLIOptionsTests/otherTest()"
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "test-evidence-filter-gap",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -497,7 +497,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             $0.evidenceID == "drc-foundry-rule-import-agent-envelope"
         })
         invalidEvidence[evidenceIndex].invocation.timeoutSeconds = 0
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "test-evidence-timeout-gap",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -526,7 +526,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             $0.evidenceID == "drc-foundry-rule-import-agent-envelope"
         })
         invalidEvidence[evidenceIndex].invocation.timeoutSeconds = 121
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "test-evidence-timeout-over-limit",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -555,7 +555,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
             $0.evidenceID == "drc-foundry-rule-import-agent-envelope"
         })
         invalidEvidence[evidenceIndex].coveredArtifactKinds = []
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "test-evidence-artifact-gap",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -654,7 +654,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
         #expect(report.summary.failedCount == 5)
         #expect(report.status == .failed)
         #expect(report.nextActions.contains("implement-operation:lvs.waiver-review"))
-        #expect(report.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
+        #expect(!report.nextActions.contains("implement-operation:pex.metric-recovery-objective"))
         #expect(!report.nextActions.contains("complete-operation:drc.import-foundry-rule-seed"))
         #expect(report.nextActions.contains("run-test-evidence:xci-runtime-local-signoff-flow"))
     }
@@ -715,7 +715,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
     }
 
     @Test func removingElectricalSignoffExposesMissingOperationAndGate() throws {
-        var snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        var snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "missing-electrical",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -734,7 +734,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
     }
 
     @Test func assessorReportsMissingDomainOperationArtifactAndGate() async throws {
-        let snapshot = XcircuitePlanningActionDomainSnapshot(
+        let snapshot = XcircuiteToolCapabilityDeclarations(
             runID: "minimal-run",
             generatedAt: "2026-06-28T00:00:00Z",
             domains: [
@@ -777,7 +777,7 @@ struct XcircuitePlatformCapabilityReadinessTests {
     }
 
     @Test func actionDomainSnapshotExposesSimulationContractsUsedByReadiness() async throws {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "action-domain-contract",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -791,41 +791,13 @@ struct XcircuitePlatformCapabilityReadinessTests {
             "simulation.run-analysis",
             "simulation.export-metric-report",
             "simulation.summarize-run",
-            "simulation.metric-improvement-objective",
             "simulation.compare-post-layout",
         ]))
         #expect(simulation.operations.flatMap(\.producedArtifacts).contains("post-layout-comparison"))
         #expect(simulation.operations.flatMap(\.verificationGates).contains("human-review"))
-        let metricImprovement = try #require(simulation.operations.first {
-            $0.operationID == "simulation.metric-improvement-objective"
-        })
-        #expect(metricImprovement.maturity == .planned)
-        #expect(metricImprovement.readinessState == .declared)
-        #expect(!metricImprovement.candidateMutationExecutable)
-        #expect(metricImprovement.inputRefs.contains("post-layout-metric-report"))
-        #expect(metricImprovement.inputRefs.contains("source-netlist-ref"))
-        #expect(metricImprovement.inputRefs.contains("optional-rejected-plan-history"))
-        #expect(metricImprovement.producedArtifacts.contains("parameter-candidates"))
-        #expect(metricImprovement.producedArtifacts.contains("candidate-plan"))
-        #expect(metricImprovement.producedArtifacts.contains("numeric-repair-loop"))
-        #expect(metricImprovement.verificationGates.contains("candidate-plan-verification"))
-        #expect(metricImprovement.verificationGates.contains("simulation-metric-gate"))
-
         let pex = try #require(snapshot.domains.first { $0.domainID == "pex-extraction" })
         #expect(pex.ownerPackages.contains("PEXEngine"))
-        #expect(pex.ownerPackages.contains("Xcircuite"))
-        let metricRecovery = try #require(pex.operations.first {
-            $0.operationID == "pex.metric-recovery-objective"
-        })
-        #expect(metricRecovery.maturity == .planned)
-        #expect(metricRecovery.readinessState == .declared)
-        #expect(!metricRecovery.candidateMutationExecutable)
-        #expect(metricRecovery.inputRefs.contains("post-layout-metric-report"))
-        #expect(metricRecovery.inputRefs.contains("pex-technology-ref"))
-        #expect(metricRecovery.producedArtifacts.contains("planning-problem"))
-        #expect(metricRecovery.verificationGates.contains("simulation-metric-gate"))
-        #expect(metricRecovery.verificationGates.contains("native-drc"))
-
+        #expect(!pex.ownerPackages.contains("Xcircuite"))
         let drc = try #require(snapshot.domains.first { $0.domainID == "drc-signoff" })
         let ruleSeedImport = try #require(drc.operations.first {
             $0.operationID == "drc.import-foundry-rule-seed"
@@ -842,8 +814,8 @@ struct XcircuitePlatformCapabilityReadinessTests {
     private func snapshotWithOperation(
         _ operationID: String,
         maturity: String
-    ) throws -> XcircuitePlanningActionDomainSnapshot {
-        var snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+    ) throws -> XcircuiteToolCapabilityDeclarations {
+        var snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "maturity-regression",
             generatedAt: "2026-06-28T00:00:00Z"
         )
@@ -867,12 +839,11 @@ struct XcircuitePlatformCapabilityReadinessTests {
         "xci-release-stage-evidence",
         "xci-runtime-local-signoff-flow",
         "xci-signoff-stage-artifact-gates",
-        "xci-candidate-plan-verification-contract",
-        "xci-risk-approval-review-contract",
+        "xci-design-change-verification-contract",
         "drc-foundry-rule-import-agent-envelope",
         "xci-platform-readiness-contract",
         "xci-post-layout-comparison-gate",
-        "xci-numeric-repair-loop-feedback",
+        "xci-parameter-sweep-outcomes",
     ]
 
     private static let expectedDefaultTestEvidence: [
@@ -923,15 +894,10 @@ struct XcircuitePlatformCapabilityReadinessTests {
             "SignoffFlowStageExecutorTests",
             "XcircuiteTests/SignoffFlowStageExecutorTests"
         ),
-        "xci-candidate-plan-verification-contract": (
+        "xci-design-change-verification-contract": (
             "Xcircuite-Package",
-            "XcircuiteFlowCLICandidateVerificationTests/requiresDispatchRequest()",
-            "XcircuiteTests/XcircuiteFlowCLICandidateVerificationTests/requiresDispatchRequest()"
-        ),
-        "xci-risk-approval-review-contract": (
-            "Xcircuite-Package",
-            "XcircuiteCandidatePlanVerifierTests/recordedRiskApprovalPassesSyntheticApprovalGate()",
-            "XcircuiteTests/XcircuiteCandidatePlanVerifierTests/recordedRiskApprovalPassesSyntheticApprovalGate()"
+            "XcircuiteDesignChangeCLITests",
+            "XcircuiteTests/XcircuiteDesignChangeCLITests"
         ),
         "drc-foundry-rule-import-agent-envelope": (
             "DRCEngine-Package",
@@ -948,14 +914,14 @@ struct XcircuitePlatformCapabilityReadinessTests {
             "PostLayoutComparisonFlowStageExecutorTests/comparisonReportArtifactAndGatePass()",
             "XcircuiteTests/PostLayoutComparisonFlowStageExecutorTests/comparisonReportArtifactAndGatePass()"
         ),
-        "xci-numeric-repair-loop-feedback": (
+        "xci-parameter-sweep-outcomes": (
             "Xcircuite-Package",
-            "XcircuiteDatabaseNumericRepairCandidateExecutorTests/terminalizesChildRunForMissingExactTarget()",
-            "XcircuiteTests/XcircuiteDatabaseNumericRepairCandidateExecutorTests/terminalizesChildRunForMissingExactTarget()"
+            "XcircuiteParameterSweepRunnerTests",
+            "XcircuiteTests/XcircuiteParameterSweepRunnerTests"
         ),
     ]
 
-    private static let expectedDefaultUnverifiedDiagnosticCount = 26
+    private static let expectedDefaultUnverifiedDiagnosticCount = 25
 
     private func unverifiedDefaultTestEvidence() throws -> [XcircuitePlatformCapabilityTestEvidence] {
         let baseline = try XcircuitePlatformCapabilityReadinessAssessor().assess(

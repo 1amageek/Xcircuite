@@ -4,7 +4,7 @@ import Testing
 @Suite("Agent design loop acceptance", .serialized)
 struct XcircuiteAgentDesignLoopAcceptanceTests {
     @Test(
-        "both sky130A corpora retain exact database-bound planning-to-release lineages",
+        "both sky130A corpora retain exact database-bound change-to-release lineages",
         .timeLimit(.minutes(5))
     )
     func sky130ARequiredLineages() async throws {
@@ -14,7 +14,7 @@ struct XcircuiteAgentDesignLoopAcceptanceTests {
             rtl.operationRegistry,
             dft.operationRegistry
         )
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder(
             operationRegistry: registry
         ).snapshot(
             runID: "sky130A-required-corpus-readiness",

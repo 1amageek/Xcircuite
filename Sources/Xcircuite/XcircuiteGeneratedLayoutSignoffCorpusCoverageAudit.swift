@@ -8,7 +8,6 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCoverageAudit: Codable, Senda
     public var status: Status
     public var summary: Summary
     public var missingRequirements: [MissingRequirement]
-    public var suggestedActions: [SuggestedAction]
     public var policyArtifact: FlowArtifactBinding?
     public var auditArtifact: FlowArtifactBinding?
 
@@ -19,7 +18,6 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCoverageAudit: Codable, Senda
         status: Status,
         summary: Summary,
         missingRequirements: [MissingRequirement],
-        suggestedActions: [SuggestedAction],
         policyArtifact: FlowArtifactBinding? = nil,
         auditArtifact: FlowArtifactBinding? = nil
     ) {
@@ -29,7 +27,6 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCoverageAudit: Codable, Senda
         self.status = status
         self.summary = summary
         self.missingRequirements = missingRequirements
-        self.suggestedActions = suggestedActions
         self.policyArtifact = policyArtifact
         self.auditArtifact = auditArtifact
     }
@@ -150,18 +147,6 @@ public struct XcircuiteGeneratedLayoutSignoffCorpusCoverageAudit: Codable, Senda
             self.kind = kind
             self.identifier = identifier
             self.message = message
-        }
-    }
-
-    public struct SuggestedAction: Codable, Sendable, Hashable {
-        public var actionKind: String
-        public var reason: String
-        public var targetIdentifier: String?
-
-        public init(actionKind: String, reason: String, targetIdentifier: String? = nil) {
-            self.actionKind = actionKind
-            self.reason = reason
-            self.targetIdentifier = targetIdentifier
         }
     }
 }

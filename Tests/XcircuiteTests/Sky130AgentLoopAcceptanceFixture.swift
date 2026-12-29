@@ -102,13 +102,6 @@ struct Sky130AgentLoopAcceptanceFixture {
             throw Sky130AgentLoopAcceptanceError.mutationRegistrationMissing
         }
 
-        let planning = try await translateIntent(
-            inputs: inputs,
-            registration: mutationRegistration,
-            registry: preliminaryRegistry,
-            store: workspaceStore,
-            root: root
-        )
         let database = try await openDatabaseWorkspace(
             root: root,
             inputs: inputs
@@ -117,24 +110,25 @@ struct Sky130AgentLoopAcceptanceFixture {
             workspaceStore: workspaceStore
         ).persist(database.editContext, runID: runID)
 
-        let candidatePlan = try XcircuiteRegisteredCandidatePlanBuilder(
-            operationRegistry: preliminaryRegistry
-        ).build(XcircuiteRegisteredCandidatePlanBuildRequest(
-            planID: "sky130A-rtl-candidate-plan",
-            planningProblem: planning.problem,
-            planningProblemArtifact: planning.artifact,
-            selectedActionID: planning.actionID,
+        let designChange = XcircuiteDesignChange(
+            changeID: "sky130A-rtl-design-change",
+            runID: runID,
+            author: FlowRunActor(kind: .agent, identifier: "acceptance-agent"),
             mutationInputArtifact: inputs.canonicalRTL,
-            editScope: database.editContext.editScope
-        ))
-        let candidatePlanArtifact = try await XcircuiteCandidatePlanArtifactStore(
+            editScope: database.editContext.editScope,
+            operationKey: operationKey,
+            handlerVersion: mutationRegistration.registration.handlerVersion,
+            inputSchemaID: mutationRegistration.inputSchemaID,
+            verificationRequirements: mutationRegistration.requiredVerification
+        )
+        let designChangeArtifact = try await XcircuiteDesignChangeArtifactStore(
             workspaceStore: workspaceStore,
             operationRegistry: preliminaryRegistry
-        ).persist(candidatePlan)
+        ).persist(designChange)
 
-        let candidateMutation = try await XcircuiteCandidatePlanExecutor(
+        let candidateMutation = try await XcircuiteDesignChangeExecutor(
             operationRegistry: preliminaryRegistry
-        ).execute(candidatePlan, using: database.handle)
+        ).execute(designChange, using: database.handle)
         let candidateMutationArtifacts = try await XcircuiteCandidateMutationExecutionStore(
             workspaceStore: workspaceStore
         ).persist(candidateMutation)
@@ -227,10 +221,8 @@ struct Sky130AgentLoopAcceptanceFixture {
             dependencyContentArtifacts: database.dependencyContentArtifacts,
             dependencyVerificationArtifacts: database
                 .dependencyVerificationArtifacts,
-            planningProblem: planning.problem,
-            planningProblemArtifact: planning.artifact,
-            candidatePlan: candidatePlan,
-            candidatePlanArtifact: candidatePlanArtifact,
+            designChange: designChange,
+            designChangeArtifact: designChangeArtifact,
             candidateMutation: candidateMutation,
             candidateMutationArtifacts: candidateMutationArtifacts,
             verificationEvidence: verification.value,
@@ -281,13 +273,16 @@ struct Sky130AgentLoopAcceptanceFixture {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let canonicalRTLData = try encoder.encode(design)
-        let canonicalRTL = try await persistProjectArtifact(
-            canonicalRTLData,
+        let canonicalRTL = try await store.persistArtifact(
+            content: canonicalRTLData,
             logicalID: "sky130A-canonical-rtl",
-            path: "inputs/canonical-rtl.json",
-            kind: .rtl,
-            format: .json,
-            using: store
+            relativePath: ArtifactRelativePath(segments: [
+                ".xcircuite", "runs", runID, "inputs", "canonical-rtl.json",
+            ]),
+            descriptor: ArtifactDescriptor(role: .input, kind: .rtl, format: .json),
+            runID: runID,
+            producer: nil,
+            mode: .immutable
         )
         let rawRTL = try await persistProjectArtifact(
             Data("module top; endmodule\n".utf8),
@@ -485,12 +480,7 @@ struct Sky130AgentLoopAcceptanceFixture {
             inputSchemaID: original.inputSchemaID,
             targetFacetIDs: original.targetFacetIDs,
             requiredVerification: requirements,
-            compiler: original.compiler,
-            proposer: XcircuiteCanonicalMutationActionProposer(
-                operationKey: operationKey,
-                inputSchemaID: original.inputSchemaID,
-                verificationGateIDs: requirements.map(\.requirementID)
-            )
+            compiler: original.compiler
         )
         let mutationRegistrations = baseRegistry.mutationRegistrations.map {
             $0.registration.key == operationKey ? replacement : $0
@@ -546,98 +536,6 @@ struct Sky130AgentLoopAcceptanceFixture {
             operationRegistry: operationRegistry,
             workspaceStore: workspaceStore
         )
-    }
-
-    private func translateIntent(
-        inputs: Inputs,
-        registration: XcircuiteMutationRegistration,
-        registry: XcircuiteOperationRegistry,
-        store: XcircuiteWorkspaceStore,
-        root: URL
-    ) async throws -> Planning {
-        let sourceReference = XcircuitePlanningReference(
-            refID: "canonical-rtl-input",
-            kind: registration.inputSchemaID,
-            path: "inputs/canonical-rtl.json",
-            artifactID: inputs.canonicalRTL.reference.id.description
-        )
-        let gates = registration.requiredVerification.map {
-            XcircuitePlanningVerificationGate(
-                gateID: $0.requirementID,
-                required: true,
-                description: "Retain exact \($0.requiredEvidenceType) evidence."
-            )
-        }
-        let intent = XcircuiteDesignIntentArtifact(
-            intentID: "sky130A-open-reference-v1-rtl-intent",
-            sourceReferences: [sourceReference],
-            initialStateReferences: [],
-            objectives: [XcircuitePlanningObjective(
-                objectiveID: "replace-canonical-rtl",
-                kind: "replace-facet",
-                domain: "logic",
-                priority: "high",
-                sourceRefIDs: [sourceReference.refID],
-                target: "logic.rtl",
-                description: "Publish the canonical RTL facet as one candidate revision."
-            )],
-            constraints: [],
-            costModel: XcircuitePlanningCostModel(
-                strategy: "deterministic-single-database",
-                terms: []
-            ),
-            verificationGates: gates,
-            resumeContract: XcircuitePlanningResumeContract(
-                mode: "exact-stage-result",
-                requiredArtifacts: registration.requiredVerification.map(
-                    \.requiredEvidenceType
-                ).sorted(),
-                blockedStates: ["missing-evidence", "stale-revision"]
-            )
-        )
-        let intentData = try JSONEncoder().encode(intent)
-        let intentArtifact = try await persistProjectArtifact(
-            intentData,
-            logicalID: "sky130A-initial-design-intent",
-            path: "inputs/design-intent.json",
-            kind: .request,
-            format: .json,
-            using: store
-        )
-        let context = XcircuitePlanningTranslationContext(
-            request: XcircuitePlanningProblemGenerationRequest(
-                runID: runID,
-                source: .initialDesignIntent
-            ),
-            summaryPath: "inputs/design-intent.json",
-            summaryData: intentData,
-            layoutPath: nil,
-            technologyPath: nil,
-            repairHintPath: nil,
-            repairHintData: nil,
-            metricReportData: nil,
-            actionDomainPath: nil,
-            summaryArtifact: intentArtifact
-        )
-        let draft = try await XcircuiteDesignIntentPlanningTranslator()
-            .translate(context)
-        let problem = try await XcircuiteCandidateActionProposer(
-            operationRegistry: registry
-        ).attachExecutableActions(to: draft)
-        let matchingActions = problem.candidateActions.filter {
-            $0.domainID == registration.registration.key.domainID
-                && $0.operationID == registration.registration.key.operationID
-        }
-        guard matchingActions.count == 1, let action = matchingActions.first else {
-            throw Sky130AgentLoopAcceptanceError.exactPlanningActionMissing
-        }
-        let artifact = try await XcircuitePlanningArtifactStore(
-            workspaceStore: store,
-            snapshotBuilder: XcircuiteActionDomainSnapshotBuilder(
-                operationRegistry: registry
-            )
-        ).persistPlanningProblem(problem, runID: runID, projectRoot: root)
-        return Planning(problem: problem, artifact: artifact, actionID: action.actionID)
     }
 
     private func openDatabaseWorkspace(
@@ -1514,7 +1412,7 @@ struct Sky130AgentLoopAcceptanceFixture {
             handlerVersion: registration.handlerVersion,
             handlerIdentity: registration.handlerIdentity,
             suiteID: runID,
-            executionID: "\(runID)-planning-to-release",
+            executionID: "\(runID)-change-to-release",
             outcome: .passed,
             executedAt: decidedAt,
             executionEvidence: executionArtifacts
@@ -1579,12 +1477,6 @@ private struct Inputs {
     let pdkInterfaceEvidence: FlowArtifactBinding
     let timingLibrary: FlowArtifactBinding
     let synthesisRequest: FlowArtifactBinding
-}
-
-private struct Planning {
-    let problem: XcircuiteCircuitPlanningProblem
-    let artifact: FlowArtifactBinding
-    let actionID: String
 }
 
 private struct DatabaseWorkspace {
@@ -1743,7 +1635,6 @@ private struct Sky130AcceptanceAuthorizer: DesignDatabaseAuthorizing {
 
 private enum Sky130AgentLoopAcceptanceError: Error {
     case mutationRegistrationMissing
-    case exactPlanningActionMissing
     case databaseSeedShutdownFailed
     case dependencySeedCommitFailed(String)
     case dependencySeedPromotionFailed(String)

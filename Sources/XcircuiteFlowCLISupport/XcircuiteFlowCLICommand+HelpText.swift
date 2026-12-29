@@ -34,11 +34,10 @@ extension XcircuiteFlowCLICommand {
           xcircuite-flow resume-run --project-root <path> --run-id <id> --runtime-config <path> [--database-host-config <path>] [--pretty]
           xcircuite-flow inspect-run --project-root <path> --run-id <id> [--pretty]
           xcircuite-flow review-run --project-root <path> --run-id <id> [--pretty]
-          xcircuite-flow approve-gate --project-root <path> --run-id <id> --stage-id <id> --verdict <approved|rejected> --reviewer <id> [--reviewer-kind <human|agent|cli|system>] [--note <text>] [--pretty]
+          xcircuite-flow approve-gate --project-root <path> --run-id <id> --stage-id <id> --verdict <approved|rejected> --reviewer <id> --reviewer-kind <human|agent|cli|system> [--note <text>] [--pretty]
           xcircuite-flow request-cancel --project-root <path> --run-id <id> --requested-by <id> --reason <text> [--pretty]
           xcircuite-flow progress-run --project-root <path> --run-id <id> [--since-sequence <n>] [--wait] [--timeout-ms <n>] [--poll-interval-ms <n>] [--pretty]
           xcircuite-flow attach-qualification-record --project-root <path> --runtime-config <path> --stage-id <id> --record-reference <path> [--out <path>] [--pretty]
-          xcircuite-flow generate-planning-problem --project-root <path> --run-id <id> --source <source> [--runtime-config <path>] [--summary-artifact-id <id>] [--summary-path <path>] [--layout-artifact-id <id>] [--layout-path <path>] [--layout-netlist-path <path>] [--schematic-netlist-path <path>] [--source-netlist-path <path>] [--technology-artifact-id <id>] [--technology-path <path>] [--metric-report-path <path>] [--repair-hint-artifact-id <id>] [--repair-hint-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
           xcircuite-flow collect-generated-layout-signoff-corpus --project-root <path> --request <path> [--persist] [--pretty]
           xcircuite-flow validate-generated-layout-signoff-corpus --project-root <path> --report <path> [--policy <path>] [--persist] [--pretty]
           xcircuite-flow attach-generated-layout-ready-oracle-evidence --project-root <path> --report <path> --retained-signoff-report <path> [--persist] [--pretty]
@@ -46,43 +45,16 @@ extension XcircuiteFlowCLICommand {
           xcircuite-flow assess-generated-layout-signoff-promotion --project-root <path> --validation <path> [--retained-signoff-report <path>] [--promotion-id <id>] [--persist] [--pretty]
           xcircuite-flow collect-generated-layout-failure-ladder --project-root <path> --run-id <id> [--ladder-id <id>] [--persist] [--pretty]
           xcircuite-flow audit-generated-layout-failure-ladder-coverage --project-root <path> --policy <path> --report <path> [--report <path> ...] [--persist] [--pretty]
-          xcircuite-flow audit-problem-translation --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--pretty]
-          xcircuite-flow validate-planning-problem --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
-          xcircuite-flow generate-candidate-plan --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--metric-threshold-profile-artifact-id <id>] [--metric-threshold-profile-path <path>] [--cost-calibration-artifact-id <id>] [--cost-calibration-path <path>] [--pareto-candidates-artifact-id <id>] [--pareto-candidates-path <path>] [--strategy <name>] [--calibration-policy <disabled|cp7-feedback>] [--pretty]
-          xcircuite-flow run-symbolic-planner-family --project-root <path> --run-id <id> [--family-run-id <id>] [--problem-artifact-id <id>] [--problem-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--metric-threshold-profile-artifact-id <id>] [--metric-threshold-profile-path <path>] [--cost-calibration-artifact-id <id>] [--cost-calibration-path <path>] [--pareto-candidates-artifact-id <id>] [--pareto-candidates-path <path>] [--strategy <name> ...] [--calibration-policy <disabled|cp7-feedback>] [--selection-policy <name>] [--pretty]
-          xcircuite-flow export-symbolic-planner-problem --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
-          xcircuite-flow run-symbolic-planner-solver --project-root <path> --run-id <id> --executable-path <path> [--arg <value> ...] [--timeout-seconds <seconds>] [--domain-artifact-id <id>] [--domain-path <path>] [--problem-artifact-id <id>] [--problem-path <path>] [--pddl-export-artifact-id <id>] [--pddl-export-path <path>] [--working-directory-path <path>] [--solver-plan-output-path <path>] [--no-import] [--pretty]
-          xcircuite-flow validate-symbolic-planner-solver --project-root <path> --run-id <id> --executable-path <path> [--tool-id <id>] [--arg <value> ...] [--timeout-seconds <seconds>] [--expected-action-id <id> ...] [--allow-missing-goal-coverage] [--require-optimality] [--max-solver-cost <number>] [--require-native-certificate] [--certificate-artifact-id <id>] [--certificate-path <path>] [--certificate-format <auto|generic-json|generic-text|fast-downward-text|metric-ff-text|optic-text|madagascar-text>] [--require-proof-validation] [--proof-artifact-id <id>] [--proof-path <path>] [--proof-checker-executable-path <path>] [--proof-checker-arg <value> ...] [--proof-checker-timeout-seconds <seconds>] [--proof-checker-working-directory-path <path>] [--policy-id <id>] [--domain-artifact-id <id>] [--domain-path <path>] [--problem-artifact-id <id>] [--problem-path <path>] [--pddl-export-artifact-id <id>] [--pddl-export-path <path>] [--working-directory-path <path>] [--solver-plan-output-path <path>] [--pretty]
-          xcircuite-flow discover-installed-symbolic-planner-solvers --project-root <path> --run-id <id> [--lane-id <id>] [--search-path <path> ...] [--selection-policy <id>] [--promote-selected-plan] [--allow-failing-validation-promotion] [--skip-promotion-verification] [--batch-spec-output-path <path>] [--pretty]
-          xcircuite-flow run-symbolic-planner-solver-family --project-root <path> --spec <path> [--comparison-id <id>] [--no-promote] [--allow-failing-validation-promotion] [--skip-promotion-verification] [--pretty]
-          xcircuite-flow compare-symbolic-planner-solver-family --project-root <path> --run-id <id> [--comparison-id <id>] [--validation-artifact-id <id> ...] [--validation-path <path> ...] [--selection-policy <id>] [--pretty]
-          xcircuite-flow promote-symbolic-planner-solver-family-selection --project-root <path> --run-id <id> [--comparison-id <id>] [--comparison-artifact-id <id>] [--comparison-path <path>] [--candidate-index <n>] [--allow-failing-validation] [--skip-verification] [--pretty]
-          xcircuite-flow assess-symbolic-planner-solver-corpus --project-root <path> --suite-spec <path> [--pretty]
-          xcircuite-flow assess-symbolic-planner-solver-corpus --project-root <path> --suite-id <id> --executable-path <path> [--tool-id <id>] [--arg <value> ...] [--timeout-seconds <seconds>] [--policy-id <id>] [--required-coverage-tag <tag> ...] [--case-coverage <case-id:tag[,tag]> ...] [--allow-missing-goal-coverage] [--require-optimality] [--max-solver-cost <number>] [--require-proof-validation] [--proof-checker-executable-path <path>] [--proof-checker-arg <value> ...] [--proof-checker-timeout-seconds <seconds>] [--proof-checker-working-directory-path <path>] [--case-proof <case-id:path> ...] --case <run-id:expected-action-ids> [--case <run-id:expected-action-ids> ...] [--pretty]
-          xcircuite-flow symbolic-planner-feature-matrix [--pretty]
-          xcircuite-flow import-symbolic-planner-plan --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--pddl-export-artifact-id <id>] [--pddl-export-path <path>] [--solver-plan-artifact-id <id>] [--solver-plan-path <path>] [--pretty]
-          xcircuite-flow generate-parameter-candidates --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--previous-parameter-candidates-artifact-id <id>] [--previous-parameter-candidates-path <path>] [--metric-threshold-profile-artifact-id <id>] [--metric-threshold-profile-path <path>] [--cost-calibration-artifact-id <id>] [--cost-calibration-path <path>] [--pareto-candidates-artifact-id <id>] [--pareto-candidates-path <path>] [--strategy <name>] [--max-candidates <count>] [--pretty]
-          xcircuite-flow synthesize-parameter-candidate-plan --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--parameter-candidates-artifact-id <id>] [--parameter-candidates-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--candidate-id <id>] [--rank <n>] [--strategy <name>] [--include-rejected-candidates] [--pretty]
-          xcircuite-flow approve-candidate-plan-risk --project-root <path> --run-id <id> --approval-id <id> --reviewer <name> [--reviewer-kind agent|human|cli|system] [--decision approved|rejected] [--note <text>] [--pretty]
-          xcircuite-flow verify-candidate-plan --project-root <path> --dispatch-request <path> --runtime-config <path> [--pretty]
-          xcircuite-flow execute-candidate-plan --project-root <path> --run-id <id> (--candidate-plan-artifact-id <id> | --candidate-plan-path <path>) --runtime-config <path> [--database-host-config <path>] [--import-source-run-id <id>] [--actor <id>] [--pretty]
-          xcircuite-flow run-numeric-repair-loop --project-root <path> --run-id <id> --edit-context-request <path> --runtime-config <path> (--source-netlist-artifact-id <id> | --source-netlist-path <path>) [--problem-artifact-id <id>] [--problem-path <path>] [--candidate-strategy <name>] [--max-candidates <count>] [--max-iterations <count>] [--max-verification-artifact-bytes <count>] [--actor <id>] [--database-host-config <path>] [--pretty]
-          xcircuite-flow generate-improvement-artifacts --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--numeric-repair-loop-artifact-id <id>] [--numeric-repair-loop-path <path>] [--generated-at <timestamp>] [--pretty]
-          xcircuite-flow assess-verified-improvement-corpus --project-root <path> --suite-spec <path> [--persist] [--pretty]
-          xcircuite-flow run-selected-suggested-action --project-root <path> --run-id <id> [--action-id <id>] [--database-host-config <path>]
+          xcircuite-flow create-run --project-root <path> --run-id <id> --author <id> --author-kind <human|agent|cli|system> --intent <text> [--pretty]
+          xcircuite-flow retain-run-input --project-root <path> --run-id <id> --input <path> --logical-id <id> --kind <artifact-kind> --format <artifact-format> [--pretty]
+          xcircuite-flow list-design-operations --project-root <path> --runtime-config <path> [--pretty]
+          xcircuite-flow submit-design-change --project-root <path> --run-id <id> --change <path> --runtime-config <path> [--pretty]
+          xcircuite-flow execute-design-change --project-root <path> --run-id <id> (--change-artifact-id <id> | --change-path <path>) --runtime-config <path> [--database-host-config <path>] [--import-source-run-id <id>] [--physical-retention-intent <path>] [--pretty]
+          xcircuite-flow verify-design-change --project-root <path> --dispatch-request <path> --runtime-config <path> [--pretty]
+          xcircuite-flow run-parameter-sweep --project-root <path> --run-id <id> --sweep <path> --edit-context-request <path> --runtime-config <path> (--source-netlist-artifact-id <id> | --source-netlist-path <path>) [--max-verification-artifact-bytes <count>] [--database-host-config <path>] [--pretty]
           xcircuite-flow summarize-loop --project-root <path> --run-id <id> [--profile <path>] [--no-persist] [--pretty]
           xcircuite-flow evaluate-run-guard --project-root <path> --run-id <id> [--profile <path>] [--no-persist] [--pretty]
           xcircuite-flow compare-artifacts --project-root <path> --run-id <id> [--profile <path>] [--no-persist] [--pretty]
-          xcircuite-flow write-opamp-evaluation-profile --out <path> [--profile-id <id>] [--pretty]
-          xcircuite-flow write-opamp-spec --out <path> [--spec-id <id>] [--supply-v <number>] [--load-cap-f <number>] [--gain-db <number>] [--ugb-hz <number>] [--phase-margin-deg <number>] [--slew-rate-v-per-s <number>] [--pretty]
-          xcircuite-flow list-opamp-topologies --spec <path> [--pretty]
-          xcircuite-flow size-opamp --spec <path> [--technology <path>] [--topology <twoStageMiller|foldedCascode|telescopicCascode>] [--project-root <path> --run-id <id>] [--no-persist] [--pretty]
-          xcircuite-flow validate-opamp-simulation-decks --deck-set <path> [--mode <parseOnly|executeCoreSpice>|--execute] [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-          xcircuite-flow run-opamp-simulation-decks --deck-set <path> [--output-variable <name|auto>] [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-          xcircuite-flow extract-opamp-waveform-metrics --analysis <ac-open-loop|tran-positive-step|tran-negative-step|noise-input-referred> --waveform <path> [--output-variable <name|auto>] [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-          xcircuite-flow merge-opamp-metric-extractions --extraction <path> [--extraction <path> ...] [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-          xcircuite-flow evaluate-opamp --spec <path> (--cross-artifact-evaluation <path> | --sizing-result <path> | --simulation-metric-report <path> | --simulation-run-summary <path> | --simulation-measurements <path> | --opamp-metric-extraction <path>) [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-          xcircuite-flow compare-opamp-post-layout --spec <path> --pre-report <path> --post-report <path> [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
           xcircuite-flow inspect-toolchain-profile --runtime-config <path> [--project-root <path>] [--pretty]
           xcircuite-flow inspect-technology-catalog (--catalog-path <path> | --runtime-config <path> | --pdk-root <path>) [--catalog-path <path> ...] [--pdk-root <path> ...] [--project-root <path>] [--pretty]
           xcircuite-flow scaffold-run --project-root <path> --run-id <id> --out-run-spec <run.json> --out-runtime-config <runtime.json> [--stage <kind>[,<kind>...]] [--pretty]
@@ -346,96 +318,6 @@ extension XcircuiteFlowCLICommand {
         """
     }
 
-    public static var writeOpAmpEvaluationProfileHelpText: String {
-        """
-        Usage:
-          xcircuite-flow write-opamp-evaluation-profile --out <path> [--profile-id <id>] [--pretty]
-
-        Writes an FlowEvaluationProfile for op-amp design evaluation channels and required artifact roles. The profile is evaluation material, not a fixed design loop.
-        """
-    }
-
-    public static var writeOpAmpSpecHelpText: String {
-        """
-        Usage:
-          xcircuite-flow write-opamp-spec --out <path> [--spec-id <id>] [--supply-v <number>] [--load-cap-f <number>] [--gain-db <number>] [--ugb-hz <number>] [--phase-margin-deg <number>] [--slew-rate-v-per-s <number>] [--pretty]
-
-        Writes a first-class OpAmpSpec JSON file with gain, bandwidth, stability, slew, CMRR, PSRR, noise, offset, power, swing, and common-mode requirements.
-        """
-    }
-
-    public static var listOpAmpTopologiesHelpText: String {
-        """
-        Usage:
-          xcircuite-flow list-opamp-topologies --spec <path> [--pretty]
-
-        Ranks two-stage Miller, folded cascode, and telescopic cascode topology candidates against an OpAmpSpec and returns structured capability diagnostics.
-        """
-    }
-
-    public static var sizeOpAmpHelpText: String {
-        """
-        Usage:
-          xcircuite-flow size-opamp --spec <path> [--technology <path>] [--topology <twoStageMiller|foldedCascode|telescopicCascode>] [--project-root <path> --run-id <id>] [--no-persist] [--pretty]
-
-        Generates an initial gm/Id sizing result, SPICE netlist, estimated metrics, and analog layout constraint plan. By default the command persists opamp artifacts under .xcircuite/runs/<run-id>/opamp/.
-        """
-    }
-
-    public static var validateOpAmpSimulationDecksHelpText: String {
-        """
-        Usage:
-          xcircuite-flow validate-opamp-simulation-decks --deck-set <path> [--mode <parseOnly|executeCoreSpice>|--execute] [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-
-        Parses an OpAmpSimulationDeckSet and, in executeCoreSpice mode, runs every deck through CoreSpiceSimulationEngine while checking required direct measurements and waveform-post-processing contracts.
-        """
-    }
-
-    public static var runOpAmpSimulationDecksHelpText: String {
-        """
-        Usage:
-          xcircuite-flow run-opamp-simulation-decks --deck-set <path> [--output-variable <name|auto>] [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-
-        Executes every runnable deck in an OpAmpSimulationDeckSet through CoreSpiceSimulationEngine, writes waveform evidence when persisted, extracts direct and waveform-derived metrics, and emits a merged op-amp metric extraction for evaluation. The output variable defaults to auto-detection from waveform voltage names.
-        """
-    }
-
-    public static var extractOpAmpWaveformMetricsHelpText: String {
-        """
-        Usage:
-          xcircuite-flow extract-opamp-waveform-metrics --analysis <ac-open-loop|tran-positive-step|tran-negative-step|noise-input-referred> --waveform <path> [--output-variable <name|auto>] [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-
-        Extracts op-amp metrics from CoreSpice waveform CSV artifacts. AC waveforms produce gain, unity-gain frequency, and phase-margin material when available; transient waveforms produce slew and settling metrics; noise waveforms produce input-referred-noise metrics. The output variable defaults to auto-detection from waveform voltage names.
-        """
-    }
-
-    public static var mergeOpAmpMetricExtractionsHelpText: String {
-        """
-        Usage:
-          xcircuite-flow merge-opamp-metric-extractions --extraction <path> [--extraction <path> ...] [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-
-        Merges multiple op-amp metric extraction artifacts into one evaluation-ready artifact. Duplicate metrics are resolved by input order and conflicting values are retained as structured diagnostics.
-        """
-    }
-
-    public static var evaluateOpAmpHelpText: String {
-        """
-        Usage:
-          xcircuite-flow evaluate-opamp --spec <path> (--cross-artifact-evaluation <path> | --sizing-result <path> | --simulation-metric-report <path> | --simulation-run-summary <path> | --simulation-measurements <path> | --opamp-metric-extraction <path>) [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-
-        Evaluates op-amp metrics against an OpAmpSpec and emits pass/fail/missing results with failure classifications and suggested next actions for an external Agent or developer. Simulation metric reports, simulation run summaries, measurements.json artifacts, op-amp waveform metric extraction artifacts, and merged op-amp metric extraction artifacts are mapped into first-class op-amp metrics before evaluation.
-        """
-    }
-
-    public static var compareOpAmpPostLayoutHelpText: String {
-        """
-        Usage:
-          xcircuite-flow compare-opamp-post-layout --spec <path> --pre-report <path> --post-report <path> [--out <path>] [--project-root <path> --run-id <id> --persist] [--pretty]
-
-        Compares pre-layout and post-layout op-amp evaluation reports and classifies PEX-driven regressions such as gain loss, stability loss, slew degradation, noise growth, and offset drift.
-        """
-    }
-
     public static var compareSimulationGoldenHelpText: String {
         """
         Usage:
@@ -528,26 +410,6 @@ extension XcircuiteFlowCLICommand {
         """
     }
 
-    public static var generatePlanningProblemHelpText: String {
-        """
-        Usage:
-          xcircuite-flow generate-planning-problem --project-root <path> --run-id <id> --source <source> [--runtime-config <path>] [--summary-artifact-id <id>] [--summary-path <path>] [--layout-artifact-id <id>] [--layout-path <path>] [--layout-netlist-path <path>] [--schematic-netlist-path <path>] [--source-netlist-path <path>] [--technology-artifact-id <id>] [--technology-path <path>] [--metric-report-path <path>] [--repair-hint-artifact-id <id>] [--repair-hint-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
-
-        Sources: initial-design-intent, drc-summary, lvs-summary, pex-summary,
-        simulation-diagnostic, logic-diagnostic, rtl-diagnostic, dft-diagnostic,
-        physical-diagnostic, timing-diagnostic, electrical-diagnostic, and
-        release-diagnostic. The source artifact is integrity-verified and retained
-        by exact content identity. When --runtime-config is supplied, only
-        executable operations from its immutable registry are attached. The same
-        registry projection is retained as the exact action-domain snapshot before
-        the planning problem is published, and every attached action is checked
-        against its registration kind, handler version, and handler identity. If
-        the registry is empty, blocked, mismatched, or has no operation matching the
-        draft, the command fails with a typed error and does not persist an
-        unexecutable planning problem.
-        """
-    }
-
     public static var collectGeneratedLayoutSignoffCorpusHelpText: String {
         """
         Usage:
@@ -589,7 +451,7 @@ extension XcircuiteFlowCLICommand {
         Usage:
           xcircuite-flow assess-generated-layout-signoff-promotion --project-root <path> --validation <path> [--retained-signoff-report <path>] [--promotion-id <id>] [--persist] [--pretty]
 
-        Loads a generated-layout corpus validation result and an optional retained signoff report, then emits a promotion assessment that separates local generated-layout corpus validation, case-level oracle readiness, retained DRC/LVS/PEX external-oracle infrastructure readiness, production blockers, and suggested next actions. With --persist, the assessment is written under .xcircuite/validation/generated-layout-signoff/<suite-id>/promotion-assessment.json.
+        Loads a generated-layout corpus validation result and an optional retained signoff report, then emits a promotion assessment that separates local generated-layout corpus validation, case-level oracle readiness, retained DRC/LVS/PEX external-oracle infrastructure readiness, and production blockers. With --persist, the assessment is written under .xcircuite/validation/generated-layout-signoff/<suite-id>/promotion-assessment.json.
         """
     }
 
@@ -598,7 +460,7 @@ extension XcircuiteFlowCLICommand {
         Usage:
           xcircuite-flow collect-generated-layout-failure-ladder --project-root <path> --run-id <id> [--ladder-id <id>] [--persist] [--pretty]
 
-        Loads a generated-layout signoff run, finds the first failed, blocked, incomplete, or integrity-failed ladder node, and returns typed diagnostics, source artifact refs, affected downstream stages, retry evidence, and suggested candidate actions for Agent and human review. With --persist, the report is written under .xcircuite/runs/<run-id>/reports/generated-layout-failure-ladder-<ladder-id>.json and registered with <ladder-id> as its artifact ID.
+        Loads a generated-layout signoff run, finds the first failed, blocked, incomplete, or integrity-failed ladder node, and returns typed diagnostics, source artifact refs, affected downstream stages, and retry evidence for Agent and human review. With --persist, the report is written under .xcircuite/runs/<run-id>/reports/generated-layout-failure-ladder-<ladder-id>.json and registered with <ladder-id> as its artifact ID.
         """
     }
 
@@ -607,248 +469,98 @@ extension XcircuiteFlowCLICommand {
         Usage:
           xcircuite-flow audit-generated-layout-failure-ladder-coverage --project-root <path> --policy <path> --report <path> [--report <path> ...] [--persist] [--pretty]
 
-        Loads one or more generated-layout failure ladder reports plus an explicit coverage audit policy, then returns missing first-failing families, suggested actions, evidence artifacts, and diagnostic-code coverage. With --persist, the policy and audit are written under .xcircuite/assessments/generated-layout-failure-ladder/<audit-id>/.
+        Loads one or more generated-layout failure ladder reports plus an explicit coverage audit policy, then returns missing first-failing families, evidence artifacts, and diagnostic-code coverage. With --persist, the policy and audit are written under .xcircuite/assessments/generated-layout-failure-ladder/<audit-id>/.
         """
     }
 
-    public static var validatePlanningProblemHelpText: String {
+    public static var createRunHelpText: String {
         """
         Usage:
-          xcircuite-flow validate-planning-problem --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
+          xcircuite-flow create-run --project-root <path> --run-id <id> --author <id> --author-kind <human|agent|cli|system> --intent <text> [--pretty]
 
-        Loads planning/problem.json and planning/action-domain-snapshot.json, validates the translated planning problem before plan generation, and writes planning/problem-validation.json.
+        Creates an empty run that records the work of one author. The author kind has no
+        default, so an agent is never recorded as a person.
         """
     }
 
-    public static var auditProblemTranslationHelpText: String {
+    public static var retainRunInputHelpText: String {
         """
         Usage:
-          xcircuite-flow audit-problem-translation --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--pretty]
+          xcircuite-flow retain-run-input --project-root <path> --run-id <id> --input <path> --logical-id <id> --kind <artifact-kind> --format <artifact-format> [--pretty]
 
-        Loads planning/problem.json and its retained registry-projected action-domain snapshot, audits source diagnostic and human-intent clause coverage across objectives, constraints, goal atoms, candidate actions, verification gates, and candidate-produced goal effects, then writes planning/problem-translation-audit.json. A missing or integrity-invalid snapshot is a typed failure; this command never synthesizes an empty capability snapshot.
+        Copies one authored file into the run as an immutable input and prints its exact
+        binding. A design change or a parameter sweep names the file by that binding.
         """
     }
 
-    public static var generateCandidatePlanHelpText: String {
+    public static var listDesignOperationsHelpText: String {
         """
         Usage:
-          xcircuite-flow generate-candidate-plan --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--metric-threshold-profile-artifact-id <id>] [--metric-threshold-profile-path <path>] [--cost-calibration-artifact-id <id>] [--cost-calibration-path <path>] [--pareto-candidates-artifact-id <id>] [--pareto-candidates-path <path>] [--strategy <name>] [--calibration-policy <disabled|cp7-feedback>] [--pretty]
+          xcircuite-flow list-design-operations --project-root <path> --runtime-config <path> [--pretty]
 
-        Loads planning/problem.json, its retained registry-projected action-domain snapshot, and optional rejected-plan and CP7 calibration artifacts, then writes planning/candidate-plan.json and planning/symbolic-planner-trace.json for planner, executor, and review consumption. Every candidate action must bind to an executable mutation registration in the retained snapshot. Missing, integrity-invalid, or unexecutable bindings fail without generating a candidate. With --calibration-policy cp7-feedback, CP7 artifacts in the request or run manifest select a calibrated symbolic strategy and are recorded in the policy trace.
+        Lists every operation that has a registered executable handler, with the handler
+        version, input schema, target facets, required verification and any blocker. The
+        list is ordered by identifier and recommends nothing.
         """
     }
 
-    public static var runSymbolicPlannerFamilyHelpText: String {
+    public static var submitDesignChangeHelpText: String {
         """
         Usage:
-          xcircuite-flow run-symbolic-planner-family --project-root <path> --run-id <id> [--family-run-id <id>] [--problem-artifact-id <id>] [--problem-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--metric-threshold-profile-artifact-id <id>] [--metric-threshold-profile-path <path>] [--cost-calibration-artifact-id <id>] [--cost-calibration-path <path>] [--pareto-candidates-artifact-id <id>] [--pareto-candidates-path <path>] [--strategy <name> ...] [--calibration-policy <disabled|cp7-feedback>] [--selection-policy prefer-ready-then-goal-coverage-then-score] [--pretty]
+          xcircuite-flow submit-design-change --project-root <path> --run-id <id> --change <path> --runtime-config <path> [--pretty]
 
-        Runs multiple symbolic candidate-plan strategies over the same planning problem, retained registry-projected action-domain snapshot, and evidence. It writes per-strategy candidate plan and trace artifacts under planning/symbolic-planner/family/<family-run-id>/, writes a family-run summary artifact, and promotes the selected candidate to planning/candidate-plan.json plus planning/symbolic-planner-trace.json. Missing or unexecutable operation bindings fail before family selection.
+        Admits one design change written by an agent or a person and retains its exact
+        bytes. Unknown or repeated keys, an unregistered operation, another handler
+        version or input schema, different verification requirements, and a missing or
+        altered input artifact are rejected before anything is stored.
         """
     }
 
-    public static var exportSymbolicPlannerProblemHelpText: String {
+    public static var executeDesignChangeHelpText: String {
         """
         Usage:
-          xcircuite-flow export-symbolic-planner-problem --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--action-domain-artifact-id <id>] [--action-domain-path <path>] [--pretty]
+          xcircuite-flow execute-design-change --project-root <path> --run-id <id> (--change-artifact-id <id> | --change-path <path>) --runtime-config <path> [--database-host-config <path>] [--import-source-run-id <id>] [--physical-retention-intent <path>] [--pretty]
 
-        Loads planning/problem.json and the exact retained planning/action-domain-snapshot.json, then writes PDDL-compatible symbolic planner domain/problem files plus a mapping artifact for external solver integration. Operations not marked as executable candidate mutations are excluded with typed diagnostics, and a missing snapshot is never synthesized.
+        Applies one retained design change exactly as written and commits it as a candidate
+        revision. Main is unchanged. A trusted injected host or --database-host-config is
+        required; without either the command exits with code 69.
+
+        A stage-then-import operation requires --import-source-run-id and resolves its
+        succeeded stage result and every referenced artifact from that terminal run.
+
+        A physical implementation change requires --physical-retention-intent. Its
+        schema-v1 JSON supplies targetMountID, operationID, claimID, reason and
+        evidenceDigest naming the retained design-change bytes. The mount must grant
+        retain and inspect-own-operation-outcome. protectionStatus is reported
+        separately from mutation success; a rejected or unresolved retention remains
+        unprotected and preserves the mutation evidence.
         """
     }
 
-    public static var runSymbolicPlannerSolverHelpText: String {
+    public static var verifyDesignChangeHelpText: String {
         """
         Usage:
-          xcircuite-flow run-symbolic-planner-solver --project-root <path> --run-id <id> --executable-path <path> [--arg <value> ...] [--timeout-seconds <seconds>] [--domain-artifact-id <id>] [--domain-path <path>] [--problem-artifact-id <id>] [--problem-path <path>] [--pddl-export-artifact-id <id>] [--pddl-export-path <path>] [--working-directory-path <path>] [--solver-plan-output-path <path>] [--no-import] [--pretty]
+          xcircuite-flow verify-design-change --project-root <path> --dispatch-request <path> --runtime-config <path> [--pretty]
 
-        Runs an external PDDL-compatible symbolic planner with timeout and process-tree cleanup, writes solver stdout/stderr/run-report artifacts, preserves the solver plan, and imports it into planning/candidate-plan.json unless --no-import is set.
-        Supported argument placeholders: {domain}, {problem}, {solverPlan}.
+        Loads one typed XcircuiteVerificationDispatchRequest that binds the exact commit
+        execution, stage inputs, candidate revision and dependency graph digest. Every
+        required stage runs through the configured runtime. Stale or mismatched evidence
+        is rejected and one immutable evidence binding is retained.
         """
     }
 
-    public static var validateSymbolicPlannerSolverHelpText: String {
+    public static var runParameterSweepHelpText: String {
         """
         Usage:
-          xcircuite-flow validate-symbolic-planner-solver --project-root <path> --run-id <id> --executable-path <path> [--tool-id <id>] [--arg <value> ...] [--timeout-seconds <seconds>] [--expected-action-id <id> ...] [--allow-missing-goal-coverage] [--require-optimality] [--max-solver-cost <number>] [--require-native-certificate] [--certificate-artifact-id <id>] [--certificate-path <path>] [--certificate-format <auto|generic-json|generic-text|fast-downward-text|metric-ff-text|optic-text|madagascar-text>] [--require-proof-validation] [--proof-artifact-id <id>] [--proof-path <path>] [--proof-checker-executable-path <path>] [--proof-checker-arg <value> ...] [--proof-checker-timeout-seconds <seconds>] [--proof-checker-working-directory-path <path>] [--policy-id <id>] [--domain-artifact-id <id>] [--domain-path <path>] [--problem-artifact-id <id>] [--problem-path <path>] [--pddl-export-artifact-id <id>] [--pddl-export-path <path>] [--working-directory-path <path>] [--solver-plan-output-path <path>] [--pretty]
+          xcircuite-flow run-parameter-sweep --project-root <path> --run-id <id> --sweep <path> --edit-context-request <path> --runtime-config <path> (--source-netlist-artifact-id <id> | --source-netlist-path <path>) [--max-verification-artifact-bytes <count>] [--database-host-config <path>] [--pretty]
 
-        Runs an external symbolic planner on the run's PDDL artifacts, imports the solver plan, verifies goal coverage, optionally parses a native solver certificate from an explicit certificate artifact/path or the solver stdout artifact, validates a solver proof artifact with an external checker, and writes planning/symbolic-planner/solver-certificate.json plus solver-validation.json. The result is domain validation evidence, not a tool qualification decision.
+        Evaluates the points listed in --sweep, in order, against one exact base revision.
+        The document holds schemaVersion, author, points and completionRule, which is
+        run-all or stop-after-first-pass. An invalid point rejects the whole request
+        before the first child run. A point equal to the base is reported as unchanged.
+        An unknown commit outcome stops the sweep. Points are never generated, reordered,
+        merged or added. A trusted injected host or --database-host-config is required.
         """
     }
 
-    public static var discoverInstalledSymbolicPlannerSolversHelpText: String {
-        """
-        Usage:
-          xcircuite-flow discover-installed-symbolic-planner-solvers --project-root <path> --run-id <id> [--lane-id <id>] [--search-path <path> ...] [--selection-policy <id>] [--promote-selected-plan] [--allow-failing-validation-promotion] [--skip-promotion-verification] [--batch-spec-output-path <path>] [--pretty]
-
-        Discovers installed symbolic planner binaries for known solver families, writes planning/symbolic-planner/installed-solver-lane.json, and returns a batch request containing only available candidates so Agent/CI can run solver-family validation when binaries are present.
-        """
-    }
-
-    public static var runSymbolicPlannerSolverFamilyHelpText: String {
-        """
-        Usage:
-          xcircuite-flow run-symbolic-planner-solver-family --project-root <path> --spec <path> [--comparison-id <id>] [--no-promote] [--allow-failing-validation-promotion] [--skip-promotion-verification] [--pretty]
-
-        Loads a solver-family batch spec, validates each external symbolic planner against the requested domain constraints, snapshots candidate certificates under planning/symbolic-planner/solver-family/<comparison-id>/candidates/<candidate-id>/, compares the resulting certificates, optionally promotes the selected plan, writes solver-family-batch.json, and returns all comparison/promotion artifacts.
-        """
-    }
-
-    public static var compareSymbolicPlannerSolverFamilyHelpText: String {
-        """
-        Usage:
-          xcircuite-flow compare-symbolic-planner-solver-family --project-root <path> --run-id <id> [--comparison-id <id>] [--validation-artifact-id <id> ...] [--validation-path <path> ...] [--selection-policy <id>] [--pretty]
-
-        Compares existing symbolic planner solver validation certificates, scores domain correctness and replay evidence, writes planning/symbolic-planner/solver-family/<comparison-id>/solver-family-comparison.json, and returns the selected certificate with score components.
-        """
-    }
-
-    public static var promoteSymbolicPlannerSolverFamilySelectionHelpText: String {
-        """
-        Usage:
-          xcircuite-flow promote-symbolic-planner-solver-family-selection --project-root <path> --run-id <id> [--comparison-id <id>] [--comparison-artifact-id <id>] [--comparison-path <path>] [--candidate-index <n>] [--allow-failing-validation] [--skip-verification] [--pretty]
-
-        Promotes the selected solver-family validation certificate into canonical planning/candidate-plan.json, optionally re-promotes replay evidence, verifies the promoted candidate plan, writes planning/symbolic-planner/solver-family/<comparison-id>/solver-family-promotion.json, and returns the promotion artifact.
-        """
-    }
-
-    public static var assessSymbolicPlannerSolverCorpusHelpText: String {
-        """
-        Usage:
-          xcircuite-flow assess-symbolic-planner-solver-corpus --project-root <path> --suite-spec <path> [--pretty]
-          xcircuite-flow assess-symbolic-planner-solver-corpus --project-root <path> --suite-id <id> --executable-path <path> [--tool-id <id>] [--arg <value> ...] [--timeout-seconds <seconds>] [--policy-id <id>] [--required-coverage-tag <tag> ...] [--case-coverage <case-id:tag[,tag]> ...] [--allow-missing-goal-coverage] [--require-optimality] [--max-solver-cost <number>] [--require-proof-validation] [--proof-checker-executable-path <path>] [--proof-checker-arg <value> ...] [--proof-checker-timeout-seconds <seconds>] [--proof-checker-working-directory-path <path>] [--case-proof <case-id:path> ...] --case <run-id:expected-action-ids> [--case <run-id:expected-action-ids> ...] [--pretty]
-
-        Runs symbolic planner validation across multiple prepared run cases, writes per-run solver validation artifacts, writes .xcircuite/assessments/symbolic-planner/<suite-id>/solver-corpus-assessment-suite.json and solver-corpus-assessment.json, checks required coverage tags against passing cases, and returns aggregate domain assessment evidence. Tool qualification records are issued and validated only by ToolQualification.
-        """
-    }
-
-    public static var symbolicPlannerFeatureMatrixHelpText: String {
-        """
-        Usage:
-          xcircuite-flow symbolic-planner-feature-matrix [--pretty]
-
-        Emits the symbolic planner feature matrix with implemented and planned coverage tags, required corpus trust tags, current evidence, and remaining work.
-        """
-    }
-
-    public static var importSymbolicPlannerPlanHelpText: String {
-        """
-        Usage:
-          xcircuite-flow import-symbolic-planner-plan --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--pddl-export-artifact-id <id>] [--pddl-export-path <path>] [--solver-plan-artifact-id <id>] [--solver-plan-path <path>] [--pretty]
-
-        Loads a PDDL-compatible solver plan and planning/symbolic-planner/pddl-export.json, maps PDDL action names back to typed candidate actions, writes planning/symbolic-planner/solver-plan.txt, and writes planning/candidate-plan.json for normal verification.
-        """
-    }
-
-    public static var generateParameterCandidatesHelpText: String {
-        """
-        Usage:
-          xcircuite-flow generate-parameter-candidates --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--previous-parameter-candidates-artifact-id <id>] [--previous-parameter-candidates-path <path>] [--metric-threshold-profile-artifact-id <id>] [--metric-threshold-profile-path <path>] [--cost-calibration-artifact-id <id>] [--cost-calibration-path <path>] [--pareto-candidates-artifact-id <id>] [--pareto-candidates-path <path>] [--strategy <name>] [--max-candidates <count>] [--pretty]
-
-        Loads planning/problem.json and writes planning/parameter-candidates.jsonl plus planning/parameter-candidate-search-trace.json with bounded numeric candidates, search provenance, adaptive-bounded-refinement ordering, feedback-aware-bounded-refinement learning from rejected plan history, and calibrated-feedback-aware-bounded-refinement ranking from CP7 threshold/cost/Pareto artifacts when available.
-        """
-    }
-
-    public static var synthesizeParameterCandidatePlanHelpText: String {
-        """
-        Usage:
-          xcircuite-flow synthesize-parameter-candidate-plan --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--parameter-candidates-artifact-id <id>] [--parameter-candidates-path <path>] [--rejected-plans-artifact-id <id>] [--rejected-plans-path <path>] [--candidate-id <id>] [--rank <n>] [--strategy <name>] [--include-rejected-candidates] [--pretty]
-
-        Loads planning/problem.json and planning/parameter-candidates.jsonl, selects a bounded parameter candidate, applies costModel feedback weighting terms, avoids rejected candidates recorded in planning/rejected-plans.jsonl unless explicitly included, and writes planning/candidate-plan.json plus planning/parameter-candidate-selection-trace.json.
-        """
-    }
-
-    public static var verifyCandidatePlanHelpText: String {
-        """
-        Usage:
-          xcircuite-flow verify-candidate-plan --project-root <path> --dispatch-request <path> --runtime-config <path> [--pretty]
-
-        Loads one typed XcircuiteVerificationDispatchRequest that binds the exact
-        candidate commit execution, commit receipt artifact, stage inputs, candidate
-        revision, dependency graph digest, and FlowRuntime request. Every required
-        verification stage is dispatched through the configured XcircuiteFlowRuntime.
-        The command rejects stale or mismatched evidence and persists one immutable
-        FlowCandidateEvidenceBinding artifact. It never invokes a verification engine
-        directly and never falls back to schema-v1 workspace-file plan verification.
-        """
-    }
-
-    public static var approveCandidatePlanRiskHelpText: String {
-        """
-        Usage:
-          xcircuite-flow approve-candidate-plan-risk --project-root <path> --run-id <id> --approval-id <id> --reviewer <name> [--reviewer-kind agent|human|cli|system] [--decision approved|rejected] [--note <text>] [--pretty]
-
-        Writes .xcircuite/runs/<run-id>/approvals/<approval-id>.json using the shared FlowApprovalRecord schema. Database-bound candidate verification, review, and promotion consume approvals only when they bind the exact retained candidate evidence.
-        """
-    }
-
-    public static var executeCandidatePlanHelpText: String {
-        """
-        Usage:
-          xcircuite-flow execute-candidate-plan --project-root <path> --run-id <id> (--candidate-plan-artifact-id <id> | --candidate-plan-path <path>) --runtime-config <path> [--database-host-config <path>] [--import-source-run-id <id>] [--physical-retention-intent <path>] [--actor <id>] [--pretty]
-
-        Legacy workspace-file mutation is unavailable. Candidate execution requires
-        a schema v2 plan and a database-bound host runtime that supplies the exact
-        mount, authorization subject scope, and DesignDatabaseHandle. The runtime
-        spec supplies the executable operation registry. A stage-then-import
-        operation requires --import-source-run-id and resolves its unique
-        succeeded stage result and every referenced artifact from that immutable
-        terminal source run before compiling the database plan.
-        Physical implementation mutations also require --physical-retention-intent.
-        Its schema-v1 JSON supplies targetMountID, operationID, claimID, reason and
-        evidenceDigest naming the retained candidate-plan bytes. The authenticated
-        mount must grant retain and inspect-own-operation-outcome. After commit
-        persistence, the exact receipt revision is retained; raw intent, request,
-        typed outcome and action lineage are saved before shutdown. Physical output
-        reports protectionStatus separately from mutation success. Rejected or
-        unresolved retention remains unprotected and preserves the mutation evidence.
-        An injected host executes and retains the mutation plan, reconciled commit
-        outcome, exact import evidence, and run-action lineage; a standalone
-        standalone process composes that host from --database-host-config. If neither
-        a trusted library host nor that configuration is supplied, it fails with exit
-        code 69 and does not mutate workspace design files.
-        """
-    }
-
-    public static var runNumericRepairLoopHelpText: String {
-        """
-        Usage:
-          xcircuite-flow run-numeric-repair-loop --project-root <path> --run-id <id> --edit-context-request <path> --runtime-config <path> (--source-netlist-artifact-id <id> | --source-netlist-path <path>) [--problem-artifact-id <id>] [--problem-path <path>] [--candidate-strategy <name>] [--max-candidates <count>] [--max-iterations <count>] [--max-verification-artifact-bytes <count>] [--actor <id>] [--database-host-config <path>] [--pretty]
-
-        Resolves one authenticated mount and exact base revision from the schema-v1
-        edit-context request. Each bounded candidate is compiled by the registered
-        circuit mutation handler, submitted as an independent immutable database
-        candidate, and verified through the configured FlowRuntime simulation and
-        LVS stages. The command persists candidate plans, mutation plans, commit
-        receipts, revision diffs, typed verification evidence or rejection, and a
-        project-level loop record. It never updates a workspace netlist as canonical
-        design state. A trusted injected host or --database-host-config is required.
-        """
-    }
-
-    public static var generateImprovementArtifactsHelpText: String {
-        """
-        Usage:
-          xcircuite-flow generate-improvement-artifacts --project-root <path> --run-id <id> [--problem-artifact-id <id>] [--problem-path <path>] [--numeric-repair-loop-artifact-id <id>] [--numeric-repair-loop-path <path>] [--generated-at <timestamp>] [--pretty]
-
-        Loads planning/numeric-repair-loop.json and the planning problem when available, then writes CP7 metric threshold, cost calibration, Pareto candidate, and improvement-loop artifacts into the run manifest.
-        """
-    }
-
-    public static var assessVerifiedImprovementCorpusHelpText: String {
-        """
-        Usage:
-          xcircuite-flow assess-verified-improvement-corpus --project-root <path> --suite-spec <path> [--persist] [--pretty]
-
-        Loads a verified improvement corpus suite, checks DRC/LVS/PEX/numeric loop outcomes against expected status, accepted/rejected results, diagnostics, failed gates, design diffs, and plan verification artifacts. With --persist, writes corpus-suite.json and corpus-report.json under .xcircuite/assessments/verified-improvement/<suite-id>/.
-        """
-    }
-
-    public static var runSelectedSuggestedActionHelpText: String {
-        """
-        Usage:
-          xcircuite-flow run-selected-suggested-action --project-root <path> --run-id <id> [--action-id <id>] [--database-host-config <path>]
-
-        Loads the latest ready review.selectSuggestedAction record from actions.jsonl, verifies its run binding, projects the typed semantic operation into this project's xcircuite-flow invocation, and dispatches it through the typed CLI handler.
-        """
-    }
 }

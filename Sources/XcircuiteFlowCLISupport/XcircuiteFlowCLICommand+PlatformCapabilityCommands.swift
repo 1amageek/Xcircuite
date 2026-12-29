@@ -66,7 +66,7 @@ extension XcircuiteFlowCLICommand {
             behavioralEvidenceBindingURLs: behavioralEvidenceBindingURLs,
             productionQualificationRequestURLs: productionQualificationRequestURLs
         )
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder(
             operationRegistry: registryContext.operationRegistry
         ).snapshot(
             runID: runID,

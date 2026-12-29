@@ -1,8 +1,8 @@
 import CircuiteFoundation
 import DesignDatabaseCore
 
-public enum XcircuiteCandidatePlanExecutorError: Error, Sendable, Equatable {
-    case invalidPlan(XcircuiteCandidatePlanValidationError)
+public enum XcircuiteDesignChangeExecutorError: Error, Sendable, Equatable {
+    case invalidChange(XcircuiteDesignChangeValidationError)
     case databaseHandleMismatch
     case mutationRegistrationUnavailable(XcircuiteOperationKey)
     case stageThenImportRegistrationUnavailable(XcircuiteOperationKey)

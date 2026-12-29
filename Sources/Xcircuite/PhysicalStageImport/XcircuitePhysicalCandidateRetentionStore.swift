@@ -10,16 +10,16 @@ public struct XcircuitePhysicalCandidateRetentionStore: Sendable {
     public init(workspaceStore: XcircuiteWorkspaceStore) { self.workspaceStore = workspaceStore }
 
     public func persist(_ outcome: XcircuitePhysicalCandidateRetentionOutcome,
-        rawIntent: Data, runID: String, candidatePlanArtifact: FlowArtifactBinding,
+        rawIntent: Data, runID: String, designChangeArtifact: FlowArtifactBinding,
         commitExecutionArtifact: FlowArtifactBinding, actor: FlowRunActor) async throws
         -> XcircuitePhysicalCandidateRetentionArtifacts {
         guard try JSONDecoder().decode(XcircuitePhysicalCandidateRetentionIntent.self, from: rawIntent) == outcome.intent else {
             throw XcircuitePhysicalStageImportError.retainedResultMismatch("Retention intent bytes")
         }
         let manifest = try await workspaceStore.loadRunManifest(runID: runID)
-        guard manifest.artifacts.contains(candidatePlanArtifact),
+        guard manifest.artifacts.contains(designChangeArtifact),
               manifest.artifacts.contains(commitExecutionArtifact),
-              candidatePlanArtifact.reference.digest == outcome.intent.evidenceDigest else {
+              designChangeArtifact.reference.digest == outcome.intent.evidenceDigest else {
             throw XcircuitePhysicalStageImportError.retainedResultMismatch("Retention lineage inputs")
         }
         let commit = try await workspaceStore.readJSON(XcircuiteCandidateCommitExecution.self,
@@ -47,8 +47,8 @@ public struct XcircuitePhysicalCandidateRetentionStore: Sendable {
         } else { status = .failed }
         let actionID = "physical-candidate-retention-" + observation.reference.digest.hexadecimalValue
         let expected = FlowRunActionRecord(actionID: actionID, runID: runID, actor: actor,
-            actionKind: "planning.retain-physical-candidate", status: status,
-            inputs: [candidatePlanArtifact.reference, commitExecutionArtifact.reference, intent.reference],
+            actionKind: "design-change.retain-physical-candidate", status: status,
+            inputs: [designChangeArtifact.reference, commitExecutionArtifact.reference, intent.reference],
             outputs: [observation.reference])
         func matches(_ value: FlowRunActionRecord) -> Bool {
             value.runID == expected.runID && value.actor == expected.actor

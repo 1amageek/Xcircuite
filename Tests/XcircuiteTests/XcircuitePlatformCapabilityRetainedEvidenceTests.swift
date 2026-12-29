@@ -34,7 +34,7 @@ struct XcircuitePlatformCapabilityRetainedEvidenceTests {
     @Test("self-reported passing status cannot establish readiness")
     func selfReportedPassingStatusIsRejected() throws {
         let assessor = XcircuitePlatformCapabilityReadinessAssessor()
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "self-reported",
             generatedAt: "1970-01-01T00:00:00Z"
         )
@@ -144,7 +144,7 @@ struct XcircuitePlatformCapabilityRetainedEvidenceTests {
             at: root.appending(path: "Xcircuite", directoryHint: .isDirectory),
             withIntermediateDirectories: true
         )
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "stale-evidence",
             generatedAt: "1970-01-01T00:00:00Z"
         )
@@ -245,7 +245,7 @@ struct XcircuitePlatformCapabilityRetainedEvidenceTests {
 
     private func makeFixture() async throws -> (
         root: URL,
-        snapshot: XcircuitePlanningActionDomainSnapshot,
+        snapshot: XcircuiteToolCapabilityDeclarations,
         evidence: [XcircuitePlatformCapabilityTestEvidence],
         verifications: [XcircuitePlatformCapabilityTestEvidenceVerification]
     ) {
@@ -260,7 +260,7 @@ struct XcircuitePlatformCapabilityRetainedEvidenceTests {
             at: root.appending(path: "DRCEngine", directoryHint: .isDirectory),
             withIntermediateDirectories: true
         )
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "retained-evidence",
             generatedAt: "1970-01-01T00:00:00Z"
         )
@@ -290,7 +290,7 @@ struct XcircuitePlatformCapabilityRetainedEvidenceTests {
     }
 
     private func xcircuiteDeclaration() throws -> XcircuitePlatformCapabilityTestEvidence {
-        let snapshot = try XcircuiteActionDomainSnapshotBuilder().snapshot(
+        let snapshot = try XcircuiteToolCapabilityDeclarationBuilder().snapshot(
             runID: "tool-identity",
             generatedAt: "1970-01-01T00:00:00Z"
         )

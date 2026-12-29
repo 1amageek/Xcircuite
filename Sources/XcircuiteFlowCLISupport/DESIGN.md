@@ -25,16 +25,16 @@ path delegates to [PhysicalStageImport](../Xcircuite/PhysicalStageImport/DESIGN.
 
 ## Contracts and Invariants
 
-The [numeric repair command](../../SPEC.md) uses the same standalone host
-configuration and project capability as execute-candidate-plan. Common option
+The [parameter sweep command](../../SPEC.md#parameter-sweep) uses the same standalone host
+configuration and project capability as execute-design-change. Common option
 parsing removes the host configuration before command dispatch. The command
 retains responsibility for exact ledger selection and edit context resolution.
-Only the existing database runner may create a candidate. An iteration's
+Only the existing database runner may create a candidate. A point's
 verification rejection cannot authorize reference promotion.
 
-Physical execute-candidate-plan requires an explicit retention-intent input naming
+Physical execute-design-change requires an explicit retention-intent input naming
 its target mount, operation ID, claim ID, reason and evidence digest. Bind that
-digest to the retained candidate plan artifact. Construct the exact public
+digest to the retained design change artifact. Construct the exact public
 DesignRevisionRetentionRequest from the applied receipt and the public request
 digest function; the candidate revision is unknown before commit. Before retain,
 match the mount, database and committed candidate revision exactly. Preserve the
@@ -43,6 +43,10 @@ physical-only terminal outcome artifact and action even for a retention failure;
 never replace the mutation record or report unresolved protection as success.
 Other domain execution APIs and output shapes remain unchanged. Existing explicit
 database-retention/status commands own subsequent request reconciliation.
+
+submit-design-change, list-design-operations, create-run and retain-run-input let an
+author work without any Xcircuite generator. No command accepts a goal and returns a
+change. approve-gate and create-run require the actor kind and supply no default.
 
 ## State, Ownership, and Lifecycle
 
@@ -58,13 +62,13 @@ shutdown failures propagate and cannot publish protected success.
 
 ## Verification and Change Impact
 
-Physical terminal tests use the actual execute-candidate-plan branch and verify
+Physical terminal tests use the actual execute-design-change branch and verify
 mutation/outcome artifacts and ledger entries, exact request identity, grants,
 rejection and bounded unknown reconciliation. This source preparation awaits the
 shared host cache handoff; it does not assert CLI runtime success.
 
 The physical branch accepts `--physical-retention-intent` as bounded caller JSON.
-Its evidence digest binds the exact retained candidate-plan artifact. It validates
+Its evidence digest binds the exact retained design-change artifact. It validates
 mount and evidence before mutation, persists mutation evidence first, then stores
 raw intent bytes, the exact assembled request and typed retention observation.
 The physical output names protectionStatus independently of mutation success.

@@ -503,11 +503,11 @@ struct SignoffFlowStageExecutorTests {
         #expect(channelResult("drc-rule-0-met1-width-active-count", in: evaluation)?.status == .rejected)
         #expect(evaluation.feedbackSignals.first?.routingLevel == .localSurface)
         #expect(evaluation.feedbackSignals.first?.channelID == "drc-rule-0-met1-width-active-count")
-        #expect(evaluation.feedbackSignals.first?.suggestedActions.contains("apply-drc-repair-hint") == true)
+        #expect(evaluation.feedbackSignals.flatMap(\.suggestedActions) == [])
     }
 
-    @Test func drcExecutorPersistsMinimumCutRepairHintsForFlowReview() async throws {
-        let root = try makeTemporaryRoot("drc-minimum-cut-repair-hints")
+    @Test func drcExecutorReportsMinimumCutViolationWithoutRepairHints() async throws {
+        let root = try makeTemporaryRoot("drc-minimum-cut")
         defer { removeTemporaryRoot(root) }
         let services = try await makeFlowServices(root: root)
 
@@ -582,44 +582,11 @@ struct SignoffFlowStageExecutorTests {
         #expect(result.status == .failed)
         #expect(stage.gates.contains { $0.gateID == "drc" && $0.status == .failed })
         #expect(stage.diagnostics.contains { $0.code == "via1.minimumCut" })
-        let repairHintsArtifact = try #require(stage.artifacts.first {
-            $0.artifactID == "drc-repair-hints"
-        })
-        let repairHintsPath = try localArtifactPath(repairHintsArtifact)
-        #expect(repairHintsPath.hasSuffix("raw/drc-repair-hints.json"))
-        let repairHints = try await decodeDRCRepairHints(
-            repairHintsArtifact,
-            store: services.store
-        )
-        #expect(repairHints.status == "ready")
-        #expect(repairHints.activeDiagnosticCount == 1)
-        #expect(repairHints.hintCount == 1)
-        let hint = try #require(repairHints.hints.first)
-        #expect(hint.hintID == "drc-repair-0-via1-minimumCut")
-        #expect(hint.ruleID == "via1.minimumCut")
-        #expect(hint.kind == "minimumCut")
-        #expect(hint.layer == "via1")
-        #expect(hint.operationID == "layout.add-via")
-        #expect(hint.relatedViaIDs == ["cut-a"])
-        #expect(hint.relatedNetIDs == ["sig"])
-        #expect(hint.numericParameters["missingCutCount"] == 1)
-        #expect(hint.stringParameters["viaDefinitionID"] == "VIA1")
-        #expect(hint.verificationGates == ["native-drc", "artifact-integrity", "native-lvs"])
-
-        let bundle = try await services.reviewBundler.makeReviewBundle(
-            runID: "run-drc-minimum-cut",
-            workspaceID: services.workspaceID
-        )
-        #expect(bundle.artifacts.first(where: {
-            $0.stageID == "007-drc"
-                && $0.binding == repairHintsArtifact
-        }) != nil)
-        #expect(bundle.coverageRefs?.contains {
-            $0.domain == "drc"
-                && $0.stageID == "007-drc"
-                && $0.artifactID == "drc-repair-hints"
-                && $0.path == repairHintsArtifact.availabilityDescription
-        } == true)
+        #expect(!stage.artifacts.contains { $0.logicalID.contains("repair") })
+        let summaryArtifact = try #require(stage.artifacts.first { $0.artifactID == "drc-summary" })
+        let summary = try await decodeDRCSummary(summaryArtifact, store: services.store)
+        #expect(summary.summary.activeViolationCount == 1)
+        #expect(summary.summary.violationBuckets.map(\.ruleID) == ["via1.minimumCut"])
     }
 
     @Test func nativeLVSExecutorRunsThroughDesignFlowKernel() async throws {
@@ -1081,7 +1048,7 @@ struct SignoffFlowStageExecutorTests {
         #expect(channelResult("lvs-mismatch-0-lvs-model-mismatch-active-count", in: evaluation)?.status == .rejected)
         #expect(evaluation.feedbackSignals.first?.routingLevel == .localSurface)
         #expect(evaluation.feedbackSignals.first?.channelID == "lvs-mismatch-0-lvs-model-mismatch-active-count")
-        #expect(evaluation.feedbackSignals.first?.suggestedActions.contains("repair-layout-or-schematic-mapping") == true)
+        #expect(evaluation.feedbackSignals.flatMap(\.suggestedActions) == [])
     }
 
     @Test func lvsExecutorRetriesTransientFailureAndPersistsAttempts() async throws {
@@ -1518,13 +1485,6 @@ struct SignoffFlowStageExecutorTests {
         store: XcircuiteWorkspaceStore
     ) async throws -> DRCRunSummaryReport {
         try await store.readJSON(DRCRunSummaryReport.self, from: binding)
-    }
-
-    private func decodeDRCRepairHints(
-        _ binding: FlowArtifactBinding,
-        store: XcircuiteWorkspaceStore
-    ) async throws -> DRCRepairHintReport {
-        try await store.readJSON(DRCRepairHintReport.self, from: binding)
     }
 
     private func decodeLVSSummary(

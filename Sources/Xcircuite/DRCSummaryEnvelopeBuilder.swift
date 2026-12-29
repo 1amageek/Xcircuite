@@ -58,7 +58,7 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
             dependencies: dependencies(from: stageArtifacts, excluding: summaryArtifact),
             evaluationSpec: FlowEvaluationSpec(
                 specID: "\(artifactID)-evaluation-spec",
-                objective: "Evaluate DRC violation evidence for stage readiness and repair planning.",
+                objective: "Evaluate DRC violation evidence for stage readiness.",
                 criteria: criteria,
                 requiredArtifactRoles: ["drc-summary"],
                 confidence: FlowEvidenceConfidence(value: 0.5, posteriorVariance: 0.5, calibrated: false)
@@ -425,7 +425,6 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
                     severity: .info,
                     summary: "DRC summary is usable as downstream evidence.",
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["continue-flow"],
                     confidence: confidence
                 )
             )
@@ -435,7 +434,7 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
             let originalIndex = summary.summary.violationBuckets.firstIndex(of: bucket) ?? activeIndex
             let baseID = bucketChannelBase(index: originalIndex, bucket: bucket)
             return FlowFeedbackSignal(
-                signalID: "\(baseID)-repair-feedback",
+                signalID: "\(baseID)-finding",
                 sourceEvaluationID: "\(artifactID)-evaluation",
                 channelID: "\(baseID)-active-count",
                 routingLevel: .localSurface,
@@ -443,7 +442,6 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
                 summary: "DRC rule \(bucketLabel(bucket)) has \(bucket.activeCount) active violation(s).",
                 residual: Double(bucket.activeCount),
                 affectedArtifactIDs: [artifactID],
-                suggestedActions: suggestedActions(for: bucket),
                 confidence: confidence
             )
         })
@@ -459,7 +457,6 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
                     summary: "DRC summary contains unused waiver IDs.",
                     residual: Double(summary.summary.unusedWaiverIDs.count),
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-drc-waivers", "remove-stale-waivers"],
                     confidence: confidence
                 )
             )
@@ -473,10 +470,9 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
                     channelID: "drc-gate-status",
                     routingLevel: .structureMapping,
                     severity: gateStatus == .failed ? .error : .warning,
-                    summary: "DRC result did not provide active violation buckets for repair planning.",
+                    summary: "DRC result did not provide active violation buckets.",
                     residual: residual(summary: summary, gateStatus: gateStatus),
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-drc-summary", "inspect-drc-run-log"],
                     confidence: confidence
                 )
             )
@@ -490,9 +486,8 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
                     channelID: "drc-gate-status",
                     routingLevel: .localSurface,
                     severity: .info,
-                    summary: "DRC summary has no active repair feedback.",
+                    summary: "DRC summary has no active finding.",
                     affectedArtifactIDs: [artifactID],
-                    suggestedActions: ["inspect-drc-summary"],
                     confidence: confidence
                 )
             )
@@ -656,14 +651,6 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
         }
     }
 
-    private func suggestedActions(for bucket: DRCViolationBucketSummary) -> [String] {
-        var actions = bucket.suggestedFixes
-        actions.append("inspect-drc-violation")
-        actions.append("generate-planning-problem")
-        actions.append("apply-drc-repair-hint")
-        return Array(Set(actions)).sorted()
-    }
-
     private func bucketChannelBase(index: Int, bucket: DRCViolationBucketSummary) -> String {
         "drc-rule-\(index)-\(slug(bucketLabel(bucket)))"
     }
@@ -695,7 +682,6 @@ struct DRCSummaryEnvelopeBuilder: Sendable {
             waivedCount: bucket.waivedCount,
             relatedShapeIDs: bucket.relatedShapeIDs,
             relatedNetIDs: bucket.relatedNetIDs,
-            suggestedActions: bucket.suggestedFixes,
             maximumMeasuredValue: bucket.maxMeasured,
             region: bucket.representativeRegion.map {
                 FlowEvaluationContext.Region(x: $0.x, y: $0.y, width: $0.width, height: $0.height)

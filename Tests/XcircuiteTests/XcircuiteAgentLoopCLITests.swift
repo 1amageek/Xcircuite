@@ -174,32 +174,6 @@ struct XcircuiteAgentLoopCLITests {
         #expect(retainedEvaluation == result.evaluation)
     }
 
-    @Test func writeOpAmpEvaluationProfileProducesDeveloperUsableProfile() async throws {
-        let root = try makeTemporaryRoot("opamp-profile")
-        defer { removeTemporaryRoot(root) }
-        let profileURL = root.appending(path: "profiles/opamp-evaluation-profile.json")
-
-        let output = try await XcircuiteFlowCLICommand.run(arguments: [
-            "write-opamp-evaluation-profile",
-            "--out",
-            profileURL.path(percentEncoded: false),
-            "--profile-id",
-            "opamp-profile-test",
-            "--pretty",
-        ])
-        let outputData = try #require(output.data(using: .utf8))
-        let outputProfile = try JSONDecoder().decode(FlowEvaluationProfile.self, from: outputData)
-        let fileProfile = try JSONDecoder().decode(
-            FlowEvaluationProfile.self,
-            from: Data(contentsOf: profileURL)
-        )
-
-        #expect(outputProfile.profileID == "opamp-profile-test")
-        #expect(fileProfile.metricChannels.contains { $0.channelID == "ac.dcGain" })
-        #expect(fileProfile.requiredAnalyses.contains { $0.analysisID == "dc-operating-point" })
-        #expect(fileProfile.artifactRoles.contains { $0.role == "simulation-summary" && $0.required })
-    }
-
     private func writeSimulationSummaryEnvelope(root: URL, runID: String) async throws {
         let store = try XcircuiteWorkspaceStore(projectRoot: root)
         let summaryPath = ".xcircuite/runs/\(runID)/evidence/simulation-summary.json"

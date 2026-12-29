@@ -5,7 +5,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditPolicy: Codable,
     public var auditID: String
     public var minimumReportCount: Int
     public var requiredFirstFailingFamilies: [XcircuiteGeneratedLayoutSignoffStageFamily]
-    public var requiredSuggestedActionKinds: [String]
     public var requiredEvidenceArtifactIDs: [String]
     public var requireDiagnosticCodes: Bool
 
@@ -14,7 +13,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditPolicy: Codable,
         auditID: String,
         minimumReportCount: Int = 1,
         requiredFirstFailingFamilies: [XcircuiteGeneratedLayoutSignoffStageFamily] = [],
-        requiredSuggestedActionKinds: [String] = [],
         requiredEvidenceArtifactIDs: [String] = [],
         requireDiagnosticCodes: Bool = true
     ) {
@@ -22,7 +20,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAuditPolicy: Codable,
         self.auditID = auditID
         self.minimumReportCount = minimumReportCount
         self.requiredFirstFailingFamilies = requiredFirstFailingFamilies
-        self.requiredSuggestedActionKinds = requiredSuggestedActionKinds
         self.requiredEvidenceArtifactIDs = requiredEvidenceArtifactIDs
         self.requireDiagnosticCodes = requireDiagnosticCodes
     }

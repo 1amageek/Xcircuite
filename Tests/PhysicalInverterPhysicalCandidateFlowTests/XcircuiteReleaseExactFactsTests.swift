@@ -26,15 +26,15 @@ struct XcircuiteReleaseExactFactsTests {
             let requestBytes = try JSONEncoder().encode(retained.request)
             let requestArtifact = try await fixture.store.persistArtifact(content: requestBytes,
                 logicalID: "database-retention-request",
-                relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.plan.runID,
+                relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.change.runID,
                     "release", "retention-request.json"]),
                 descriptor: .init(role: .input, kind: .request, format: .json),
-                runID: candidate.plan.runID, producer: nil, mode: .immutable)
+                runID: candidate.change.runID, producer: nil, mode: .immutable)
             #expect(try await fixture.store.loadArtifactContent(for: requestArtifact) == requestBytes)
             #expect(try await fixture.store.readJSON(DesignRevisionRetentionRequest.self,
                 from: requestArtifact) == retained.request)
 
-            let mountID = candidate.plan.editScope.targetMountID
+            let mountID = candidate.change.editScope.targetMountID
             let profileID = try XcircuiteDatabaseProviderProfileID(rawValue: "release-facts-local")
             let alias = try XcircuiteDatabaseMountAlias(rawValue: "physical")
             let mount = try XcircuiteDesignDatabaseMount(mountID: mountID, alias: alias,
@@ -50,7 +50,7 @@ struct XcircuiteReleaseExactFactsTests {
                 retentionVerifier: nil, interfaceVerifier: nil)
             var openedReader: XcircuiteReleaseExactFactsReader?
             do {
-                let reader = try await XcircuiteReleaseExactFactsReader.open(runID: candidate.plan.runID,
+                let reader = try await XcircuiteReleaseExactFactsReader.open(runID: candidate.change.runID,
                     rootCommit: candidate.artifacts.commitExecution, workspaceStore: fixture.store,
                     workspaceSession: session, budget: .init())
                 openedReader = reader
@@ -88,27 +88,27 @@ struct XcircuiteReleaseExactFactsTests {
                     identifier: "release-facts-negative-fixture", version: "1")
                 let malformedSignoff = try await fixture.store.persistArtifact(content: Data("{}".utf8),
                     logicalID: "negative-signoff-bundle",
-                    relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.plan.runID,
+                    relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.change.runID,
                         "release", "negative-signoff.json"]),
                     descriptor: .init(role: .output, kind: .release, format: .json),
-                    runID: candidate.plan.runID, producer: negativeProducer, mode: .immutable)
+                    runID: candidate.change.runID, producer: negativeProducer, mode: .immutable)
                 let reviewedData = try JSONEncoder().encode(FlowStageResult(
                     stageID: "release.authorization", status: .succeeded, artifacts: [malformedSignoff]))
                 let reviewedArtifact = try await fixture.store.persistArtifact(content: reviewedData,
                     logicalID: "negative-release-reviewed-stage-result",
-                    relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.plan.runID,
+                    relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.change.runID,
                         "release", "negative-reviewed-stage.json"]),
                     descriptor: .init(role: .output, kind: .report, format: .json),
-                    runID: candidate.plan.runID, producer: negativeProducer, mode: .immutable)
-                let manualApproval = FlowApprovalRecord(runID: candidate.plan.runID,
+                    runID: candidate.change.runID, producer: negativeProducer, mode: .immutable)
+                let manualApproval = FlowApprovalRecord(runID: candidate.change.runID,
                     stageID: "release.authorization", verdict: .approved, reviewer: "negative-fixture-reviewer",
                     evidence: .init(plan: candidate.artifacts.commitExecution, stageResult: reviewedArtifact))
                 let approvalArtifact = try await fixture.store.persistArtifact(
                     content: JSONEncoder().encode(manualApproval), logicalID: "negative-manual-release-approval",
-                    relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.plan.runID,
+                    relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", candidate.change.runID,
                         "release", "negative-manual-approval.json"]),
                     descriptor: .init(role: .output, kind: .report, format: .json),
-                    runID: candidate.plan.runID, producer: nil, mode: .immutable)
+                    runID: candidate.change.runID, producer: nil, mode: .immutable)
                 let negativeBindings = [malformedSignoff, candidate.artifacts.commitExecution,
                     reviewedArtifact, approvalArtifact, requestArtifact]
                 let negativeIDs = Array(Set(negativeBindings.map(\.reference.id)
@@ -118,7 +118,7 @@ struct XcircuiteReleaseExactFactsTests {
                     observationPolicy: .init(maximumObservationAgeSeconds: 60))
                 func authorizeNegativeFixture(expectingInvalidFacts: Bool) async throws {
                     let result = try await authorizer.execute(.init(rootRevision: graph.rootRevision,
-                        runID: candidate.plan.runID, stageID: manualApproval.stageID,
+                        runID: candidate.change.runID, stageID: manualApproval.stageID,
                         signoffBundle: .init(artifact: malformedSignoff.releaseBinding(),
                             designDigest: committed.stateDigest.hexadecimalValue,
                             pdkDigest: fixture.timing.pdk.reference.digest.hexadecimalValue),

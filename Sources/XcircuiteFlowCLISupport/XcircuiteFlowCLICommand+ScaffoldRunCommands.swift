@@ -98,13 +98,7 @@ extension XcircuiteFlowCLICommand {
                 runSpecPath: runSpecPath,
                 runtimeConfigPath: runtimeConfigPath,
                 stageIDs: scaffold.stageIDs,
-                placeholderPaths: scaffold.placeholderPaths,
-                nextActions: [
-                    "Replace the placeholder input paths (\(scaffold.placeholderPaths.joined(separator: ", "))) with real artifacts relative to your project root.",
-                    "Attach retained ToolQualification evidence and raise each tool requirement only to the verified qualification level.",
-                    "Validate: xcircuite-flow validate --project-root \(projectRoot.path(percentEncoded: false)) --run-spec \(runSpecPath) --runtime-config \(runtimeConfigPath)",
-                    "Run: xcircuite-flow run --project-root <path> --run-spec \(runSpecPath) --runtime-config \(runtimeConfigPath)",
-                ]
+                placeholderPaths: scaffold.placeholderPaths
             ),
             pretty: pretty
         )
@@ -127,6 +121,5 @@ extension XcircuiteFlowCLICommand {
         var runtimeConfigPath: String
         var stageIDs: [String]
         var placeholderPaths: [String]
-        var nextActions: [String]
     }
 }

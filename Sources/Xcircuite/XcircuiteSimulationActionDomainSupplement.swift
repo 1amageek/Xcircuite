@@ -8,7 +8,6 @@ struct XcircuiteSimulationActionDomainSupplement: Sendable {
             operations: replacingOperations(in: domain.operations, with: [
                 setNetlistParametersOperation(),
                 summarizeRunOperation(),
-                metricImprovementObjectiveOperation(),
                 comparePostLayoutOperation(),
                 compareGoldenOperation(),
                 assessGoldenCorpusOperation(),
@@ -21,10 +20,10 @@ struct XcircuiteSimulationActionDomainSupplement: Sendable {
         XcircuiteActionDomainOperation(
             operationID: "simulation.set-netlist-parameters",
             maturity: "implemented",
-            inputRefs: ["spice-netlist-ref", "parameter-candidate-ref"],
-            preconditions: ["spice-netlist-readable", "parameter-candidate-bounded", "target-parameters-resolvable"],
-            effects: ["edited-spice-netlist-produced", "parameter-edit-report-produced"],
-            producedArtifacts: ["spice-netlist", "parameter-edit-report"],
+            inputRefs: ["spice-netlist-ref", "parameter-assignments"],
+            preconditions: ["spice-netlist-readable", "target-parameters-resolvable"],
+            effects: ["edited-spice-netlist-produced"],
+            producedArtifacts: ["spice-netlist"],
             verificationGates: ["parser-diagnostics", "simulation-metric-gate", "artifact-integrity"],
             reversible: true
         )
@@ -40,50 +39,6 @@ struct XcircuiteSimulationActionDomainSupplement: Sendable {
             effects: ["simulation-summary-produced", "review-envelope-produced"],
             producedArtifacts: ["simulation-summary"],
             verificationGates: ["simulation-summary", "human-review", "artifact-integrity"],
-            reversible: true
-        )
-    }
-
-    private func metricImprovementObjectiveOperation() -> XcircuiteActionDomainOperation {
-        XcircuiteActionDomainOperation(
-            operationID: "simulation.metric-improvement-objective",
-            maturity: "implemented",
-            inputRefs: [
-                "post-layout-metric-report",
-                "source-netlist-ref",
-                "optional-specification-ref",
-                "optional-bounded-parameter-space",
-                "optional-rejected-plan-history",
-                "optional-metric-threshold-profile",
-                "optional-cost-calibration",
-                "optional-pareto-candidates",
-            ],
-            preconditions: [
-                "metric-gap-detected",
-                "source-netlist-readable",
-                "editable-parameter-space-known",
-            ],
-            effects: [
-                "metric-improvement-objective-created",
-                "parameter-candidates-generated",
-                "candidate-plan-produced",
-                "numeric-repair-loop-audited",
-            ],
-            producedArtifacts: [
-                "planning-problem",
-                "parameter-candidates",
-                "parameter-candidate-search-trace",
-                "candidate-plan",
-                "parameter-candidate-selection-trace",
-                "numeric-repair-loop",
-            ],
-            verificationGates: [
-                "schema-validation",
-                "candidate-plan-verification",
-                "simulation-metric-gate",
-                "artifact-integrity",
-                "human-review",
-            ],
             reversible: true
         )
     }

@@ -29,7 +29,7 @@ public struct XcircuiteCircuitCandidateVerifier:
         }
         let requirements = try flowRequirements(request)
         let boundRuntimeSpec = try bindCandidateNetlists(
-            simulationNetlist: request.candidate.patchedNetlistArtifact,
+            simulationNetlist: request.candidate.netlistArtifact,
             lvsSchematicNetlist: request.candidate.lvsSchematicNetlistArtifact,
             lvsTopCell: request.candidate.lvsTopCell,
             to: request.runtimeSpec,
@@ -42,9 +42,9 @@ public struct XcircuiteCircuitCandidateVerifier:
         }
         let runtimeSpecArtifact = try await persistJSON(
             boundRuntimeSpec,
-            logicalID: "numeric-repair-candidate-verification-runtime",
+            logicalID: "circuit-candidate-verification-runtime",
             fileName: "bound-runtime.json",
-            runID: request.candidate.candidatePlan.runID,
+            runID: request.candidate.designChange.runID,
             kind: .input
         )
         let stageInputs = try await buildStageInputs(
@@ -54,8 +54,8 @@ public struct XcircuiteCircuitCandidateVerifier:
         )
         let flowRequest = FlowOperationRequest(
             workspaceID: request.workspaceID,
-            runID: request.candidate.candidatePlan.runID,
-            intent: "Verify the exact numeric-repair circuit candidate revision.",
+            runID: request.candidate.designChange.runID,
+            intent: "Verify the exact circuit candidate revision.",
             actor: request.actor,
             stages: stageInputs.map {
                 FlowStageDefinition(
@@ -68,9 +68,9 @@ public struct XcircuiteCircuitCandidateVerifier:
         )
         let flowRequestArtifact = try await persistJSON(
             flowRequest,
-            logicalID: "numeric-repair-candidate-verification-request",
+            logicalID: "circuit-candidate-verification-request",
             fileName: "flow-request.json",
-            runID: request.candidate.candidatePlan.runID,
+            runID: request.candidate.designChange.runID,
             kind: .request
         )
         let runtime: XcircuiteFlowRuntime
@@ -169,14 +169,14 @@ public struct XcircuiteCircuitCandidateVerifier:
         }
         let record = XcircuiteCircuitCandidateVerificationRejectionRecord(
             runID: flowRequest.runID,
-            candidatePlanID: request.candidate.candidatePlan.planID,
+            designChangeID: request.candidate.designChange.changeID,
             status: status,
             stageResults: ledger.stages,
             dispatcherError: String(describing: error)
         )
         let rejectionArtifact = try await persistProjectJSON(
             record,
-            logicalID: "numeric-repair-candidate-verification-rejection",
+            logicalID: "circuit-candidate-verification-rejection",
             fileName: "rejection.json",
             runID: flowRequest.runID,
             role: .output,
@@ -290,7 +290,7 @@ public struct XcircuiteCircuitCandidateVerifier:
             let inputs = try await verificationInputs(
                 for: executor,
                 runtimeSpec: runtimeSpec,
-                runID: request.candidate.candidatePlan.runID
+                runID: request.candidate.designChange.runID
             )
             do {
                 result.append(

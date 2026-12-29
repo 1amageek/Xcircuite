@@ -8,7 +8,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
     public var summary: Summary
     public var reportCases: [ReportCase]
     public var missingRequirements: [MissingRequirement]
-    public var suggestedActions: [SuggestedAction]
     public var policyArtifact: FlowArtifactBinding?
     public var auditArtifact: FlowArtifactBinding?
 
@@ -19,7 +18,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
         summary: Summary,
         reportCases: [ReportCase],
         missingRequirements: [MissingRequirement],
-        suggestedActions: [SuggestedAction],
         policyArtifact: FlowArtifactBinding? = nil,
         auditArtifact: FlowArtifactBinding? = nil
     ) {
@@ -29,7 +27,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
         self.summary = summary
         self.reportCases = reportCases
         self.missingRequirements = missingRequirements
-        self.suggestedActions = suggestedActions
         self.policyArtifact = policyArtifact
         self.auditArtifact = auditArtifact
     }
@@ -46,8 +43,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
         public var minimumReportCount: Int
         public var observedFirstFailingFamilies: [XcircuiteGeneratedLayoutSignoffStageFamily]
         public var missingFirstFailingFamilies: [XcircuiteGeneratedLayoutSignoffStageFamily]
-        public var observedSuggestedActionKinds: [String]
-        public var missingSuggestedActionKinds: [String]
         public var observedEvidenceArtifactIDs: [String]
         public var missingEvidenceArtifactIDs: [String]
         public var reportArtifactRefCount: Int
@@ -61,8 +56,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
             minimumReportCount: Int,
             observedFirstFailingFamilies: [XcircuiteGeneratedLayoutSignoffStageFamily],
             missingFirstFailingFamilies: [XcircuiteGeneratedLayoutSignoffStageFamily],
-            observedSuggestedActionKinds: [String],
-            missingSuggestedActionKinds: [String],
             observedEvidenceArtifactIDs: [String],
             missingEvidenceArtifactIDs: [String],
             reportArtifactRefCount: Int,
@@ -75,8 +68,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
             self.minimumReportCount = minimumReportCount
             self.observedFirstFailingFamilies = observedFirstFailingFamilies
             self.missingFirstFailingFamilies = missingFirstFailingFamilies
-            self.observedSuggestedActionKinds = observedSuggestedActionKinds
-            self.missingSuggestedActionKinds = missingSuggestedActionKinds
             self.observedEvidenceArtifactIDs = observedEvidenceArtifactIDs
             self.missingEvidenceArtifactIDs = missingEvidenceArtifactIDs
             self.reportArtifactRefCount = reportArtifactRefCount
@@ -91,8 +82,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
             case minimumReportCount
             case observedFirstFailingFamilies
             case missingFirstFailingFamilies
-            case observedSuggestedActionKinds
-            case missingSuggestedActionKinds
             case observedEvidenceArtifactIDs
             case missingEvidenceArtifactIDs
             case reportArtifactRefCount
@@ -115,14 +104,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
                 [XcircuiteGeneratedLayoutSignoffStageFamily].self,
                 forKey: .missingFirstFailingFamilies
             )
-            self.observedSuggestedActionKinds = try container.decode(
-                [String].self,
-                forKey: .observedSuggestedActionKinds
-            )
-            self.missingSuggestedActionKinds = try container.decode(
-                [String].self,
-                forKey: .missingSuggestedActionKinds
-            )
             self.observedEvidenceArtifactIDs = try container.decode(
                 [String].self,
                 forKey: .observedEvidenceArtifactIDs
@@ -143,7 +124,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
         public var firstFailingStageID: String?
         public var firstFailingGateID: String?
         public var firstFailingFamily: XcircuiteGeneratedLayoutSignoffStageFamily?
-        public var suggestedActionKinds: [String]
         public var evidenceArtifactIDs: [String]
         public var diagnosticCodes: [String]
         public var reportArtifactPath: String?
@@ -154,7 +134,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
             firstFailingStageID: String?,
             firstFailingGateID: String?,
             firstFailingFamily: XcircuiteGeneratedLayoutSignoffStageFamily?,
-            suggestedActionKinds: [String],
             evidenceArtifactIDs: [String],
             diagnosticCodes: [String],
             reportArtifactPath: String?
@@ -164,7 +143,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
             self.firstFailingStageID = firstFailingStageID
             self.firstFailingGateID = firstFailingGateID
             self.firstFailingFamily = firstFailingFamily
-            self.suggestedActionKinds = suggestedActionKinds
             self.evidenceArtifactIDs = evidenceArtifactIDs
             self.diagnosticCodes = diagnosticCodes
             self.reportArtifactPath = reportArtifactPath
@@ -180,18 +158,6 @@ public struct XcircuiteGeneratedLayoutFailureLadderCoverageAudit: Codable, Senda
             self.kind = kind
             self.identifier = identifier
             self.message = message
-        }
-    }
-
-    public struct SuggestedAction: Codable, Sendable, Hashable {
-        public var actionKind: String
-        public var reason: String
-        public var targetIdentifier: String?
-
-        public init(actionKind: String, reason: String, targetIdentifier: String? = nil) {
-            self.actionKind = actionKind
-            self.reason = reason
-            self.targetIdentifier = targetIdentifier
         }
     }
 }

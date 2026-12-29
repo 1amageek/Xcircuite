@@ -14,9 +14,7 @@ struct XcircuiteStageImportPlanningSupport: Sendable {
     ) async throws(XcircuiteStageImportPlanningError) -> (value: Value, byteCount: UInt64) {
         let binding = request.mutationInputArtifact
         let artifactID = binding.reference.id.description
-        guard request.sourceReferences.contains(where: {
-            $0.artifactID == artifactID && $0.kind == inputSchemaID
-        }) else {
+        guard request.inputSchemaID == inputSchemaID else {
             throw .contextSchemaReferenceMissing(
                 artifactID: artifactID,
                 schemaID: inputSchemaID

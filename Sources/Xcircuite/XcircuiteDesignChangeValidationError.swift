@@ -1,13 +1,7 @@
-public enum XcircuiteCandidatePlanValidationError: Error, Sendable, Hashable {
+public enum XcircuiteDesignChangeValidationError: Error, Sendable, Hashable {
     case unsupportedSchemaVersion(Int)
     case emptyIdentity(field: String)
     case invalidDigest(field: String)
-    case missingSourceProblemReference
-    case missingMutationInputReference
-    case mutationInputReferenceSchemaMismatch(
-        artifactID: String,
-        expectedSchemaID: String
-    )
     case mutationInputExceedsBudget(actual: UInt64, maximum: UInt64)
     case duplicateVerificationRequirement(String)
     case invalidVerificationRequirement(String)
@@ -15,5 +9,5 @@ public enum XcircuiteCandidatePlanValidationError: Error, Sendable, Hashable {
     case operationNotExecutable(XcircuiteOperationKey)
     case handlerVersionMismatch(expected: String, actual: String)
     case inputSchemaMismatch(expected: String, actual: String)
-    case verificationRequirementsMismatch
+    case verificationRequirementsMismatch(missing: [String], unexpected: [String])
 }

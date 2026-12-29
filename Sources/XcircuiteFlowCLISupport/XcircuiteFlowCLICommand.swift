@@ -163,8 +163,6 @@ public enum XcircuiteFlowCLICommand {
             return try compareSimulationGolden(arguments: Array(arguments.dropFirst()))
         case "assess-simulation-golden-corpus":
             return try await assessSimulationGoldenCorpus(arguments: Array(arguments.dropFirst()))
-        case "generate-planning-problem":
-            return try await generatePlanningProblem(arguments: Array(arguments.dropFirst()))
         case "collect-generated-layout-signoff-corpus":
             return try await collectGeneratedLayoutSignoffCorpus(arguments: Array(arguments.dropFirst()))
         case "validate-generated-layout-signoff-corpus":
@@ -179,58 +177,23 @@ public enum XcircuiteFlowCLICommand {
             return try await collectGeneratedLayoutFailureLadder(arguments: Array(arguments.dropFirst()))
         case "audit-generated-layout-failure-ladder-coverage":
             return try await auditGeneratedLayoutFailureLadderCoverage(arguments: Array(arguments.dropFirst()))
-        case "validate-planning-problem":
-            return try await validatePlanningProblem(arguments: Array(arguments.dropFirst()))
-        case "audit-problem-translation":
-            return try await auditProblemTranslation(arguments: Array(arguments.dropFirst()))
-        case "generate-candidate-plan":
-            return try await generateCandidatePlan(arguments: Array(arguments.dropFirst()))
-        case "run-symbolic-planner-family":
-            return try await runSymbolicPlannerFamily(arguments: Array(arguments.dropFirst()))
-        case "export-symbolic-planner-problem":
-            return try await exportSymbolicPlannerProblem(arguments: Array(arguments.dropFirst()))
-        case "run-symbolic-planner-solver":
-            return try await runSymbolicPlannerSolver(arguments: Array(arguments.dropFirst()))
-        case "validate-symbolic-planner-solver":
-            return try await validateSymbolicPlannerSolver(arguments: Array(arguments.dropFirst()))
-        case "run-symbolic-planner-solver-family":
-            return try await runSymbolicPlannerSolverFamily(arguments: Array(arguments.dropFirst()))
-        case "discover-installed-symbolic-planner-solvers":
-            return try await discoverInstalledSymbolicPlannerSolvers(arguments: Array(arguments.dropFirst()))
-        case "compare-symbolic-planner-solver-family":
-            return try await compareSymbolicPlannerSolverFamily(arguments: Array(arguments.dropFirst()))
-        case "promote-symbolic-planner-solver-family-selection":
-            return try await promoteSymbolicPlannerSolverFamilySelection(arguments: Array(arguments.dropFirst()))
-        case "assess-symbolic-planner-solver-corpus":
-            return try await assessSymbolicPlannerSolverCorpus(arguments: Array(arguments.dropFirst()))
-        case "symbolic-planner-feature-matrix":
-            return try symbolicPlannerFeatureMatrix(arguments: Array(arguments.dropFirst()))
-        case "import-symbolic-planner-plan":
-            return try await importSymbolicPlannerPlan(arguments: Array(arguments.dropFirst()))
-        case "generate-parameter-candidates":
-            return try await generateParameterCandidates(arguments: Array(arguments.dropFirst()))
-        case "synthesize-parameter-candidate-plan":
-            return try await synthesizeParameterCandidatePlan(arguments: Array(arguments.dropFirst()))
-        case "approve-candidate-plan-risk":
-            return try await approveCandidatePlanRisk(arguments: Array(arguments.dropFirst()))
-        case "verify-candidate-plan":
-            return try await verifyCandidatePlan(arguments: Array(arguments.dropFirst()))
-        case "execute-candidate-plan":
-            return try await executeCandidatePlan(
+        case "create-run":
+            return try await createRun(arguments: Array(arguments.dropFirst()))
+        case "retain-run-input":
+            return try await retainRunInput(arguments: Array(arguments.dropFirst()))
+        case "list-design-operations":
+            return try listDesignOperations(arguments: Array(arguments.dropFirst()))
+        case "submit-design-change":
+            return try await submitDesignChange(arguments: Array(arguments.dropFirst()))
+        case "execute-design-change":
+            return try await executeDesignChange(
                 arguments: Array(arguments.dropFirst()),
                 context: context
             )
-        case "run-numeric-repair-loop":
-            return try await runNumericRepairLoop(
-                arguments: Array(arguments.dropFirst()),
-                context: context
-            )
-        case "generate-improvement-artifacts":
-            return try await generateImprovementArtifacts(arguments: Array(arguments.dropFirst()))
-        case "assess-verified-improvement-corpus":
-            return try await assessVerifiedImprovementCorpus(arguments: Array(arguments.dropFirst()))
-        case "run-selected-suggested-action":
-            return try await runSelectedSuggestedAction(
+        case "verify-design-change":
+            return try await verifyDesignChange(arguments: Array(arguments.dropFirst()))
+        case "run-parameter-sweep":
+            return try await runParameterSweep(
                 arguments: Array(arguments.dropFirst()),
                 context: context
             )
@@ -264,26 +227,6 @@ public enum XcircuiteFlowCLICommand {
             return try await requestCancellation(arguments: Array(arguments.dropFirst()))
         case "progress-run":
             return try await progressRun(arguments: Array(arguments.dropFirst()))
-        case "write-opamp-evaluation-profile":
-            return try writeOpAmpEvaluationProfile(arguments: Array(arguments.dropFirst()))
-        case "write-opamp-spec":
-            return try writeOpAmpSpec(arguments: Array(arguments.dropFirst()))
-        case "list-opamp-topologies":
-            return try listOpAmpTopologies(arguments: Array(arguments.dropFirst()))
-        case "size-opamp":
-            return try await sizeOpAmp(arguments: Array(arguments.dropFirst()))
-        case "validate-opamp-simulation-decks":
-            return try await validateOpAmpSimulationDecks(arguments: Array(arguments.dropFirst()))
-        case "run-opamp-simulation-decks":
-            return try await runOpAmpSimulationDecks(arguments: Array(arguments.dropFirst()))
-        case "extract-opamp-waveform-metrics":
-            return try await extractOpAmpWaveformMetrics(arguments: Array(arguments.dropFirst()))
-        case "merge-opamp-metric-extractions":
-            return try await mergeOpAmpMetricExtractions(arguments: Array(arguments.dropFirst()))
-        case "evaluate-opamp":
-            return try await evaluateOpAmp(arguments: Array(arguments.dropFirst()))
-        case "compare-opamp-post-layout":
-            return try await compareOpAmpPostLayout(arguments: Array(arguments.dropFirst()))
         case "--help", "-h", "help":
             return helpText
         default:

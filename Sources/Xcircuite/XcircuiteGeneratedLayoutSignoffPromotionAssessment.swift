@@ -8,7 +8,6 @@ public struct XcircuiteGeneratedLayoutSignoffPromotionAssessment: Codable, Senda
     public var status: Status
     public var summary: Summary
     public var blockers: [Blocker]
-    public var suggestedActions: [SuggestedAction]
     public var validationArtifact: ArtifactFingerprint?
     public var retainedSignoffReportArtifact: ArtifactFingerprint?
     public var assessmentArtifact: ArtifactFingerprint?
@@ -20,7 +19,6 @@ public struct XcircuiteGeneratedLayoutSignoffPromotionAssessment: Codable, Senda
         status: Status,
         summary: Summary,
         blockers: [Blocker],
-        suggestedActions: [SuggestedAction],
         validationArtifact: ArtifactFingerprint? = nil,
         retainedSignoffReportArtifact: ArtifactFingerprint? = nil,
         assessmentArtifact: ArtifactFingerprint? = nil
@@ -31,7 +29,6 @@ public struct XcircuiteGeneratedLayoutSignoffPromotionAssessment: Codable, Senda
         self.status = status
         self.summary = summary
         self.blockers = blockers
-        self.suggestedActions = suggestedActions
         self.validationArtifact = validationArtifact
         self.retainedSignoffReportArtifact = retainedSignoffReportArtifact
         self.assessmentArtifact = assessmentArtifact
@@ -120,22 +117,6 @@ public struct XcircuiteGeneratedLayoutSignoffPromotionAssessment: Codable, Senda
             self.family = family
             self.domain = domain
             self.evidencePath = evidencePath
-        }
-    }
-
-    public struct SuggestedAction: Codable, Sendable, Hashable {
-        public var actionKind: String
-        public var reason: String
-        public var targetDomain: XcircuiteGeneratedLayoutSignoffStageFamily?
-
-        public init(
-            actionKind: String,
-            reason: String,
-            targetDomain: XcircuiteGeneratedLayoutSignoffStageFamily? = nil
-        ) {
-            self.actionKind = actionKind
-            self.reason = reason
-            self.targetDomain = targetDomain
         }
     }
 

@@ -6,7 +6,6 @@ public struct XcircuiteMutationRegistration: Sendable {
     public let targetFacetIDs: Set<DesignFacetID>
     public let requiredVerification: [XcircuiteVerificationRequirement]
     public let compiler: any XcircuiteMutationPlanCompiling
-    public let proposer: any XcircuiteCandidateActionProposalMaking
 
     public init(
         domainID: String,
@@ -16,8 +15,7 @@ public struct XcircuiteMutationRegistration: Sendable {
         inputSchemaID: String,
         targetFacetIDs: Set<DesignFacetID>,
         requiredVerification: [XcircuiteVerificationRequirement],
-        compiler: any XcircuiteMutationPlanCompiling,
-        proposer: any XcircuiteCandidateActionProposalMaking
+        compiler: any XcircuiteMutationPlanCompiling
     ) {
         self.registration = XcircuiteOperationRegistration(
             key: XcircuiteOperationKey(
@@ -32,6 +30,5 @@ public struct XcircuiteMutationRegistration: Sendable {
         self.targetFacetIDs = targetFacetIDs
         self.requiredVerification = requiredVerification
         self.compiler = compiler
-        self.proposer = proposer
     }
 }

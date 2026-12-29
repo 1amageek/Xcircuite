@@ -306,7 +306,7 @@ extension XcircuiteFlowCLICommand {
         var stageID: String?
         var verdict: FlowGateApprovalVerdict?
         var reviewer: String?
-        var reviewerKind = FlowRunActor.Kind.human
+        var reviewerKind: FlowRunActor.Kind?
         var note = ""
         var pretty = false
         while let argument = parser.next() {
@@ -336,6 +336,9 @@ extension XcircuiteFlowCLICommand {
         guard let stageID else { throw XcircuiteFlowCLIError.missingOption("--stage-id") }
         guard let verdict else { throw XcircuiteFlowCLIError.missingOption("--verdict") }
         guard let reviewer else { throw XcircuiteFlowCLIError.missingOption("--reviewer") }
+        guard let reviewerKind else {
+            throw XcircuiteFlowCLIError.missingOption("--reviewer-kind")
+        }
         let store = try XcircuiteWorkspaceStore(projectRoot: options.projectRoot)
         let workspaceID = try await workspaceID(for: store)
         let inspector = DefaultFlowRunLedgerInspector(
