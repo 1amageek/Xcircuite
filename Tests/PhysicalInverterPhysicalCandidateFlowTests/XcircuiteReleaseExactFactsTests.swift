@@ -102,6 +102,7 @@ struct XcircuiteReleaseExactFactsTests {
                     runID: candidate.change.runID, producer: negativeProducer, mode: .immutable)
                 let manualApproval = FlowApprovalRecord(runID: candidate.change.runID,
                     stageID: "release.authorization", verdict: .approved, reviewer: "negative-fixture-reviewer",
+                    reviewerKind: .human,
                     evidence: .init(plan: candidate.artifacts.commitExecution, stageResult: reviewedArtifact))
                 let approvalArtifact = try await fixture.store.persistArtifact(
                     content: JSONEncoder().encode(manualApproval), logicalID: "negative-manual-release-approval",

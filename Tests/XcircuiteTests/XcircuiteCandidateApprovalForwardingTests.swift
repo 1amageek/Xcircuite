@@ -71,7 +71,7 @@ struct XcircuiteCandidateApprovalForwardingTests {
             availability: .local(artifactID: reference.id, rootID: rootID,
                 relativePath: ArtifactRelativePath(segments: [".xcircuite", "runs", runID, "plan.json"])))
         return FlowApprovalRecord(runID: runID, stageID: stageID, verdict: .approved,
-            reviewer: "reviewer", evidence: FlowApprovalEvidenceBinding(plan: binding, stageResult: binding))
+            reviewer: "reviewer", reviewerKind: .human, evidence: FlowApprovalEvidenceBinding(plan: binding, stageResult: binding))
     }
 
     private func producer() throws -> ProducerIdentity {

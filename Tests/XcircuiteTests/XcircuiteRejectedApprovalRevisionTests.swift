@@ -175,7 +175,7 @@ struct XcircuiteRejectedApprovalRevisionTests {
         _ = try await DefaultFlowGateApprovalRecorder(loader: store, inspector: inspector,
             approvalPersistence: store, artifactLocationValidator: locationValidator)
             .recordApproval(.init(workspaceID: workspaceID, runID: runID,
-                stageID: "review", verdict: .rejected, reviewer: "original-reviewer"))
+                stageID: "review", verdict: .rejected, reviewer: "original-reviewer", reviewerKind: .human))
         if projectRejection {
             let result = try await DefaultFlowRunResumer(loader: store, orchestrator: orchestrator,
                 inspector: inspector, artifactPersistence: store, artifactLocationValidator: locationValidator)

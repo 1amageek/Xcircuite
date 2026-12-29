@@ -500,7 +500,6 @@ extension XcircuiteFlowRuntimeTests {
         let summary = DefaultFlowRunLedgerSummarizer().summarize(ledger)
         #expect(summary.stages.first?.attemptCount == 2)
         #expect(summary.stages.first?.retryCount == 1)
-        #expect(summary.nextActions.contains { $0.kind == "reviewRetryAttempts" })
 
         let manifest = ledger.runManifest
         #expect(manifest.artifacts.contains {
@@ -731,7 +730,8 @@ extension XcircuiteFlowRuntimeTests {
                 runID: "run-1",
                 stageID: "007-drc",
                 verdict: .approved,
-                reviewer: "reviewer-1"
+                reviewer: "reviewer-1",
+                reviewerKind: .human
             )
         )
 
@@ -749,7 +749,6 @@ extension XcircuiteFlowRuntimeTests {
         } == true)
         #expect(resumed.summary.toolchain?.profileID == "resume-profile")
         #expect(resumed.summary.toolchain?.profileArtifactPath == ".xcircuite/runs/run-1/toolchain-profile.json")
-        #expect(resumed.summary.nextActions.map(\.kind) == ["archiveOrContinue"])
 
         let persistedProfile = try await store.readJSON(
             XcircuiteFlowToolchainProfile.self,
@@ -820,6 +819,7 @@ extension XcircuiteFlowRuntimeTests {
                 stageID: "007-drc",
                 verdict: .waived,
                 reviewer: "reviewer-1",
+                reviewerKind: .human,
                 note: "Reviewed exception accepted for this retained run."
             )
         )
@@ -887,7 +887,8 @@ extension XcircuiteFlowRuntimeTests {
                 runID: "run-tampered",
                 stageID: "007-drc",
                 verdict: .approved,
-                reviewer: "reviewer-1"
+                reviewer: "reviewer-1",
+                reviewerKind: .human
             )
         )
         let retainedPath = ".xcircuite/runs/run-tampered/actions.jsonl"

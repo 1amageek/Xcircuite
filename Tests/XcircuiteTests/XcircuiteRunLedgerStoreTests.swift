@@ -908,6 +908,7 @@ struct XcircuiteRunLedgerPersistenceTests {
             stageID: "risk-approval",
             verdict: .approved,
             reviewer: "reviewer",
+            reviewerKind: .human,
             createdAt: Date(timeIntervalSince1970: 1_700_000_001),
             evidence: FlowApprovalEvidenceBinding(plan: inputs[0], stageResult: inputs[1])
         )
@@ -972,6 +973,7 @@ struct XcircuiteRunLedgerPersistenceTests {
             stageID: "candidate-promotion-review",
             verdict: .approved,
             reviewer: "reviewer",
+            reviewerKind: .human,
             createdAt: completedAt.addingTimeInterval(1),
             evidence: FlowApprovalEvidenceBinding(
                 plan: retainedInputs[0],

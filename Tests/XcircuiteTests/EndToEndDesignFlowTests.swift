@@ -471,6 +471,7 @@ struct EndToEndDesignFlowTests {
                 stageID: "physical.review",
                 verdict: .approved,
                 reviewer: "e2e-human-reviewer",
+                reviewerKind: .human,
                 note: "Reviewed the multi-engine artifact bundle and physical revision."
             )
         )

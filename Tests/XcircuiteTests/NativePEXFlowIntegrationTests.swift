@@ -68,7 +68,7 @@ struct NativePEXFlowIntegrationTests {
         _ = try await DefaultFlowGateApprovalRecorder(loader: store, inspector: inspector, approvalPersistence: store,
             artifactLocationValidator: DefaultFlowRunArtifactLocationValidator(storagePrefix: ".xcircuite")
         ).recordApproval(FlowGateApprovalRequest(workspaceID: workspaceID, runID: "native-review", stageID: "pex",
-                                                verdict: .approved, reviewer: "native-reviewer"))
+                                                verdict: .approved, reviewer: "native-reviewer", reviewerKind: .human))
         let resumed = try await runtime.resume(request: FlowRunResumeRequest(workspaceID: workspaceID, runID: "native-review"))
         #expect(resumed.result.status == .succeeded)
         #expect(resumed.summary.approvalCount == 1)

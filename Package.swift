@@ -33,7 +33,7 @@ let package = Package(
         .package(url: "https://github.com/1amageek/DFTDesignDatabaseIntegration.git", revision: "f321d1baf684a3a104d5cce42c73ca650b59863a"),
         .package(url: "https://github.com/1amageek/EDAInteroperability.git", revision: "a683b3a1389767d309b252598704a833dce3c109"),
         .package(url: "https://github.com/1amageek/ToolQualification.git", exact: "26.1021.1"),
-        .package(url: "https://github.com/1amageek/DesignFlowKernel.git", revision: "21ca31478eb7c5af8e13787c1d731149dec4a360"),
+        .package(url: "https://github.com/1amageek/DesignFlowKernel.git", revision: "94806fe75a3f5cdc593a31d5336f9e53745a8e87"),
         .package(url: "https://github.com/1amageek/DRCEngine.git", revision: "00467d1c849d2b7de8119a892168e2b9f3676afb"),
         .package(url: "https://github.com/1amageek/LVSEngine.git", revision: "6125c9a61b08bb578a223913e5832b7a186d2e8e"),
         .package(url: "https://github.com/1amageek/PEXEngine.git", revision: "af89be07e9a5f87e945993860442851e1c69c3e3"),
@@ -49,7 +49,7 @@ let package = Package(
         .package(url: "https://github.com/1amageek/DFTEngine.git", revision: "e39a145bee322eda2aeddb32b05aa3d5a8ff9126"),
         .package(url: "https://github.com/1amageek/PhysicalDesignEngine.git", revision: "85e793b4658c78a58b28ba8bd13d160cffb494bc"),
         .package(url: "https://github.com/1amageek/ElectricalSignoffEngine.git", revision: "acbf555fb90fe94a3c604868aa3878ede29f9c78"),
-        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "2e01e7ac26ead8213080e3b2f25ad1dbdf59d98f"),
+        .package(url: "https://github.com/1amageek/ReleaseEngine.git", revision: "07af156e3e3433a52eb20ccf6a0481c7b2431aab"),
         // The database facade uses the namespace and projection APIs from this stack.
         .package(url: "https://github.com/1amageek/database-kit.git", exact: "26.0809.4"),
         .package(url: "https://github.com/1amageek/database-types.git", exact: "26.0730.0"),

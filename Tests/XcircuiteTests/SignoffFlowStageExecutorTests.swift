@@ -503,7 +503,6 @@ struct SignoffFlowStageExecutorTests {
         #expect(channelResult("drc-rule-0-met1-width-active-count", in: evaluation)?.status == .rejected)
         #expect(evaluation.feedbackSignals.first?.routingLevel == .localSurface)
         #expect(evaluation.feedbackSignals.first?.channelID == "drc-rule-0-met1-width-active-count")
-        #expect(evaluation.feedbackSignals.flatMap(\.suggestedActions) == [])
     }
 
     @Test func drcExecutorReportsMinimumCutViolationWithoutRepairHints() async throws {
@@ -1048,7 +1047,6 @@ struct SignoffFlowStageExecutorTests {
         #expect(channelResult("lvs-mismatch-0-lvs-model-mismatch-active-count", in: evaluation)?.status == .rejected)
         #expect(evaluation.feedbackSignals.first?.routingLevel == .localSurface)
         #expect(evaluation.feedbackSignals.first?.channelID == "lvs-mismatch-0-lvs-model-mismatch-active-count")
-        #expect(evaluation.feedbackSignals.flatMap(\.suggestedActions) == [])
     }
 
     @Test func lvsExecutorRetriesTransientFailureAndPersistsAttempts() async throws {

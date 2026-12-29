@@ -385,6 +385,7 @@ struct ReleaseFlowStageExecutorTests {
                 stageID: "release.authorization",
                 verdict: .approved,
                 reviewer: "release-reviewer",
+                reviewerKind: .human,
                 createdAt: evaluatedAt,
                 evidence: FlowApprovalEvidenceBinding(
                     plan: planArtifact,

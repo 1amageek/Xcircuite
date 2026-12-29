@@ -186,6 +186,7 @@ struct PhysicalDesignFlowStageExecutorTests {
                 stageID: "physical.review",
                 verdict: .approved,
                 reviewer: "human-reviewer",
+                reviewerKind: .human,
                 note: "Reviewed immutable layout revision and design diff."
             )
         )

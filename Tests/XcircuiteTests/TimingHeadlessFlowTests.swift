@@ -209,7 +209,8 @@ struct TimingHeadlessFlowTests {
                 runID: runID,
                 stageID: "timing.sta",
                 verdict: .approved,
-                reviewer: "timing-reviewer"
+                reviewer: "timing-reviewer",
+                reviewerKind: .human
             )
         )
         #expect(approval.approval.stageID == "timing.sta")

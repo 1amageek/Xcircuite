@@ -9,10 +9,4 @@ extension XcircuiteWorkspaceStore {
     public func loadRunActions(runID: String) async throws -> [FlowRunActionRecord] {
         try await loadRunLedger(runID: runID).actions
     }
-
-    public func loadSuggestedActionSelections(
-        runID: String
-    ) async throws -> [FlowRunSuggestedActionSelection] {
-        try await loadRunLedger(runID: runID).suggestedActionSelections
-    }
 }

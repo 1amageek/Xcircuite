@@ -1131,9 +1131,6 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
                 ledger.artifacts.append(item.artifact.binding)
             }
             ledger.artifacts.sort(by: artifactBindingOrder)
-            if let selection = try FlowRunSuggestedActionSelection(record: action) {
-                ledger.suggestedActionSelections.append(selection)
-            }
             let currentManifest = ledger.runManifest
             ledger.runManifest = try FlowRunManifest(
                 runID: currentManifest.runID,
@@ -1344,9 +1341,6 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
             }
 
             ledger.actions.append(action)
-            if let selection = try FlowRunSuggestedActionSelection(record: action) {
-                ledger.suggestedActionSelections.append(selection)
-            }
             if let approval {
                 ledger.approvals.append(approval)
             }
@@ -2416,10 +2410,6 @@ extension XcircuiteWorkspaceStore: FlowRunInfrastructure, FlowRunLedgerPersistin
     ) throws {
         let appendOnlyProjections: [(String, Bool)] = [
             ("actions", proposed.actions.starts(with: current.actions)),
-            (
-                "suggestedActionSelections",
-                proposed.suggestedActionSelections.starts(with: current.suggestedActionSelections)
-            ),
             ("approvals", proposed.approvals.starts(with: current.approvals)),
         ]
         if let changed = appendOnlyProjections.first(where: { !$0.1 }) {
