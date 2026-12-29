@@ -592,6 +592,7 @@ extension XcircuiteFlowRuntimeTests {
             "physical-design",
             "release",
             "rtl-verification",
+            "signoff-stages",
             "simulation-analysis",
             "timing-signoff",
             "tool-qualification",
@@ -646,13 +647,27 @@ extension XcircuiteFlowRuntimeTests {
             "pex.extract",
             "pex.summarize-run",
         ]) == true)
-        #expect(snapshot.domains.filter {
-            ["drc-signoff", "lvs-signoff", "pex-extraction"].contains($0.domainID)
-        }.flatMap(\.operations).allSatisfy {
-            !$0.operationID.hasSuffix("export-repair-hints")
-                && $0.operationID != "pex.metric-recovery-objective"
-                && !$0.producedArtifacts.contains("planning-problem")
-        })
+        // The pinned CoreSpice revision still declares two planning objectives.
+        // Any other owner that declares a proposal fails this check.
+        let proposals = snapshot.domains.flatMap(\.operations).filter {
+            $0.operationID.hasSuffix("repair-hints")
+                || $0.operationID.hasSuffix("-objective")
+                || $0.producedArtifacts.contains("planning-problem")
+        }
+        #expect(Set(proposals.map(\.operationID)).isSubset(of: [
+            "simulation.metric-improvement-objective",
+            "simulation.convergence-recovery-objective",
+        ]))
+        let stages = try #require(snapshot.domains.first { $0.domainID == "signoff-stages" })
+        #expect(stages.ownerPackages == ["Xcircuite"])
+        #expect(stages.operations.map(\.producedArtifacts) == [
+            ["drc-summary"], ["lvs-summary"], ["pex-summary"],
+        ])
+        #expect(stages.operations.map(\.verificationGates) == [
+            ["artifact-integrity", "drc-artifacts"],
+            ["artifact-integrity", "lvs-artifacts"],
+            ["artifact-integrity", "pex-flow-artifacts"],
+        ])
         let pexDomain = try #require(snapshot.domains.first { $0.domainID == "pex-extraction" })
         #expect(pexDomain.ownerPackages.contains("PEXEngine"))
         #expect(!pexDomain.ownerPackages.contains("Xcircuite"))

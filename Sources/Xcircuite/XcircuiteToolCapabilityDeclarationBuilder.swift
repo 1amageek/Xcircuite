@@ -26,6 +26,7 @@ public struct XcircuiteToolCapabilityDeclarationBuilder: Sendable {
             canonicalDomain(DRCActionDomainExporter().snapshot()),
             canonicalDomain(LVSActionDomainExporter().snapshot()),
             canonicalDomain(PEXActionDomainExporter().snapshot()),
+            XcircuiteSignoffStageActionDomain().domain,
             simulationDomain,
             logicDesignDomain(),
             logicExecutionDomain(),

@@ -83,6 +83,12 @@ operations it executes itself, so an ID absent from its catalog must still appea
 in the domain snapshot. XcircuiteSimulationActionDomainOwnershipTests checks this
 without a tool catalog and with the linked one.
 
+XcircuiteSignoffStageActionDomain declares, in the `signoff-stages` domain, the
+review summaries and artifact gates that the DRC, LVS and PEX flow stages add:
+`drc-summary`, `lvs-summary`, `pex-summary` and `pex-flow-artifacts`. The engine
+catalogs declare engine output only, so readiness must not expect these names
+from them.
+
 ## Runtime Flows
 
 [PEX](Sources/Xcircuite/PEX/DESIGN.md) owns explicit native reference-document and configuration identities, bounded immutable capture, and preservation of Core native/calibration contracts. Runtime composition supplies the selected backend explicitly and cannot silently select an external extractor.
